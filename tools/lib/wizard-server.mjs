@@ -1,0 +1,349 @@
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {spawn,spawnSync} from 'node:child_process';
+import * as io from './engine-io.mjs';
+import * as engine from './engine.mjs';
+import { readLiveSkillCatalog } from './pin.mjs';
+
+const presets={balanced:'균형형',economy:'절약형','max-performance':'최대 성능형'};
+const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const ok=(status,data,findings=[])=>({status,exitCode:0,findings,data});
+const failure=(r)=>({status:r.packError?'ERROR':'USAGE',exitCode:r.packError?70:64,findings:[r.packError??{class:'ERROR',code:r.code??'E00.usage',message:r.usage}],data:null});
+const domain=(code,message)=>failure(code==='E61.staging-scope'?{usage:message,code}:{packError:{code,class:'ERROR',message}});
+const refuse=(httpCode,code,allow)=>{throw Object.assign(Error(code),{httpCode,code,allow});};
+const requireShape=v=>{if(!v)refuse(400,'E60.request');};
+const keys=(o,allowed)=>object(o)&&Object.keys(o).every(k=>allowed.includes(k));
+const equal=(a,b)=>crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
+function context(base,args){
+  const x=io.inputsFromValues({...args,base});
+  if(!x.schemas)return {error:failure(x)};
+  return {...x,pin:x.pl.pin,bl:x.pl.bl,scopeFindings:io.scopeProbe(x.C.homes.allowlist,x.pl.pin)};
+}
+function evaluated(x){
+  const draft=structuredClone(x.C),extra=x.scopeFindings.slice();
+  if(Object.hasOwn(draft,'derived')){delete draft.derived;extra.push({code:'I07.derived-ignored',class:'INFO',message:'input derived block ignored'});}
+  draft.install=null;
+  const liveSkills=readLiveSkillCatalog(x.pin).liveSkillNames;
+  const {early,findings,res}=engine.evaluateFull(draft,x.O,{bl:x.bl,pin:x.pin,extra,liveSkills});
+  const evaluation={early,findings,blocked:findings.some(f=>['BLOCK','ERROR'].includes(f.class)),w2:res?engine.w2Stats(draft,res):null};
+  for(const k of ['cells','backupCells','delegateCells','clamps','suggestions','capBlocked'])evaluation[k]=res?.[k]??null;
+  return {draft,evaluation};
+}
+function backup(base,x,b){
+  const actions=[],groups=['owner','reviewQa'],efforts=['low','medium','high','xhigh','max'];
+  requireShape(keys(b,['draft','clearOverrides','maxEffortByRoleGroup','overrides','rule','pinAll','clearCap']));
+  for(const k of ['clearOverrides','overrides'])if(k in b){
+    requireShape(Array.isArray(b[k])&&b[k].length<=21&&b[k].length>0);
+    for(const c of b[k])requireShape(keys(c,k==='overrides'?['track','role','tier','model','effort']:['track','role','tier'])&&['implementation','planning','art'].includes(c.track)&&['owner','stageReviewer','finalQa'].includes(c.role)&&['S','M','L'].includes(c.tier));
+  }
+  if(b.clearOverrides)actions.push({remove:b.clearOverrides});
+  if('maxEffortByRoleGroup' in b){
+    requireShape(keys(b.maxEffortByRoleGroup,groups));
+    for(const g of groups)if(g in b.maxEffortByRoleGroup){
+      const v=b.maxEffortByRoleGroup[g];requireShape(v===null||efforts.includes(v));
+      actions.push(v===null?{clearCap:g}:{rule:g+' backup max = '+v});
+    }
+  }
+  for(const c of b.overrides??[]){
+    const provider=x.C.tracks[c.track]?.[c.role]?.backup;
+    requireShape(typeof provider==='string'&&typeof c.model==='string'&&!/\s/.test(c.model)&&efforts.includes(c.effort));
+    actions.push({rule:[provider,c.track,c.role,c.tier,'backup =',c.model,c.effort].join(' '),pinAll:true});
+  }
+  if('pinAll' in b)requireShape(typeof b.pinAll==='boolean'&&'rule' in b);
+  if('rule' in b){requireShape(typeof b.rule==='string');actions.push({rule:b.rule,pinAll:b.pinAll});}
+  if('clearCap' in b){requireShape(groups.includes(b.clearCap));actions.push({clearCap:b.clearCap});}
+  requireShape(actions.length);
+  let draft=x.C,evaluation,findings=[];
+  const steps=[];
+  for(const a of actions){
+    const ctx=context(base,{C:draft});
+    let r;
+    if(a.remove){
+      const before=evaluated(ctx).evaluation;
+      draft=structuredClone(draft);
+      for(const {track,role,tier} of a.remove){
+        const arr=draft.backupPolicy?.overrides??[],i=arr.findIndex(c=>c.track===track&&c.role===role&&c.tier===tier);
+        requireShape(i>=0);arr.splice(i,1);
+      }
+      const bp=engine.canonBackupPolicy(draft.backupPolicy);
+      if(bp)draft.backupPolicy=bp;else delete draft.backupPolicy;
+      evaluation=evaluated(context(base,{C:draft})).evaluation;
+      r={status:evaluation.blocked?'BLOCK':'DRAFT',exitCode:evaluation.blocked?2:0,findings:evaluation.findings,data:{kind:'clear-overrides',rule:null,normalized:null,matched:a.remove.length,written:a.remove.length,skippedAlreadyDerived:0,skippedAlreadyOverride:0,conflicts:0,linkedMirrors:[],cells:[],config:draft,removed:a.remove,primaryCount:before.cells?.length??0,unchangedPrimaryCount:before.cells&&evaluation.cells?engine.unchangedPrimaries(before,evaluation):0}};
+    }else r=engine.applyBackupRule({...ctx,...a});
+    const config=r.data?.config;
+    const step={};
+    for(const key of ['kind','rule','normalized','matched','written','skippedAlreadyDerived','skippedAlreadyOverride','conflicts','primaryCount','unchangedPrimaryCount','linkedMirrors','cells','removed']){
+      if(r.data && key in r.data)step[key]=r.data[key];
+    }
+    steps.push(step);findings=r.findings;
+    if(r.status!=='DRAFT')return {...r,bytes:undefined,data:{draft:null,evaluation:null,steps,failedStep:steps.length-1,primaryUnchanged:false,primaryCount:step.primaryCount,unchangedPrimaryCount:step.unchangedPrimaryCount}};
+    draft=config;
+  }
+  evaluation=evaluated(context(base,{C:draft})).evaluation;
+  const {primaryCount,unchangedPrimaryCount}=steps.at(-1);
+  return ok('DRAFT',{draft,evaluation,steps,failedStep:null,inputs:x.inputsMeta,primaryCount,unchangedPrimaryCount,primaryUnchanged:steps.every(s=>s.primaryCount===s.unchangedPrimaryCount)},findings);
+}
+const expandHome=p=>typeof p==='string'&&(p.startsWith('~/')||p.startsWith('~\\'))?path.join(os.homedir(),p.slice(2)):p;
+function installedSkillsOf(pin){
+  const root=expandHome(pin?.canonicalRoot||'');
+  return (pin?.skills||[]).filter(s=>fs.existsSync(path.join(root,s.name,'SKILL.md'))).map(s=>s.name);
+}
+function snapshot(opts){
+  const base=io.readBase(opts);
+  if(!base.pl)throw Object.assign(Error(),{result:failure(base)});
+  const {pl}=base;
+  let draft=null,findings=[];
+  const modeId=opts.modeId??'',installed=modeId&&path.join(opts.orcaHome,modeId,'config.json');
+  const configPath=opts.config??(installed&&fs.existsSync(installed)?installed:null);
+  const meta=io.payloadMeta(pl);
+  if(configPath){
+    const x=io.loadInputs({configDraft:configPath,observations:opts.observations,payload:opts.payload});
+    if(!x.schemas){const result=failure(x);if(opts.config)throw Object.assign(Error(),{result});findings=result.findings;}
+    else{
+      draft=x.C;
+      if(!opts.config&&draft.externalSkills&&draft.externalSkills.pinSha256!==meta.pinCanonicalSha256){
+        draft=structuredClone(draft);
+        draft.externalSkills.pinSha256=meta.pinCanonicalSha256;
+      }
+    }
+  }
+  if(opts.config&&modeId&&draft.mode.id!==modeId)throw Object.assign(Error(),{result:failure({usage:'mode ID differs from config'})});
+  const mode=draft?.mode??{id:modeId,displayName:'',triggers:[]};
+  const LEGACY_CODEX=/^gpt-(6\.1-(sol|astra)|6-(sol|astra)|[0-5]\.)/,SKIP_CODEX=/^(gpt-reserve|codex-auto-review)$/;
+  const catalogModels=Object.fromEntries(Object.keys(base.O.providers).map(p=>{
+    const list=(pl.bl.ladders[p]||[]).map(r=>({model:r.model,efforts:r.efforts}));
+    if(p==='codex'){
+      const seen=new Set(list.map(x=>x.model)),extra=[];
+      for(const m of base.O.providers[p]?.models||[]){
+        if(!m?.id||seen.has(m.id)||LEGACY_CODEX.test(m.id)||SKIP_CODEX.test(m.id))continue;
+        seen.add(m.id);extra.push({model:m.id,efforts:m.efforts||['low','medium','high','xhigh','max']});
+      }
+      extra.sort((a,b)=>(a.model.includes('luna')?-1:b.model.includes('luna')?1:a.model.localeCompare(b.model)));
+      list.unshift(...extra);
+    }
+    return [p,list];
+  }));
+  const cat=readLiveSkillCatalog(pl.pin);
+  const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
+  const data={draft,existingConfig:draft,mode:{...mode,source:draft?(opts.config?'config':'installed'):'none'},upgrade:!!draft&&fs.existsSync(path.join(opts.orcaHome,mode.id,'config.json')),
+    observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
+    pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,installedSkills:cat.installedSkills,liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
+    presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft})).evaluation:null};
+  return {base,configPath,data,findings};
+}
+export async function createWizardServer(opts){
+  let snap=snapshot(opts);
+  let ui;
+  try {ui=io.readWizardUi();}catch(e){throw Object.assign(e,{result:domain(e.code,e.message)});}
+  const token=crypto.randomBytes(24).toString('hex');
+  const csp="default-src 'none'; script-src 'sha256-"+ui.scriptSha256B64+"'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  let sel;
+  try{sel=io.selectStagingParent({...opts,configPath:snap.configPath,obsPath:opts.observations,payloadDir:snap.base.pl.dir});}
+  catch(e){throw Object.assign(e,{result:domain(e.code,e.message)});}
+  const residue=io.sweepStagingResidue(sel.parent);
+  snap.findings.push(...residue);
+  if(residue.length)(opts.stderr??(s=>process.stderr.write(s)))('I61.staging-residue-kept '+residue.length+'\n');
+  const timeoutMs=opts.idleMs??opts.timeoutMs??1800000;
+  let staging,active,installBusy=false,closing=false,timer,port,resolveClosed,closeReason;
+  const closed=new Promise(resolve=>{resolveClosed=resolve;});
+  const previous=new Map();
+  function detach(why){
+    const entry=active;
+    active=null;
+    previous.set(entry.planHash,why);
+    if(previous.size>64)previous.delete(previous.keys().next().value);
+    return entry;
+  }
+  function retire(why){if(active)io.removeChild(staging,detach(why).seq);}
+  function drain(){
+    clearTimeout(timer);
+    const force=setTimeout(()=>server.closeAllConnections(),2000);
+    server.close(()=>{clearTimeout(force);try{io.closeStaging(staging);}finally{resolveClosed(closeReason);}});
+    server.closeIdleConnections();
+  }
+  function close(reason='shutdown'){if(!closing){closeReason=reason;closing=true;drain();}return closed;}
+  function touch(){clearTimeout(timer);if(timeoutMs)timer=setTimeout(()=>close('idle'),timeoutMs);}
+  function state(){return ok('OK',{...snap.data,session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},snap.findings);}
+  function dispatch(name,b){
+    if(name==='state')return state();
+    if(name==='probe'){
+      requireShape(keys(b,[]));
+      try{const next=snapshot(opts);snap=next;return state();}
+      catch(e){if(e.result)return {...e.result,data:{draft:null}};throw e;}
+    }
+    if(name==='install-skill-pack'){
+      if(installBusy)refuse(409,'E61.install-busy');
+      requireShape(keys(b,[]));
+      const pin=snap.base.pl.pin,source=pin.source||'gamedev-skills/awesome-gamedev-agent-skills';
+      installBusy=true;
+      try{
+        const beforeCat=readLiveSkillCatalog(pin),beforeMissing=beforeCat.skills.length-beforeCat.installedSkills.length;
+        let remoteCommit='';
+        if(!opts.skillInstaller&&pin.sourceUrl){
+          const ls=spawnSync('git',['ls-remote',pin.sourceUrl,'HEAD'],{shell:false,encoding:'utf8',timeout:6000,windowsHide:true});
+          if(ls.status===0&&!ls.error){const m=/^([0-9a-f]{40})\s+HEAD/m.exec(ls.stdout||'');if(m)remoteCommit=m[1];}
+        }
+        let res={ok:true,message:'already-latest'};
+        const skippedAlreadyLatest=Boolean(!opts.skillInstaller&&beforeMissing===0&&beforeCat.liveCommit&&remoteCommit&&beforeCat.liveCommit===remoteCommit);
+        if(!skippedAlreadyLatest){
+          const runner=opts.skillInstaller??((src)=>{
+            const npxCli=process.platform==='win32'?path.join(path.dirname(process.execPath),'node_modules','npm','bin','npx-cli.js'):null;
+            const useNode=Boolean(npxCli&&fs.existsSync(npxCli));
+            const cmd=useNode?process.execPath:'npx';
+            const args=useNode?[npxCli,'--yes','skills','add',src,'--all','--yes']:['--yes','skills','add',src,'--all','--yes'];
+            const r=spawnSync(cmd,args,{shell:false,encoding:'utf8',timeout:120000,windowsHide:true});
+            return {ok:r.status===0&&!r.error,message:(r.error?.message||r.stderr||r.stdout||'').trim().slice(0,300)};
+          });
+          res=runner(source,pin);
+        }
+        const cat=readLiveSkillCatalog(pin);
+        const alreadyLatest=skippedAlreadyLatest||Boolean(res.ok&&beforeMissing===0&&beforeCat.liveCommit&&cat.liveCommit&&beforeCat.liveCommit===cat.liveCommit&&cat.addedSkills.length===beforeCat.addedSkills.length);
+        const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,remoteCommit:remoteCommit||cat.liveCommit,alreadyLatest,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
+        snap.data.pinSkills=cat.skills.map(s=>s.name);
+        snap.data.skillCatalog=cat.skills;
+        snap.data.installedSkills=cat.installedSkills;
+        snap.data.liveSkillMeta=liveSkillMeta;
+        const missingCount=cat.skills.length-cat.installedSkills.length;
+        if(!res.ok)return {status:'ERROR',exitCode:70,findings:[{code:'E62.skill-pack-install',class:'ERROR',message:res.message||'skill pack installation failed'}],data:{installedSkills:cat.installedSkills,pinSkills:snap.data.pinSkills,skillCatalog:cat.skills,liveSkillMeta,alreadyLatest:false,total:cat.skills.length,missingCount,source}};
+        return ok('INSTALLED',{installedSkills:cat.installedSkills,pinSkills:snap.data.pinSkills,skillCatalog:cat.skills,liveSkillMeta,alreadyLatest,total:cat.skills.length,missingCount,source});
+      }finally{installBusy=false;}
+    }
+    if(name==='install'){
+      if(installBusy)refuse(409,'E61.install-busy');
+      requireShape(keys(b,['planHash','approve'])&&typeof b.planHash==='string'&&/^[a-f0-9]{64}$/.test(b.planHash)&&typeof b.approve==='string');
+      if(previous.has(b.planHash))refuse(409,'E61.plan-'+previous.get(b.planHash));
+      if(active?.planHash!==b.planHash)refuse(404,'E61.plan-unknown');
+      if(active.status!=='READY')refuse(409,'E61.plan-not-ready');
+      if(!/^APPROVE-[a-f0-9]{12}$/.test(b.approve)||!equal(b.approve,active.challenge))refuse(403,'E61.approve');
+      if(!io.stagingIntact(staging,active)){retire('consumed');refuse(409,'E61.plan-tampered');}
+      const entry=detach('consumed');
+      installBusy=true;
+      try{
+        const result=io.executePlanBytes(entry.planBytes,b.approve,{faultAt:opts.faultAt});
+        if(result.status==='APPLIED'){
+          const {txId,installId,operations}=result.data;
+          const rollbackCommand='node "'+path.join(io.TOOL_ROOT,'tools','cli.mjs')+'" rollback --orca-home "'+opts.orcaHome+'" --mode-id '+entry.modeId+' --tx '+txId;
+          result.data={txId,installId,operations,rollbackCommand};
+        }
+        return result;
+      }finally{try{io.removeChild(staging,entry.seq);}finally{installBusy=false;}}
+    }
+    if(name==='preset')requireShape(keys(b,['draft','q1','preset','resetManual'])&&Object.hasOwn(presets,b.preset)&&(Object.hasOwn(b,'q1')!==Object.hasOwn(b,'draft'))&&(object(b.q1)||object(b.draft))&&(!('resetManual'in b)||typeof b.resetManual==='boolean'));
+    else requireShape(object(b.draft)&&(name==='backup-rule'||keys(b,['draft'])));
+    const x=context(snap.base,b.q1?{q1:b.q1}:{C:b.draft});
+    if(x.error)return {...x.error,data:name==='plan'?null:{draft:null,evaluation:null}};
+    if(name==='recommend'){const data=evaluated(x);return ok('EVALUATED',data,data.evaluation.findings);}
+    if(name==='preset'){
+      const r=engine.applyPreset({...x,preset:b.preset,resetManual:b.resetManual});
+      if(!r.data)return {...r,data:{draft:null,evaluation:null}};
+      const {config:draft,configSha256,...data}=r.data;
+      return {...r,bytes:undefined,data:{...data,draft,written:false,evaluation:draft?evaluated(context(snap.base,{C:draft})).evaluation:null}};
+    }
+    if(name==='backup-rule')return backup(snap.base,x,b);
+    try{
+      staging??=io.openStaging(sel);
+      const {result,entry}=io.planFromDraft({C:x.C,obsPath:opts.observations,orcaHome:opts.orcaHome,payloadDir:snap.base.pl.dir,staging});
+      if(!entry)return {...result,data:null};
+      retire('superseded');active=entry;
+      const {planHash,planSha256,operations,modeId,challenge}=entry;
+      const {installId,kind,summaryMarkdown}=result.data;
+      return {...result,status:entry.status,data:{planHash,planSha256,operations,modeId,approval:challenge?{challenge}:null,installId,kind,summaryMarkdown}};
+    }catch(e){if(e.code==='E61.staging-acl')delete sel.aclFault;
+      return domain(e.code?.startsWith('E61.')?e.code:'E42.io-error',e.message);}
+  }
+  const server=http.createServer({requireHostHeader:false,headersTimeout:10000,requestTimeout:30000},async(req,res)=>{
+    res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('Cross-Origin-Opener-Policy','same-origin');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+    function send(status,body,type='application/json; charset=utf-8'){
+      const bytes=Buffer.isBuffer(body)?body:Buffer.from(JSON.stringify(body,(key,value)=>{
+        if(key==='message'&&typeof value==='string')return redact(value,token);
+        return value;
+      }));
+      res.writeHead(status,{'Content-Type':type,'Content-Length':bytes.length});res.end(bytes);
+    }
+    try{
+      const target=req.url,h=req.headers,method=req.method;
+      if(closing)refuse(503,'E60.closing');
+      if(!target.startsWith('/')||target.startsWith('//')||Buffer.byteLength(target)>2048||/[?#]/.test(target))refuse(400,'E60.target');
+      const host=h.host?.toLowerCase();
+      if(req.headersDistinct.host?.length!==1||!['localhost:'+port,'127.0.0.1:'+port].includes(host))refuse(403,'E60.host');
+      if(method==='OPTIONS')refuse(405,'E60.method','GET, POST');
+      const getBody=()=>{if(h['transfer-encoding']||Number(h['content-length']??0)!==0)refuse(400,'E60.get-body');};
+      if(!target.startsWith('/api/')){
+        if(!['/','/favicon.ico'].includes(target))refuse(404,'E60.not-found');
+        if(method!=='GET')refuse(405,'E60.method','GET');getBody();
+        res.setHeader('Content-Security-Policy',csp);return send(target==='/'?200:204,target==='/'?ui.bytes:Buffer.alloc(0),'text/html; charset=utf-8');
+      }
+      if('origin'in h&&!['http://localhost:'+port,'http://127.0.0.1:'+port].includes(h.origin.toLowerCase()))refuse(403,'E60.origin');
+      if('sec-fetch-site'in h&&!['same-origin','none'].includes(h['sec-fetch-site']))refuse(403,'E60.fetch-site');
+      const got=h['x-gmmp-token'];if(!got)refuse(401,'E60.token-missing');
+      if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
+      touch();
+      const name=target.slice(5);
+      if(!['state','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','shutdown'].includes(name))refuse(404,'E60.not-found');
+      const allowed=name==='state'?'GET':'POST';
+      if(method!==allowed)refuse(405,'E60.method',allowed);
+      let b;
+      if(method==='GET')getBody();
+      else{
+        if(h['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json')refuse(415,'E60.content-type');
+        if(Number(h['content-length'])>524288)refuse(413,'E60.body-too-large');
+        const chunks=[];let size=0;
+        for await(const chunk of req.iterator({destroyOnReturn:false})){size+=chunk.length;if(size>524288)refuse(413,'E60.body-too-large');chunks.push(chunk);}
+        if(closing)refuse(503,'E60.closing');
+        try{b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}catch{refuse(400,'E60.body-json');}
+        if(!object(b))refuse(400,'E60.body-json');
+      }
+      if(name==='shutdown'){requireShape(keys(b,[]));closeReason='shutdown';closing=true;clearTimeout(timer);res.once('finish',drain);res.setHeader('Connection','close');return send(200,{status:'CLOSING'});}
+      send(200,dispatch(name,b));
+    }catch(e){
+      if(e.result)return send(200,e.result);
+      res.setHeader('Connection','close');
+      if(e.allow)res.setHeader('Allow',e.allow);
+      const code=e.httpCode?e.code:'E99.internal';
+      send(e.httpCode??500,{status:'REFUSED',findings:[{class:'ERROR',code,message:code}]});
+    }
+  });
+  server.maxHeadersCount=64;server.keepAliveTimeout=5000;
+  await new Promise((resolve,reject)=>{server.once('error',e=>reject(Object.assign(e,{result:domain('E42.io-error','listen failed')})));server.listen({host:'127.0.0.1',port:opts.port??0,exclusive:true},resolve);});
+  port=server.address().port;touch();
+  return {server,port,url:'http://127.0.0.1:'+port+'/#token='+token,close,closed,cleanup:()=>io.closeStaging(staging)};
+}
+export function redact(s,token){
+  const line=String(s).replace(/#token=[a-f0-9]{48}/gi,'#token=<redacted>');
+  return token?line.replaceAll(token,'<redacted>'):line;
+}
+export async function startWizard(opts){
+  const h=await createWizardServer(opts);
+  process.stdout.write(JSON.stringify({tool:io.TOOL.name,version:io.TOOL.version,command:'wizard',status:'LISTENING',exitCode:0,findings:[],url:h.url,port:h.port,pid:process.pid})+'\n');
+  if(opts.open!==false){
+    const opener=opts.opener??(process.platform==='win32'?{cmd:'rundll32.exe',args:['url.dll,FileProtocolHandler']}:{cmd:process.platform==='darwin'?'open':'xdg-open',args:[]});
+    let reported=false;
+    const report=message=>{if(!reported)(opts.stderr??(s=>process.stderr.write(s)))(redact(message+'; open the URL printed on stdout, or rerun with --no-open\n',h.url.split('#token=')[1]));reported=true;};
+    try{
+      const child=spawn(opener.cmd,[...opener.args,h.url],{shell:false,detached:true,windowsHide:true,stdio:'ignore'});
+      child.on('error',e=>report('browser launch failed ('+(/^[A-Z][A-Z0-9_]{1,31}$/.test(e.code)?e.code:'UNKNOWN')+')'));
+      child.on('exit',(code,signal)=>{if(code!==0)report('browser opener exited ('+(Number.isInteger(code)?code:/^SIG[A-Z0-9]{1,14}$/.test(signal)?signal:'UNKNOWN')+')');});
+      child.unref();
+    }catch{report('browser launch failed (UNKNOWN)');}
+  }
+  const write=opts.stderr??(s=>process.stderr.write(s));
+  const signalHandlers=new Map(['SIGINT','SIGTERM'].map(sig=>[sig,()=>h.close(sig)]));
+  for(const [sig,fn] of signalHandlers)process.once(sig,fn);
+  const fatal=()=>{process.exitCode=70;h.close('error');};
+  process.once('uncaughtException',fatal);
+  process.once('exit',h.cleanup);
+  try{
+    const reason=await h.closed;
+    write('wizard closed ('+reason+')\n');
+    if(process.argv[1] && path.resolve(process.argv[1])===path.resolve(io.TOOL_ROOT,'tools','cli.mjs')){
+      setTimeout(()=>process.exit(process.exitCode??0),5000).unref();
+    }
+  }finally{
+    for(const [sig,fn] of signalHandlers)process.off(sig,fn);
+    process.off('uncaughtException',fatal);process.off('exit',h.cleanup);
+  }
+}

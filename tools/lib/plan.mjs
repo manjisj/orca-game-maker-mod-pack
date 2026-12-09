@@ -1,0 +1,397 @@
+// Plan construction (SCHEMAS.md 6 and 12, V31_PLAN 1.8a-1.9, 2.9, 3.6): acyclic approval preimage (schemaVersion 3 with the sealed
+// preimage.recommendation), deterministic summary, envelope verification (B5.plan-version, B5.backup-map), the early-BLOCK preimage
+// (recommendation null), v3.0 installed-folder recognition (config.v2) for a full-plan update, and the two-round partial-edit base check.
+// buildFromInputs() is used both by plan/partial-edit and, under lock, by install (TX-03) to rebuild the preimage from the same paths.
+import fs from 'node:fs';
+import path from 'node:path';
+import { canonical, sha256Buf, hashCanonical, eq, clone, byUtf8, sha256 } from './canonical-json.mjs';
+import { check } from './schema-lite.mjs';
+import { baselineCheck } from './recommend.mjs';
+import { budgetFindings, toLf, UNIQUE_SKILLS, SUMMARY_MAX } from './bytes.mjs';
+import { physical, checkWrite, joinP, parentOf, leafOf, pathKey, cmpKey, within, nfcLower, TOOL_ROOT, fwd, isCandidateMode, scopeRoot, expandHome } from './paths.mjs';
+import { pathState, tryFsId, LINK_KIND } from './fsx.mjs';
+import { evaluate31, evaluateFull, sortFindings, dedupe } from './rules.mjs';
+import { MSG_MAX } from './recommend.mjs';
+import { renderSummary, renderPlaybook, renderEntry, renderQuick, renderConfig, overLimitMessage, E12, RENDER_RECIPE } from './render.mjs';
+import { drift as pinDrift, readLiveSkillCatalog } from './pin.mjs';
+import { applyEdits, reach, CHANGED_NODES } from './edit-graph.mjs';
+import { listJournals } from './journal.mjs';
+
+// v3.2 (D10, D11): tool version and render recipe change together; a plan sealed by another version or recipe is B5.plan-version.
+export const TOOL_VERSION = '3.3.0';
+export const TOOL = { name: 'gmmp-v3', version: TOOL_VERSION };
+export { RENDER_RECIPE };
+export const DEFAULT_PAYLOAD = path.join(TOOL_ROOT, 'payload');
+const PAYLOAD_FILES = ['PLAYBOOK.md', 'config.template.json', 'entry-skill.template.md', 'prompts/quick-command.txt', 'external-skills.pin.json', 'recommendation-baseline.json'];
+export const CONFIG_VERSION_MSG = 'v3.0 config (schemaVersion 2) is not accepted by v3.1; run the 6-step interview (probe, recommend) to create a schemaVersion 3 config';
+
+/** Payload templates + unique skills. A payload dir may carry its own skills/; otherwise the sibling <cand>/skills is used. */
+export function loadPayload(dir = DEFAULT_PAYLOAD) {
+  const P = physical(dir), own = joinP(P, 'skills'), skillsDir = fs.existsSync(own) ? own : joinP(parentOf(P), 'skills');
+  const files = new Map();
+  for (const f of PAYLOAD_FILES) files.set('payload/' + f, fs.readFileSync(joinP(P, f)));
+  for (const s of UNIQUE_SKILLS) files.set('skills/' + s + '/SKILL.md', fs.readFileSync(joinP(skillsDir, s + '/SKILL.md')));
+  const rels = [...files.keys()].sort(byUtf8);
+  const treeSha = sha256(rels.map((r) => r + '\0' + sha256Buf(files.get(r)) + '\n').join(''));
+  const pinBuf = files.get('payload/external-skills.pin.json');
+  // E15.baseline (pack defect): the baseline must parse, be schema-valid and pass the cross-checks before any cell is resolved. Gate 3 r2 #4: a
+  // malformed file, null, a primitive, an array or {} is a structured E15.baseline (blErrors), never a thrown exception
+  let bl = null, blErrors;
+  try { bl = JSON.parse(files.get('payload/recommendation-baseline.json').toString('utf8')); } catch (e) { blErrors = ['E15.baseline:json ' + String(e.message).slice(0, 200)]; }
+  if (!blErrors) blErrors = [...check('recommendation-baseline', bl).map((e) => 'E15.baseline:schema ' + e), ...baselineCheck(bl)];
+  return { dir: P, skillsDir, files, treeSha, pin: JSON.parse(pinBuf.toString('utf8')), pinPath: joinP(P, 'external-skills.pin.json'), pinSha: sha256Buf(pinBuf), bl, blErrors };
+}
+const text = (pl, rel) => toLf(pl.files.get(rel).toString('utf8'));
+
+/** Owned manifest of a mode folder (ARCHITECTURE.md 3): files and containers. */
+export function manifest(modeId) {
+  const files = ['PLAYBOOK.md', 'config.json', 'observations.json', ...UNIQUE_SKILLS.map((s) => 'skills/' + s + '/SKILL.md'), 'skills/' + modeId + '/SKILL.md', 'prompts/quick-command.txt'];
+  const containers = ['skills', ...UNIQUE_SKILLS.map((s) => 'skills/' + s), 'skills/' + modeId, 'prompts'];
+  return { files, containers };
+}
+/** Ordered creation sequence: containers before the files they hold. */
+function orderedEntries(modeId) {
+  const out = [{ rel: 'PLAYBOOK.md', file: true }, { rel: 'config.json', file: true }, { rel: 'observations.json', file: true }, { rel: 'skills', file: false }];
+  for (const s of [...UNIQUE_SKILLS, modeId]) out.push({ rel: 'skills/' + s, file: false }, { rel: 'skills/' + s + '/SKILL.md', file: true });
+  out.push({ rel: 'prompts', file: false }, { rel: 'prompts/quick-command.txt', file: true });
+  return out;
+}
+export function renderFiles(cfg, installId, pl, modeDir, obsBuf, rec) {
+  const m = new Map();
+  m.set('PLAYBOOK.md', Buffer.from(renderPlaybook(text(pl, 'payload/PLAYBOOK.md'), cfg), 'utf8'));
+  m.set('config.json', Buffer.from(renderConfig(cfg, installId, rec), 'utf8'));
+  m.set('observations.json', obsBuf);
+  for (const s of UNIQUE_SKILLS) m.set('skills/' + s + '/SKILL.md', Buffer.from(text(pl, 'skills/' + s + '/SKILL.md'), 'utf8'));
+  m.set('skills/' + cfg.mode.id + '/SKILL.md', Buffer.from(renderEntry(text(pl, 'payload/entry-skill.template.md'), cfg, modeDir), 'utf8'));
+  m.set('prompts/quick-command.txt', Buffer.from(renderQuick(text(pl, 'payload/prompts/quick-command.txt'), cfg), 'utf8'));
+  return m;
+}
+const fileState = (b) => ({ state: 'file', sha256: sha256Buf(b), bytes: b.length });
+
+/** Mode folder classification (TX-08). */
+export function inspectModeFolder(dir, modeId) {
+  const key = pathKey(dir), base = { path: dir, lockKey: key };
+  const s = pathState(dir);
+  if (s.state === 'absent') return { ...base, state: 'absent' };
+  if (s.state !== 'dir-present') return { ...base, state: 'foreign', reason: 'not-a-directory' };
+  if (fs.existsSync(joinP(dir, 'meta.json'))) return { ...base, state: 'foreign', reason: 'legacy-v2' };
+  const cp = joinP(dir, 'config.json');
+  if (!fs.existsSync(cp)) return { ...base, state: 'foreign', reason: 'unknown-content' };
+  let c;
+  try { c = JSON.parse(fs.readFileSync(cp, 'utf8')); } catch { return { ...base, state: 'foreign', reason: 'unparsable-config' }; }
+  // D11: an installed v3.0 folder (config.v2 schema, schemaVersion 2) of the same mode id is a valid full-plan update target
+  const v30 = c && c.schemaVersion === 2 && check('config.v2', c).length === 0;
+  if (!v30 && check('config', c).length) return { ...base, state: 'foreign', reason: 'unparsable-config' };
+  if (!c.install || c.install.owner !== 'gmmp-v3') return { ...base, state: 'foreign', reason: 'unknown-content' };
+  if (c.mode.id !== modeId) return { ...base, state: 'foreign', reason: 'other-mode-v3' };
+  const mf = manifest(modeId), entries = {};
+  for (const r of mf.containers) entries[r] = pathState(joinP(dir, r));
+  for (const r of mf.files) entries[r] = pathState(joinP(dir, r));
+  const unowned = [];
+  const walk = (rel) => {
+    for (const n of fs.readdirSync(joinP(dir, rel || '.')).sort()) {
+      const r = rel ? rel + '/' + n : n;
+      if (mf.files.includes(r)) continue;
+      if (mf.containers.includes(r) && pathState(joinP(dir, r)).state === 'dir-present') { walk(r); continue; }
+      unowned.push(r);
+    }
+  };
+  walk('');
+  return { ...base, state: 'v3-same', installId: c.install.installId, entries, unowned: unowned.sort(byUtf8), config: c, v30 };
+}
+/** Other modes in the Orca home (C10): ids and triggers, hashed. */
+export function otherModes(orcaHome, exclude) {
+  const ids = [], triggers = [];
+  let names = [];
+  try { names = fs.readdirSync(orcaHome, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort(); } catch { /* absent home */ }
+  for (const n of names) {
+    if (exclude.includes(n)) continue;
+    ids.push(n);
+    try { const c = JSON.parse(fs.readFileSync(joinP(joinP(orcaHome, n), 'config.json'), 'utf8')); if (c && c.mode && Array.isArray(c.mode.triggers)) triggers.push(...c.mode.triggers.map(nfcLower)); } catch { /* legacy or foreign */ }
+  }
+  const t = [...new Set(triggers)].sort(byUtf8);
+  return { sha256: hashCanonical({ ids, triggers: t }), ids, triggers: t };
+}
+const ACCEPTED = ['source', 'dist'].map((d) => path.resolve(TOOL_ROOT, '..', '..', d));
+
+function scopeFindings(cfg, orcaHome, linkPaths, pin) {
+  const F = [], ro = [expandHome(pin.canonicalRoot)], add = (r, p) => { for (const c of r.codes) { const [code] = c.split(':'); F.push({ code, class: 'BLOCK', message: 'candidate write scope: ' + c.slice(code.length + 1), path: p }); } };
+  add(checkWrite(orcaHome, 'dir', { readOnly: ro }), orcaHome);
+  const seen = new Map();
+  for (const h of cfg.homes.allowlist) {
+    add(checkWrite(h.skillsDir, 'dir', { readOnly: ro }), h.skillsDir);
+    let real;
+    try { real = physical(h.skillsDir); } catch { continue; }
+    const k = cmpKey(real);
+    if (seen.has(k)) F.push({ code: 'E07', class: 'ERROR', message: 'homes ' + seen.get(k) + ' and ' + h.id + ' resolve to one skills dir', path: real });
+    seen.set(k, h.id);
+    try { if (within(real, joinP(physical(orcaHome), cfg.mode.id))) F.push({ code: 'E07', class: 'ERROR', message: 'skills dir inside the mode folder', path: real }); } catch { /* reported by scope */ }
+    for (const a of ACCEPTED) if (within(real, a) && !(isCandidateMode() && within(real, scopeRoot()))) F.push({ code: 'E07.read-only-target', class: 'BLOCK', message: 'skills dir inside the accepted tree', path: real });
+  }
+  for (const p of linkPaths) add(checkWrite(p, 'link-entry', { readOnly: ro }), p);
+  return F;
+}
+
+/** Link planning (TX-07, TX-09, C10): diff the previous installed link set (from the installed config) against the desired one.
+ *  Desired links that are absent get a link op. Previous links that are no longer desired (a removed home, a deselected skill, the old
+ *  entry after a mode-id change) are retired: the entry link when it still points at this mode's stub, an external link only when this
+ *  mode's committed journal created it and no other committed mode depends on it. Every retired path is in base.links, so it is locked. */
+function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = []) {
+  const canonRoot = physical(expandHome(pin.canonicalRoot)), pinList = pin.skills.map((s) => s.name);
+  const allNames = liveSkills.length ? liveSkills : pinList;
+  const validNames = [...new Set([...pinList, ...liveSkills])];
+  const selOf = (c) => (c.externalSkills.selected === 'all-pinned' ? allNames : c.externalSkills.selected.filter((n) => validNames.includes(n)));
+  const sel = selOf(cfg);
+  const links = [], findings = [], linkOps = [], unlinkOps = [], deps = [], desired = new Set();
+  for (const h of cfg.homes.allowlist) {
+    let dir;
+    try { dir = physical(h.skillsDir); } catch { continue; }
+    const want = [];
+    if (h.links.includes('entry')) want.push({ name: cfg.mode.id, target: joinP(modeDir, 'skills/' + cfg.mode.id), kind: 'entry' });
+    if (h.links.includes('external')) for (const n of sel) want.push({ name: n, target: joinP(canonRoot, n), kind: 'external' });
+    for (const w of want) {
+      const p = joinP(dir, w.name), prior = pathState(p), key = pathKey(p);
+      desired.add(cmpKey(p));
+      let own = 'none';
+      if (prior.state === 'link') own = cmpKey(prior.target) === cmpKey(w.target) ? (w.kind === 'entry' ? 'this-mode' : 'shared-canonical') : 'foreign';
+      else if (prior.state !== 'absent') own = 'foreign';
+      links.push({ path: p, lockKey: key, prior, ownership: own, homeId: h.id });
+      if (own === 'none') linkOps.push({ op: 'link', dest: p, lockKey: key, prior: { state: 'absent' }, expected: { state: 'link', linkKind: LINK_KIND, target: w.target } });
+      if (own === 'foreign') findings.push(w.kind === 'entry' ? { code: 'B4.entry-foreign', class: 'BLOCK', message: 'the entry link path is held by a foreign item', path: p } : { code: 'W4.foreign', class: 'WARN', message: 'foreign item at an external skill path (left untouched)', path: p });
+      if (w.kind === 'external' && own !== 'foreign') deps.push({ lockKey: key, path: p, target: w.target, relation: own === 'none' ? 'created' : 'shared-canonical' });
+    }
+  }
+  if (prev && prev.config) {
+    const pc = prev.config, pid = pc.mode.id, ours = new Set([pid, cfg.mode.id]), js = listJournals(orcaHome), unreadable = js.some((x) => x.error);
+    const committed = js.filter((x) => x.j && x.j.state === 'committed').map((x) => x.j);
+    // review r2 #6: "created by us" needs the creating mutation's immutable evidence, not only the lock key: a committed journal of this
+    // mode whose link mutation (done) has this path and target and whose createdId equals the link's own current (dev, inode). A link
+    // replaced by an equal-target link (new identity) is no longer the one this mode created, so it is kept.
+    const createdByUs = (key, p, target) => {
+      const id = tryFsId(p, { link: true });
+      return !!id && committed.some((j) => ours.has(j.modeId) && j.linkDeps.some((d) => d.lockKey === key && d.relation === 'created') && j.mutations.some((m) => m.op === 'link' && m.status === 'done'
+        && m.lockKey === key && cmpKey(m.dest) === cmpKey(p) && m.expected && cmpKey(m.expected.target) === cmpKey(target) && m.createdId && m.createdId.dev === id.dev && m.createdId.ino === id.ino));
+    };
+    const othersNeed = (key) => committed.some((j) => !ours.has(j.modeId) && j.linkDeps.some((d) => d.lockKey === key));
+    for (const h of pc.homes.allowlist) {
+      let dir;
+      try { dir = physical(h.skillsDir); } catch { continue; }
+      const had = [];
+      if (h.links.includes('entry')) had.push({ name: pid, target: joinP(prev.dir, 'skills/' + pid), kind: 'entry' });
+      if (h.links.includes('external')) for (const n of selOf(pc)) had.push({ name: n, target: joinP(canonRoot, n), kind: 'external' });
+      for (const w of had) {
+        const p = joinP(dir, w.name);
+        if (desired.has(cmpKey(p)) || links.some((l) => cmpKey(l.path) === cmpKey(p))) continue;
+        const prior = pathState(p), key = pathKey(p), isOurs = prior.state === 'link' && cmpKey(prior.target) === cmpKey(w.target);
+        let own = prior.state === 'absent' ? 'none' : isOurs ? 'this-mode' : 'foreign';
+        if (isOurs && w.kind === 'external') {
+          if (unreadable || othersNeed(key)) { own = 'shared-canonical'; findings.push({ code: 'I21.shared-link-kept', class: 'INFO', message: 'retired link kept: another committed mode depends on it (or a journal is unreadable)', path: p }); }
+          else if (!createdByUs(key, p, w.target)) own = 'shared-canonical';
+        }
+        // review r3 #6: the approved retirement carries the link's immutable identity (for an external link this equals the creating
+        // mutation's createdId, checked above); install compares it with the on-disk entry right before removal
+        const expectedId = own === 'this-mode' ? tryFsId(p, { link: true }) : null;
+        if (own === 'this-mode' && !expectedId) own = 'foreign';
+        links.push({ path: p, lockKey: key, prior, ownership: own, homeId: h.id });
+        if (own === 'this-mode') unlinkOps.push({ op: 'unlink', dest: p, lockKey: key, prior, expected: { state: 'absent' }, expectedId });
+      }
+    }
+  }
+  return { links, findings, linkOps, unlinkOps, deps, selected: sel, canonRoot };
+}
+
+/** Operations for the mode folder: first install, per-file update, or (rename) a new folder plus retirement of the old one. */
+function folderOps(modeId, modeDir, folder, rendered, key) {
+  const ops = [], findings = [];
+  const fresh = folder.state === 'absent';
+  for (const e of [{ rel: '', file: false }, ...orderedEntries(modeId)]) {
+    const dest = e.rel ? joinP(modeDir, e.rel) : modeDir, cur = fresh ? { state: 'absent' } : e.rel ? folder.entries[e.rel] || pathState(dest) : { state: 'dir-present' };
+    if (!e.file) { if (cur.state === 'absent') ops.push({ op: 'ensure-dir', dest, lockKey: key, prior: { state: 'absent' }, expected: { state: 'dir-present' } }); else if (cur.state !== 'dir-present') findings.push({ code: 'E13.owned-path', class: 'ERROR', message: 'owned container is not a directory: ' + cur.state, path: dest }); continue; }
+    const exp = fileState(rendered.get(e.rel));
+    if (eq(cur, exp)) continue;
+    if (cur.state === 'file') ops.push({ op: 'backup-move', dest, lockKey: key, prior: cur, expected: { state: 'absent' }, backupRel: modeId + '/' + e.rel });
+    else if (cur.state !== 'absent') { findings.push({ code: 'E13.owned-path', class: 'ERROR', message: 'owned file path holds ' + cur.state, path: dest }); continue; }
+    ops.push({ op: 'publish', dest, lockKey: key, prior: { state: 'absent' }, expected: exp, stagingRel: modeId + '/' + e.rel });
+  }
+  return { ops, findings };
+}
+function retireOps(oldId, oldDir, folder) {
+  const ops = [], findings = [], key = folder.lockKey, mf = manifest(oldId);
+  for (const r of mf.files) if (folder.entries[r] && folder.entries[r].state === 'file') ops.push({ op: 'backup-move', dest: joinP(oldDir, r), lockKey: key, prior: folder.entries[r], expected: { state: 'absent' }, backupRel: oldId + '/' + r });
+  const conts = [...mf.containers].sort((a, b) => b.split('/').length - a.split('/').length || (a < b ? -1 : 1));
+  const holds = (r) => folder.unowned.some((u) => r === '' || u.startsWith(r + '/'));
+  for (const r of [...conts, '']) {
+    const dest = r ? joinP(oldDir, r) : oldDir;
+    if (r && (!folder.entries[r] || folder.entries[r].state !== 'dir-present')) continue;
+    if (holds(r)) { findings.push({ code: 'I20', class: 'INFO', message: 'container kept: it holds unowned content', path: dest }); continue; }
+    ops.push({ op: 'remove-empty-dir', dest, lockKey: key, prior: { state: 'dir-present' }, expected: { state: 'absent' } });
+  }
+  return { ops, findings };
+}
+
+const readInput = (role, p) => { const real = physical(p), buf = fs.readFileSync(real); return { input: { role, path: real, sha256: sha256Buf(buf) }, buf }; };
+const schemaFindings = (name, doc, code) => { const e = check(name, doc); return e.length ? [{ code, class: 'ERROR', message: (name + ' schema: ' + e.length + ' error(s): ' + e.slice(0, 3).join('; ')).slice(0, 400) }] : []; };
+
+/** Build the preimage. args: {kind:'plan', configPath, obsPath, orcaHome, payloadDir} or {kind:'edit', orcaHome, modeId, editPath, obsPath, payloadDir}.
+ *  Returns {preimage, rendered, linkDeps, pl, suggestedEdits?} or {usage, code?} (USAGE 64) or {stale} (STALE 5, E30.stale-base: the round-2 edit
+ *  file names a baseSha256 that the installed config.json no longer hashes to) or {packError} (ERROR 70, E15.baseline). */
+export function buildFromInputs(args) {
+  const orcaHome = physical(args.orcaHome), pl = loadPayload(args.payloadDir || DEFAULT_PAYLOAD), F = [];
+  if (pl.blErrors.length) return { packError: { code: 'E15.baseline', class: 'ERROR', message: ('payload recommendation-baseline.json invalid: ' + [...new Set(pl.blErrors)].slice(0, 4).join('; ')).slice(0, 400) } };
+  const inputs = [], ins = {};
+  let cfg, edits = [], previousModeId = null, editRoots = [], editList = null;
+  const unparsable = {};
+  if (args.kind === 'edit') {
+    const cur = readInput('current-config', joinP(joinP(orcaHome, args.modeId), 'config.json'));
+    const ed = readInput('edit', args.editPath);
+    ins.config = { ...cur.input, role: 'config' }; ins.cur = cur.input; ins.edit = ed.input;
+    let doc;
+    try { doc = JSON.parse(ed.buf.toString('utf8')); } catch { return { usage: 'edit file is not JSON' }; }
+    const list = Array.isArray(doc) ? doc : doc && doc.edits;
+    if (!Array.isArray(list) || !list.length) return { usage: 'edit file needs a non-empty edits array' };
+    if (!Array.isArray(doc) && doc.baseSha256 !== undefined) {
+      if (typeof doc.baseSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(doc.baseSha256)) return { usage: 'edit file baseSha256 must be 64 lowercase hex' };
+      // 3.6 round 2: one atomic multi-patch against the unchanged base; a changed base plans nothing
+      if (doc.baseSha256 !== cur.input.sha256) return { stale: 'the installed config.json no longer hashes to the edit file baseSha256 (round-1 base changed); re-plan from the current base' };
+    }
+    let base;
+    try { base = JSON.parse(cur.buf.toString('utf8')); } catch { return { usage: 'installed config.json is not JSON' }; }
+    if (base && base.schemaVersion === 2) return { usage: 'installed mode is v3.0; run a full plan for the same mode-id', code: 'E00.config-version' };
+    const r = applyEdits(base, list);
+    if (r.usage) return { usage: r.usage };
+    cfg = { ...r.config, install: null }; delete cfg.derived; edits = r.edits; editRoots = list.map((e) => e.pointer); editList = list;
+    if (cfg.mode && cfg.mode.id !== args.modeId) previousModeId = args.modeId;
+  } else {
+    const c = readInput('config', args.configPath);
+    ins.config = c.input;
+    // Gate 3 r2 #3 (CONTRACTS 8.1 E00.config-schema "schema failure or unparsable input"): a readable but unparsable config is an early E00
+    // BLOCK plan (exit 2), not USAGE; a missing or unreadable path still throws above and stays USAGE 64
+    try { cfg = JSON.parse(c.buf.toString('utf8')); } catch (e) { unparsable.config = 'config is not valid JSON: ' + e.message; }
+  }
+  const ob = readInput('observations', args.obsPath);
+  let obs;
+  try { obs = JSON.parse(ob.buf.toString('utf8')); } catch (e) { unparsable.observations = 'observations is not valid JSON: ' + e.message; }
+  inputs.push(ins.config, ob.input, { role: 'pin', path: pl.pinPath, sha256: pl.pinSha }, { role: 'payload', path: pl.dir, sha256: pl.treeSha });
+  if (ins.edit) inputs.push(ins.edit, ins.cur);
+  const isObj = cfg && typeof cfg === 'object' && !Array.isArray(cfg);
+  const unparsed = (code, m) => ({ code, class: 'ERROR', message: m.length > MSG_MAX ? m.slice(0, MSG_MAX - 3) + '...' : m });
+  // 1.9 / D8: a v3.0 config (schemaVersion 2, or any version other than 3) is rejected before the schema check
+  if (unparsable.config) F.push(unparsed('E00.config-schema', unparsable.config));
+  else if (isObj && 'schemaVersion' in cfg && cfg.schemaVersion !== 3) F.push({ code: 'E00.config-version', class: 'ERROR', message: CONFIG_VERSION_MSG });
+  else F.push(...schemaFindings('config', cfg, 'E00.config-schema'));
+  if (unparsable.observations) F.push(unparsed('E00.observations-schema', unparsable.observations));
+  else F.push(...schemaFindings('observations', obs, 'E00.observations-schema'));
+  // 1.7: an input derived block is ignored and recomputed (I07 for a --config input; silently for the installed base of a partial edit)
+  if (isObj && args.kind !== 'edit' && 'derived' in cfg) F.push({ code: 'I07.derived-ignored', class: 'INFO', message: 'input config derived block ignored; backup cells are recomputed and sealed' });
+  const decisions = isObj ? clone(cfg) : {};
+  delete decisions.install; delete decisions.derived;
+  if (F.some((f) => f.class === 'ERROR')) return { preimage: blockedPreimage({ args, orcaHome, inputs, decisions, F, cfg }), pl };
+  cfg = { ...decisions, install: null };
+  // early config errors (E01, E02, E14): cells cannot be resolved; the early-BLOCK preimage seals recommendation null
+  const early = evaluate31(cfg, obs, pl.bl);
+  if (early.early) return { preimage: blockedPreimage({ args, orcaHome, inputs, decisions, F: [...F, ...early.findings], cfg }), pl };
+  const modeId = cfg.mode.id, modeDir = joinP(orcaHome, modeId);
+  const folder = inspectModeFolder(modeDir, modeId);
+  let oldFolder = null;
+  if (previousModeId) oldFolder = inspectModeFolder(joinP(orcaHome, previousModeId), previousModeId);
+  if (args.kind === 'edit' && !previousModeId && folder.state !== 'v3-same') return { usage: 'partial-edit needs an installed v3 mode ' + args.modeId };
+  if (oldFolder && oldFolder.state !== 'v3-same') return { usage: 'partial-edit needs an installed v3 mode ' + args.modeId };
+  if (args.kind === 'edit' && ((oldFolder || folder).v30)) return { usage: 'installed mode is v3.0; run a full plan for the same mode-id', code: 'E00.config-version' };
+  const kind = args.kind === 'edit' ? 'partial-edit' : folder.state === 'v3-same' ? 'update' : 'install';
+  const others = otherModes(orcaHome, [modeId, previousModeId].filter(Boolean));
+  const prevFolder = oldFolder || (folder.state === 'v3-same' ? folder : null);
+  const liveCat = readLiveSkillCatalog(pl.pin);
+  const lp = planLinks(cfg, pl.pin, modeDir, prevFolder ? { config: prevFolder.config, dir: prevFolder.path } : null, orcaHome, liveCat.liveSkillNames);
+  const extra = [...lp.findings, ...scopeFindings(cfg, orcaHome, lp.links.map((l) => l.path), pl.pin)];
+  if (folder.state === 'foreign') extra.push({ code: 'B4.' + folder.reason, class: 'BLOCK', message: 'mode folder is foreign (' + folder.reason + ')', path: modeDir });
+  if (previousModeId && folder.state !== 'absent') extra.push({ code: 'B4.mode-id-collision', class: 'BLOCK', message: 'new mode id folder already exists', path: modeDir });
+  if (others.ids.includes(modeId)) extra.push({ code: 'B4.mode-id-collision', class: 'BLOCK', message: 'mode id ' + modeId + ' is used by another mode' });
+  for (const t of cfg.mode.triggers) if (others.triggers.includes(nfcLower(t))) extra.push({ code: 'B4.trigger-collision', class: 'BLOCK', message: 'trigger ' + t + ' is used by another mode' });
+  for (const l of lp.links) if (leafOf(l.path) === modeId && l.ownership === 'foreign' && !lp.findings.some((f) => f.path === l.path)) extra.push({ code: 'B4.entry-foreign', class: 'BLOCK', message: 'entry link path is foreign', path: l.path });
+  // RO-09 drift of the canonical trees (aggregate digests: skill named, files not identified)
+  const dr = pinDrift(pl.pin, lp.canonRoot, lp.selected);
+  for (const n of dr.drift) extra.push({ code: 'W4.drift', class: 'WARN', message: 'canonical skill tree differs from the pin; files not identified (no per-file baseline)', path: joinP(lp.canonRoot, n) });
+  for (const n of dr.inconclusive) extra.push({ code: 'W4.drift-inconclusive', class: 'WARN', message: 'canonical skill tree unreadable: drift inconclusive, never verified', path: joinP(lp.canonRoot, n) });
+  // review r2 #5: B3.router is suppressed only for a home where this plan really creates the router link (absent path, approved op)
+  const routerLinkHomes = lp.links.filter((l) => leafOf(l.path) === 'router' && lp.linkOps.some((o) => cmpKey(o.dest) === cmpKey(l.path))).map((l) => l.homeId);
+  const ev = evaluateFull(cfg, obs, { bl: pl.bl, pin: pl.pin, extra, routerLinkHomes, liveSkills: liveCat.liveSkillNames });
+  const rec = ev.rec;
+  const baseFolders = [folder, ...(oldFolder ? [oldFolder] : [])].map((f) => { const { config, v30, ...rest } = f; return rest; });
+  const base = { modeFolders: baseFolders, links: lp.links, otherModes: others };
+  const installId = hashCanonical({ modeId, kind, base, inputs }).slice(0, 16);
+  const rendered = renderFiles(cfg, installId, pl, modeDir, ob.buf, rec);
+  const budget = [...budgetFindings('playbook', rendered.get('PLAYBOOK.md'), joinP(modeDir, 'PLAYBOOK.md')), ...budgetFindings('entry', rendered.get('skills/' + modeId + '/SKILL.md'), joinP(modeDir, 'skills/' + modeId + '/SKILL.md')),
+    ...budgetFindings('quick', rendered.get('prompts/quick-command.txt')), ...UNIQUE_SKILLS.flatMap((s) => budgetFindings(s, rendered.get('skills/' + s + '/SKILL.md')))];
+  let ops = [], opFind = [];
+  if (folder.state === 'absent' || folder.state === 'v3-same') { const r = folderOps(modeId, modeDir, folder, rendered, folder.lockKey); ops.push(...r.ops); opFind.push(...r.findings); }
+  ops.push(...lp.linkOps, ...lp.unlinkOps);
+  if (oldFolder) { const r = retireOps(previousModeId, oldFolder.path, oldFolder); ops.push(...r.ops); opFind.push(...r.findings); }
+  let findings = sortFindings(dedupe([...F, ...ev.findings, ...budget, ...opFind]));
+  const blocked = findings.some((f) => f.class === 'BLOCK' || f.class === 'ERROR');
+  ops = blocked ? [] : ops.map((o, i) => ({ seq: i + 1, ...o }));
+  const claims = ['claim:modeid:' + modeId, ...cfg.mode.triggers.map((t) => 'claim:trigger:' + nfcLower(t))].sort(byUtf8);
+  const destinations = [...new Set([...baseFolders.map((f) => f.lockKey), ...lp.links.map((l) => l.lockKey)])].sort(byUtf8);
+  const derivedChanges = [];
+  for (const ptr of editRoots) for (const n of reach(ptr)) {
+    const hit = (cls) => findings.some((f) => f.class === cls && (f.code === n || f.code.startsWith(n + '.')));
+    derivedChanges.push({ from: ptr, to: n, check: n, result: CHANGED_NODES.test(n) ? 'CHANGED' : hit('BLOCK') || hit('ERROR') ? 'BLOCK' : hit('WARN') ? 'WARN' : 'PASS' });
+  }
+  const preimage = { schemaVersion: 3, kind, modeId, previousModeId, orcaHome, tool: { ...TOOL, renderRecipe: RENDER_RECIPE }, inputs, installId, base, decisions, edits, findings, claims, destinations, operations: ops, derivedChanges, recommendation: rec };
+  const out = { preimage, rendered, linkDeps: lp.deps, pl };
+  // 3.6 round 1: the suggestions of every out-of-range stored cell become field-level patches after the round-1 edits, against the base read now
+  if (editList && rec && rec.suggestions.length) out.suggestedEdits = { baseSha256: ins.cur.sha256, edits: [...editList, ...rec.suggestions.flatMap((s) => s.patches)] };
+  return out;
+}
+/** Early-BLOCK preimage (1.8a): any E00, E01, E02 or E14. recommendation null; schema-valid by construction; bounded early page. */
+function blockedPreimage({ args, orcaHome, inputs, decisions, F, cfg }) {
+  const id = cfg && cfg.mode && typeof cfg.mode.id === 'string' && /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/.test(cfg.mode.id) ? cfg.mode.id : 'invalid-mode';
+  const dir = joinP(orcaHome, id), base = { modeFolders: [{ path: dir, lockKey: pathKey(dir), state: 'absent' }], links: [], otherModes: { sha256: hashCanonical({ ids: [], triggers: [] }), ids: [], triggers: [] } };
+  const findings = sortFindings(dedupe(F)).map((f) => ({ ...f, message: String(f.message).length > MSG_MAX ? String(f.message).slice(0, MSG_MAX - 3) + '...' : f.message }));
+  return { schemaVersion: 3, kind: args.kind === 'edit' ? 'partial-edit' : 'install', modeId: id, previousModeId: null, orcaHome, tool: { ...TOOL, renderRecipe: RENDER_RECIPE }, inputs,
+    installId: hashCanonical({ modeId: id, kind: 'install', base, inputs }).slice(0, 16), base, decisions, edits: [], findings, claims: ['claim:modeid:' + id], destinations: [base.modeFolders[0].lockKey], operations: [], derivedChanges: [], recommendation: null };
+}
+/** Rebuild from a preimage alone (install recheck, TX-03). */
+export function rebuild(pre) {
+  const get = (r) => (pre.inputs.find((i) => i.role === r) || {}).path;
+  if (pre.kind === 'partial-edit') return buildFromInputs({ kind: 'edit', orcaHome: pre.orcaHome, modeId: leafOf(parentOf(get('current-config'))), editPath: get('edit'), obsPath: get('observations'), payloadDir: get('payload') });
+  return buildFromInputs({ kind: 'plan', configPath: get('config'), obsPath: get('observations'), orcaHome: pre.orcaHome, payloadDir: get('payload') });
+}
+
+// ---------------- envelope (SCHEMAS.md 6.1-6.2, 12.7) ----------------
+export const derivedStatus = (pre) => (pre.findings.some((f) => f.class === 'BLOCK' || f.class === 'ERROR') ? 'BLOCK' : 'READY');
+export const challengeOf = (h) => 'APPROVE-' + h.slice(0, 12);
+/** Seal: planHash, status, challenge, summary. A complete summary over the limit becomes a BLOCK plan with a strictly bounded E12 diagnostic.
+ *  Postconditions on every returned envelope: summaryMarkdown.length <= SUMMARY_MAX and every finding message <= MSG_MAX. */
+export function sealPlan(pre) {
+  const planHash = hashCanonical(pre), status = derivedStatus(pre), challenge = status === 'READY' ? challengeOf(planHash) : null;
+  const md = renderSummary(pre, challenge, planHash);
+  if (md.length > SUMMARY_MAX && !pre.findings.some((f) => f.code === E12)) {
+    return sealPlan({ ...pre, operations: [], findings: [...pre.findings, { code: E12, class: 'ERROR', message: overLimitMessage(pre, md.length) }] });
+  }
+  if (md.length > SUMMARY_MAX) throw new Error('postcondition: summary ' + md.length + ' > ' + SUMMARY_MAX);
+  for (const f of pre.findings) if (String(f.message).length > MSG_MAX) throw new Error('postcondition: finding ' + f.code + ' message ' + String(f.message).length + ' > ' + MSG_MAX);
+  return { schemaVersion: 3, status, preimage: pre, planHash, approval: challenge ? { challenge } : null, derived: { summaryMarkdown: md, summarySha256: sha256(md) } };
+}
+/** Every envelope field is recomputed from the preimage alone. A schemaVersion 2 envelope or preimage is B5.plan-version before anything else;
+ *  B5.backup-map re-renders config.json from the sealed preimage and compares sha256 and bytes with the one sealed config.json publish operation. */
+export function verifyPlanEnvelope(plan, token) {
+  if (!plan || plan.schemaVersion !== 3 || !plan.preimage || plan.preimage.schemaVersion !== 3) return ['B5.plan-version'];
+  // v3.2 (D11): a preimage sealed by another tool version or render recipe (a v3.1 gmmp-render-2 plan included) is B5.plan-version before anything else
+  if (!plan.preimage.tool || plan.preimage.tool.renderRecipe !== RENDER_RECIPE || plan.preimage.tool.version !== TOOL_VERSION) return ['B5.plan-version'];
+  const e = [], pre = plan.preimage, h = hashCanonical(pre), st = derivedStatus(pre), ch = st === 'READY' ? challengeOf(h) : null, md = renderSummary(pre, ch, h);
+  if (plan.planHash !== h) e.push('B5.plan-hash');
+  if (plan.status !== st) e.push('B5.status');
+  if (st === 'BLOCK') e.push('B5.block');
+  if (((plan.approval && plan.approval.challenge) || null) !== ch) e.push('B5.stored-challenge');
+  if (ch === null || token !== ch) e.push('B5.token');
+  if (!plan.derived || plan.derived.summaryMarkdown !== md) e.push('B5.summary-bytes');
+  if (!plan.derived || plan.derived.summarySha256 !== sha256(md)) e.push('B5.summary-sha');
+  if (md.length > SUMMARY_MAX) e.push('B5.summary-limit');
+  if (st === 'READY' && pre.recommendation) {
+    const ops = pre.operations.filter((o) => o.op === 'publish' && o.dest === pre.orcaHome + '/' + pre.modeId + '/config.json'), txt = renderConfig(pre.decisions, pre.installId, pre.recommendation);
+    if (ops.length !== 1 || ops[0].expected.sha256 !== sha256(txt) || ops[0].expected.bytes !== Buffer.byteLength(txt, 'utf8')) e.push('B5.backup-map');
+  }
+  return [...new Set(e)];
+}
+/** TX-03 under the lock: the preimage rebuilt from the sealed inputs must hash to planHash, else STALE (exit 5) before any mutation. */
+export const lockedRebuild = (plan, rebuilt) => (hashCanonical(rebuilt) === plan.planHash ? [] : ['E30.stale-base']);

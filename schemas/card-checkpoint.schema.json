@@ -1,0 +1,1729 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/gmmp/v3/card-checkpoint.schema.json",
+  "title": "GMMP v3.0/v3.1 runtime card checkpoint (schemaVersion 2; v3.1 adds optional roles[].route)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "cardId",
+    "track",
+    "tier",
+    "risky",
+    "state",
+    "started",
+    "startIntents",
+    "roles",
+    "writer",
+    "dependencies",
+    "baseRevision",
+    "nextGate",
+    "resumer",
+    "attempts",
+    "verdicts",
+    "outstandingOps",
+    "loadedSkills",
+    "handoff",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "cardId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,48}$"
+    },
+    "track": {
+      "enum": [
+        "implementation",
+        "planning",
+        "art"
+      ]
+    },
+    "tier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "reason"
+      ],
+      "properties": {
+        "value": {
+          "enum": [
+            "S",
+            "M",
+            "L"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      }
+    },
+    "risky": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "reason"
+      ],
+      "properties": {
+        "value": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 160
+        }
+      }
+    },
+    "state": {
+      "enum": [
+        "planned",
+        "dispatching",
+        "running",
+        "waiting-quota",
+        "fencing",
+        "handoff",
+        "review",
+        "final-qa",
+        "paused-user",
+        "accepted",
+        "stopped"
+      ]
+    },
+    "started": {
+      "type": "boolean"
+    },
+    "startIntents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "intentId",
+          "role",
+          "requestId",
+          "specSha256",
+          "at",
+          "outcome"
+        ],
+        "properties": {
+          "intentId": {
+            "type": "string",
+            "pattern": "^in-[0-9a-f]{12}$"
+          },
+          "role": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "specSha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "at": {
+            "$ref": "#/$defs/iso"
+          },
+          "outcome": {
+            "enum": [
+              "pending",
+              "ready",
+              "not-observed",
+              "failed",
+              "outcome_unknown",
+              "proven-not-launched"
+            ]
+          }
+        }
+      }
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/role"
+      }
+    },
+    "writer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "intentId",
+        "lease"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "none",
+            "owner",
+            "backup-owner"
+          ]
+        },
+        "intentId": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "lease": {
+          "enum": [
+            "none",
+            "held",
+            "releasing",
+            "fenced",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cardId",
+          "revision"
+        ],
+        "properties": {
+          "cardId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "baseRevision": {
+      "$ref": "#/$defs/fingerprint"
+    },
+    "nextGate": {
+      "enum": [
+        "plan_review",
+        "design_review",
+        "detailed_design_review",
+        "implementation_review",
+        "complete_review",
+        "skeleton_review",
+        "composition_review",
+        "baseline_review",
+        "visual_review",
+        "final_qa",
+        "user_confirm",
+        "accept",
+        "none"
+      ]
+    },
+    "resumer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coordinatorSession",
+        "userInstruction",
+        "postedAt"
+      ],
+      "properties": {
+        "coordinatorSession": {
+          "type": "string"
+        },
+        "userInstruction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "postedAt": {
+          "$ref": "#/$defs/iso"
+        }
+      }
+    },
+    "attempts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fixCore",
+        "fixMinorRepeat"
+      ],
+      "properties": {
+        "fixCore": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "S",
+            "M",
+            "L"
+          ],
+          "properties": {
+            "S": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "M": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "L": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "fixMinorRepeat": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "verdicts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/verdict"
+      }
+    },
+    "outstandingOps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/op"
+      }
+    },
+    "loadedSkills": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "reviewerAdded"
+      ],
+      "properties": {
+        "owner": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "reviewerAdded": {
+          "type": "array",
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 160
+          }
+        }
+      }
+    },
+    "handoff": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/handoff"
+        }
+      ]
+    },
+    "fence": {
+      "$ref": "#/$defs/fence"
+    },
+    "art": {
+      "$ref": "#/$defs/art"
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "stageVerdictSha256",
+        "finalQaVerdictSha256",
+        "userConfirmVerdictSha256"
+      ],
+      "$comment": "Shape only. K1 (SCHEMAS.md section 8, tools-check/rules-lite.cjs checkAcceptance) proves PASS, gate, role, revision, fresh QA and user confirmation.",
+      "properties": {
+        "revision": {
+          "type": "string"
+        },
+        "stageVerdictSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "finalQaVerdictSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
+        },
+        "userConfirmVerdictSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
+        },
+        "userConfirmedAt": {
+          "$ref": "#/$defs/iso"
+        }
+      }
+    },
+    "updatedAt": {
+      "$ref": "#/$defs/iso"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "fencing",
+              "handoff"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "fence"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "fencing"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "handoff": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "handoff"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "handoff": {
+            "$ref": "#/$defs/handoff"
+          },
+          "writer": {
+            "properties": {
+              "lease": {
+                "const": "fenced"
+              }
+            }
+          },
+          "fence": {
+            "properties": {
+              "dispatch": {
+                "properties": {
+                  "status": {
+                    "const": "proven"
+                  }
+                }
+              },
+              "process": {
+                "properties": {
+                  "status": {
+                    "const": "proven"
+                  }
+                }
+              },
+              "stability": {
+                "properties": {
+                  "status": {
+                    "const": "proven"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "writer"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "track": {
+            "const": "art"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "art"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "accepted"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "acceptance"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "dispatching",
+              "running",
+              "review",
+              "final-qa",
+              "waiting-quota",
+              "fencing",
+              "handoff"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "started": {
+            "const": true
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "iso": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "modeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+    },
+    "fingerprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "head",
+        "trackedDiffSha256",
+        "untrackedSha256"
+      ],
+      "properties": {
+        "head": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "trackedDiffSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "untrackedSha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "provider",
+        "model",
+        "effort",
+        "developer",
+        "account",
+        "intentId",
+        "status",
+        "freshSession"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "owner",
+            "backup-owner",
+            "stage_reviewer",
+            "final_qa",
+            "art_correction"
+          ]
+        },
+        "route": {
+          "enum": [
+            "primary",
+            "backup"
+          ],
+          "description": "v3.1 additive: absent = primary, except legacy role backup-owner = backup. v3.1 writes role owner + route backup for a 1:1 backup owner (runtime normRole, CONTRACTS.md RT-06 v3.1)."
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "developer": {
+          "enum": [
+            "openai",
+            "anthropic",
+            "google",
+            "unknown"
+          ]
+        },
+        "account": {
+          "type": "string"
+        },
+        "intentId": {
+          "type": "string",
+          "pattern": "^in-[0-9a-f]{12}$"
+        },
+        "freshSession": {
+          "type": "boolean"
+        },
+        "keepOpen": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "intent",
+            "start_unknown",
+            "running",
+            "unverified",
+            "waiting-quota",
+            "settled",
+            "fenced",
+            "released",
+            "failed"
+          ]
+        },
+        "start": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requestId",
+            "outcome"
+          ],
+          "properties": {
+            "requestId": {
+              "type": "string"
+            },
+            "outcome": {
+              "enum": [
+                "ready",
+                "not-observed",
+                "failed",
+                "outcome_unknown"
+              ]
+            },
+            "taskId": {
+              "type": "string"
+            },
+            "dispatchId": {
+              "type": "string"
+            },
+            "handle": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "id"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "terminal",
+                    "chat"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            },
+            "receiptModel": {
+              "type": "string"
+            },
+            "receiptEffort": {
+              "type": "string"
+            },
+            "verified": {
+              "type": "boolean"
+            },
+            "modelEvidence": {
+              "enum": [
+                "receipt",
+                "worker-show",
+                "user",
+                "unavailable"
+              ]
+            }
+          }
+        },
+        "release": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "at"
+          ],
+          "properties": {
+            "outcome": {
+              "enum": [
+                "released",
+                "already_released",
+                "auto_scheduled",
+                "retained",
+                "release_pending",
+                "release_unknown"
+              ]
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/$defs/iso"
+            }
+          }
+        },
+        "stop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "result",
+            "processAction",
+            "exitCode",
+            "at"
+          ],
+          "$comment": "result and processAction are recorded separately; stop_unknown may coexist with closed_agent_terminal and always wins (RT-03).",
+          "properties": {
+            "verb": {
+              "enum": [
+                "worker-stop",
+                "worker-abandon"
+              ]
+            },
+            "result": {
+              "enum": [
+                "settled",
+                "stop_unknown",
+                "fenced_only"
+              ]
+            },
+            "processAction": {
+              "enum": [
+                "closed_agent_terminal",
+                "none",
+                "not-reported"
+              ]
+            },
+            "exitCode": {
+              "enum": [
+                0,
+                1
+              ]
+            },
+            "requestId": {
+              "type": "string"
+            },
+            "at": {
+              "$ref": "#/$defs/iso"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "result": {
+                    "const": "stop_unknown"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "exitCode": {
+                    "const": 1
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "result": {
+                    "const": "settled"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "exitCode": {
+                    "const": 0
+                  },
+                  "verb": {
+                    "const": "worker-stop"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "result": {
+                    "const": "fenced_only"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "verb": {
+                    "const": "worker-abandon"
+                  },
+                  "processAction": {
+                    "const": "none"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "judge": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "criteria",
+            "openDefects",
+            "revision"
+          ],
+          "properties": {
+            "criteria": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "maxLength": 160
+              }
+            },
+            "openDefects": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "revision": {
+              "type": "string"
+            }
+          }
+        },
+        "quota": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "since",
+            "resume"
+          ],
+          "properties": {
+            "since": {
+              "$ref": "#/$defs/iso"
+            },
+            "resume": {
+              "enum": [
+                "reuse-terminal",
+                "fresh-same-provider"
+              ]
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "start_unknown",
+                  "running",
+                  "unverified",
+                  "settled",
+                  "fenced",
+                  "released",
+                  "failed"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "start"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "running",
+                  "unverified",
+                  "settled",
+                  "fenced",
+                  "released"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "start": {
+                "required": [
+                  "requestId",
+                  "outcome",
+                  "taskId",
+                  "dispatchId",
+                  "handle",
+                  "receiptModel",
+                  "receiptEffort",
+                  "verified",
+                  "modelEvidence"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "running",
+                  "settled"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "start": {
+                "properties": {
+                  "verified": {
+                    "const": true
+                  },
+                  "modelEvidence": {
+                    "enum": [
+                      "receipt",
+                      "worker-show",
+                      "user"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "unverified"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "start": {
+                "properties": {
+                  "verified": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "waiting-quota"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "quota"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "fenced"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "stop"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "released"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "release"
+            ],
+            "properties": {
+              "release": {
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "released",
+                      "already_released"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "enum": [
+                  "stage_reviewer",
+                  "final_qa"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "judge"
+            ]
+          }
+        },
+        {
+          "$comment": "legacy v3.0 backup-owner can only be the backup route",
+          "if": {
+            "required": [
+              "role"
+            ],
+            "properties": {
+              "role": {
+                "const": "backup-owner"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "route": {
+                "const": "backup"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "op": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operationId",
+        "kind",
+        "accountableOwner",
+        "contributor",
+        "inputPreimage",
+        "inputRevision",
+        "expected",
+        "status"
+      ],
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "pattern": "^op-[0-9a-f]{12}$"
+        },
+        "kind": {
+          "enum": [
+            "delegate-tool",
+            "art-correction",
+            "art-regen",
+            "review",
+            "final-qa"
+          ]
+        },
+        "accountableOwner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "role",
+            "intentId"
+          ],
+          "properties": {
+            "role": {
+              "enum": [
+                "owner",
+                "backup-owner"
+              ]
+            },
+            "intentId": {
+              "type": "string",
+              "pattern": "^in-[0-9a-f]{12}$"
+            }
+          }
+        },
+        "contributor": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "provider",
+                "model",
+                "developer",
+                "dispatchId"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "provider"
+                },
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "antigravity"
+                  ]
+                },
+                "model": {
+                  "type": "string"
+                },
+                "effort": {
+                  "type": "string"
+                },
+                "developer": {
+                  "enum": [
+                    "openai",
+                    "anthropic",
+                    "google",
+                    "unknown"
+                  ]
+                },
+                "taskId": {
+                  "type": "string"
+                },
+                "dispatchId": {
+                  "type": "string"
+                },
+                "sessionId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "mcpServer",
+                "tool",
+                "developer"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "mcp"
+                },
+                "mcpServer": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "developer": {
+                  "enum": [
+                    "openai",
+                    "anthropic",
+                    "google",
+                    "unknown"
+                  ]
+                },
+                "callId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "actor"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "manual"
+                },
+                "actor": {
+                  "const": "user"
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              }
+            }
+          ]
+        },
+        "inputPreimage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cardId",
+            "step",
+            "inputs",
+            "promptSha256",
+            "maskSha256",
+            "specSha256"
+          ],
+          "properties": {
+            "cardId": {
+              "type": "string"
+            },
+            "step": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "inputs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "sha256"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "$ref": "#/$defs/sha256"
+                  }
+                }
+              }
+            },
+            "promptSha256": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/sha256"
+                }
+              ]
+            },
+            "maskSha256": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/sha256"
+                }
+              ]
+            },
+            "specSha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "inputRevision": {
+          "$ref": "#/$defs/sha256"
+        },
+        "expected": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "outputSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "paid": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "intent",
+            "in-flight",
+            "returned",
+            "accepted",
+            "rejected",
+            "stale",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gate",
+        "role",
+        "intentId",
+        "revision",
+        "verdict",
+        "verdictSha256",
+        "at"
+      ],
+      "properties": {
+        "gate": {
+          "enum": [
+            "plan_review",
+            "design_review",
+            "detailed_design_review",
+            "implementation_review",
+            "complete_review",
+            "skeleton_review",
+            "composition_review",
+            "baseline_review",
+            "visual_review",
+            "final_qa",
+            "user_confirm"
+          ]
+        },
+        "role": {
+          "enum": [
+            "stage_reviewer",
+            "final_qa",
+            "user"
+          ]
+        },
+        "intentId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "PASS",
+            "FIX_MINOR",
+            "FIX_CORE",
+            "STOP"
+          ]
+        },
+        "verdictSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        }
+      }
+    },
+    "handoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frozenRevision",
+        "fiveLine",
+        "writtenBy",
+        "at"
+      ],
+      "properties": {
+        "frozenRevision": {
+          "$ref": "#/$defs/fingerprint"
+        },
+        "fiveLine": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "writtenBy": {
+          "enum": [
+            "owner",
+            "coordinator"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        }
+      }
+    },
+    "art": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reference",
+        "originalSha256",
+        "bestSha256",
+        "bestRevision",
+        "step",
+        "startedAtL",
+        "step2Ready",
+        "promotedToL"
+      ],
+      "properties": {
+        "reference": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status"
+              ],
+              "properties": {
+                "status": {
+                  "const": "none"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "status",
+                "sha256",
+                "approvedBy",
+                "approvedAt"
+              ],
+              "properties": {
+                "status": {
+                  "enum": [
+                    "provisional",
+                    "final"
+                  ]
+                },
+                "sha256": {
+                  "$ref": "#/$defs/sha256"
+                },
+                "approvedBy": {
+                  "const": "user"
+                },
+                "approvedAt": {
+                  "$ref": "#/$defs/iso"
+                }
+              }
+            }
+          ]
+        },
+        "originalSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
+        },
+        "bestSha256": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
+        },
+        "bestRevision": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "startedAtL": {
+          "type": "boolean"
+        },
+        "promotedToL": {
+          "description": "true when the card started without an approved reference and was promoted to the Art L gate sequence (AR-02); fixed at dispatch and kept after a provisional approval",
+          "type": "boolean"
+        },
+        "step2Ready": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "reason"
+          ],
+          "properties": {
+            "value": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "model": {
+              "type": "string"
+            },
+            "developer": {
+              "enum": [
+                "openai",
+                "anthropic",
+                "google",
+                "unknown"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "dispatchProof": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "const": "pending"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidence",
+            "at"
+          ],
+          "properties": {
+            "status": {
+              "const": "proven"
+            },
+            "evidence": {
+              "enum": [
+                "worker_done-accepted",
+                "stop-settled",
+                "worker-show-settled",
+                "release-released"
+              ]
+            },
+            "detail": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "at": {
+              "$ref": "#/$defs/iso"
+            }
+          }
+        }
+      ],
+      "$comment": "RT-04 dispatch settlement evidence only. Process evidence kinds (terminal-gone, user-confirmed) are rejected here (Phase 2 review r2 #8)."
+    },
+    "processProof": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "const": "pending"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "evidence",
+            "at"
+          ],
+          "properties": {
+            "status": {
+              "const": "proven"
+            },
+            "evidence": {
+              "enum": [
+                "terminal-gone",
+                "user-confirmed"
+              ]
+            },
+            "detail": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "at": {
+              "$ref": "#/$defs/iso"
+            }
+          }
+        }
+      ],
+      "$comment": "RT-04 process absence evidence only. Dispatch evidence kinds (worker_done-accepted, stop-settled, worker-show-settled, release-released) are never process proof (Phase 2 review r2 #8); terminal-gone eligibility is the checkFence rule F5.terminal-ineligible."
+    },
+    "stability": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "const": "pending"
+            },
+            "first": {
+              "$ref": "#/$defs/fingerprint"
+            },
+            "firstAt": {
+              "$ref": "#/$defs/iso"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "first",
+            "firstAt",
+            "second",
+            "secondAt"
+          ],
+          "properties": {
+            "status": {
+              "const": "proven"
+            },
+            "first": {
+              "$ref": "#/$defs/fingerprint"
+            },
+            "firstAt": {
+              "$ref": "#/$defs/iso"
+            },
+            "second": {
+              "$ref": "#/$defs/fingerprint"
+            },
+            "secondAt": {
+              "$ref": "#/$defs/iso"
+            }
+          }
+        }
+      ]
+    },
+    "fence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outgoing",
+        "startedAt",
+        "dispatch",
+        "process",
+        "stability"
+      ],
+      "properties": {
+        "outgoing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "role",
+            "intentId"
+          ],
+          "properties": {
+            "role": {
+              "enum": [
+                "owner",
+                "backup-owner"
+              ]
+            },
+            "intentId": {
+              "type": "string",
+              "pattern": "^in-[0-9a-f]{12}$"
+            }
+          }
+        },
+        "startedAt": {
+          "$ref": "#/$defs/iso"
+        },
+        "dispatch": {
+          "$ref": "#/$defs/dispatchProof"
+        },
+        "process": {
+          "$ref": "#/$defs/processProof"
+        },
+        "stability": {
+          "$ref": "#/$defs/stability"
+        }
+      }
+    }
+  }
+}

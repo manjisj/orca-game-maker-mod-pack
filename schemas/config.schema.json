@@ -1,0 +1,1205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/gmmp/v3/config.schema.json",
+  "title": "GMMP v3.2 mode config.json (schemaVersion 3)",
+  "description": "Installed config bytes never contain planHash or cell provenance (origin) outside derived.backupCells. install is null in the template and in a recommend draft. derived is output-only (written by renderConfig from the sealed preimage.recommendation.backupCells; ignored on input). Cross-object rules (pool completeness and uniqueness, placements, eligibility) are rules (SCHEMAS.md 12-13), not schema. v3.2: optional backupPolicy (absent = v3.1 resolution); packVersion 3.1.x or 3.2.x; an installed derived backup cell may carry origin derived-capped, override or override-unranked (derivedCell).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "packVersion",
+    "mode",
+    "providers",
+    "tracks",
+    "toolDelegates",
+    "artCorrection",
+    "recommendationPolicy",
+    "homes",
+    "externalSkills",
+    "routing",
+    "runtime",
+    "developerOverrides",
+    "install"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 3
+    },
+    "packVersion": {
+      "type": "string",
+      "pattern": "^3\\.[123]\\.\\d+(-[0-9A-Za-z.-]+)?$"
+    },
+    "mode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "displayName",
+        "triggers",
+        "userLanguage"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/modeId"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "triggers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 24
+          }
+        },
+        "userLanguage": {
+          "const": "ko"
+        }
+      }
+    },
+    "providers": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 3,
+      "propertyNames": {
+        "enum": [
+          "claude",
+          "codex",
+          "antigravity"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/provider"
+      }
+    },
+    "tracks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation",
+        "planning",
+        "art"
+      ],
+      "properties": {
+        "implementation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "stageReviewer",
+            "finalQa"
+          ],
+          "properties": {
+            "owner": {
+              "$ref": "#/$defs/roleSML"
+            },
+            "stageReviewer": {
+              "$ref": "#/$defs/roleSML"
+            },
+            "finalQa": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/roleML"
+                }
+              ]
+            }
+          }
+        },
+        "planning": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "stageReviewer"
+          ],
+          "properties": {
+            "owner": {
+              "$ref": "#/$defs/roleSML"
+            },
+            "stageReviewer": {
+              "$ref": "#/$defs/roleSML"
+            }
+          }
+        },
+        "art": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "stageReviewer",
+            "finalQa"
+          ],
+          "properties": {
+            "owner": {
+              "$ref": "#/$defs/roleSML"
+            },
+            "stageReviewer": {
+              "$ref": "#/$defs/roleSML"
+            },
+            "finalQa": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/roleL"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "toolDelegates": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/$defs/delegate"
+      }
+    },
+    "artCorrection": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "model": {
+              "$ref": "#/$defs/model"
+            },
+            "effort": {
+              "$ref": "#/$defs/effort"
+            }
+          }
+        }
+      ]
+    },
+    "recommendationPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "onlineLookupPermission",
+        "lookupConsent",
+        "placements",
+        "declined"
+      ],
+      "properties": {
+        "mode": {
+          "const": "hybrid-offline-first"
+        },
+        "onlineLookupPermission": {
+          "enum": [
+            "ask-unregistered",
+            "never"
+          ]
+        },
+        "lookupConsent": {
+          "enum": [
+            "not-asked",
+            "granted",
+            "denied"
+          ]
+        },
+        "placements": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/placement"
+          }
+        },
+        "declined": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "model"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "codex",
+                  "antigravity"
+                ]
+              },
+              "model": {
+                "$ref": "#/$defs/model"
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "never suppresses the question: consent can only be not-asked or denied",
+          "if": {
+            "required": [
+              "onlineLookupPermission"
+            ],
+            "properties": {
+              "onlineLookupPermission": {
+                "const": "never"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "lookupConsent": {
+                "enum": [
+                  "not-asked",
+                  "denied"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "$comment": "official-doc provenance only under ask-unregistered + granted",
+          "if": {
+            "required": [
+              "lookupConsent"
+            ],
+            "properties": {
+              "lookupConsent": {
+                "enum": [
+                  "not-asked",
+                  "denied"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "placements": {
+                "items": {
+                  "properties": {
+                    "source": {
+                      "const": "user"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "homes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowlist"
+      ],
+      "properties": {
+        "allowlist": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/home"
+          }
+        }
+      }
+    },
+    "externalSkills": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pinFile",
+        "pinSha256",
+        "selected"
+      ],
+      "properties": {
+        "pinFile": {
+          "const": "external-skills.pin.json"
+        },
+        "pinSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "selected": {
+          "oneOf": [
+            {
+              "const": "all-pinned"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]+$"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "routerSkill",
+        "installedEngineSets",
+        "newProjectEngine",
+        "vendorTools",
+        "reviewerRouting"
+      ],
+      "properties": {
+        "routerSkill": {
+          "const": "router"
+        },
+        "installedEngineSets": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "unity"
+            ]
+          }
+        },
+        "newProjectEngine": {
+          "enum": [
+            "ask",
+            "unity"
+          ]
+        },
+        "vendorTools": {
+          "enum": [
+            "use-if-present",
+            "ignore"
+          ]
+        },
+        "reviewerRouting": {
+          "const": "reuse-then-verify"
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checkpointDirTemplate",
+        "probeTimeoutMs"
+      ],
+      "properties": {
+        "checkpointDirTemplate": {
+          "type": "string",
+          "pattern": "^\\{sessionRecordDir\\}(/[A-Za-z0-9._-]+)*$"
+        },
+        "probeTimeoutMs": {
+          "type": "integer",
+          "minimum": 10000,
+          "maximum": 15000
+        }
+      }
+    },
+    "developerOverrides": {
+      "type": "object",
+      "maxProperties": 16,
+      "additionalProperties": {
+        "enum": [
+          "openai",
+          "anthropic",
+          "google"
+        ]
+      }
+    },
+    "backupPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "v3.2 optional backup policy (V32_ENGINE_PLAN 3.1-3.4). Absent = exact v3.1 resolution. Every engine writer passes it through canonBackupPolicy (overrides sorted by track, role, tier; empty parts and an empty block deleted), so minProperties and minItems always hold for engine output; a hand-written empty block is E00.config-schema. Cross-field checks (active non-mirror target, role backup present, provider equals the role backup, no duplicate cell, override effort within its role-group cap) are E17.* in configErrors, not schema.",
+      "properties": {
+        "maxEffortByRoleGroup": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "cap on derived backup cells only; owner = owner, reviewQa = stageReviewer and finalQa (ROLE_GROUP). An override above its cap is E17.backup-cap-conflict, never clamped.",
+          "properties": {
+            "owner": {
+              "$ref": "#/$defs/effort"
+            },
+            "reviewQa": {
+              "$ref": "#/$defs/effort"
+            }
+          }
+        },
+        "overrides": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 21,
+          "items": {
+            "$ref": "#/$defs/backupOverride"
+          }
+        }
+      }
+    },
+    "derived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "baselineVersion",
+        "backupCells"
+      ],
+      "description": "output-only; equals backupMapOf(preimage.recommendation.backupCells) (SCHEMAS.md 12.7)",
+      "properties": {
+        "baselineVersion": {
+          "type": "string",
+          "pattern": "^\\d{4}\\.\\d{2}\\.\\d{2}-[1-9][0-9]?$"
+        },
+        "backupCells": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "implementation": {
+              "$ref": "#/$defs/derivedTrack"
+            },
+            "planning": {
+              "$ref": "#/$defs/derivedTrack"
+            },
+            "art": {
+              "$ref": "#/$defs/derivedTrack"
+            }
+          }
+        }
+      }
+    },
+    "install": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "installId"
+          ],
+          "properties": {
+            "owner": {
+              "const": "gmmp-v3"
+            },
+            "installId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "iso": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "modeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+    },
+    "provOrNull": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "effort": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "effort"
+      ],
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
+        }
+      }
+    },
+    "roleSML": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "backup",
+        "cells"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        "backup": {
+          "$ref": "#/$defs/provOrNull"
+        },
+        "cells": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "S": {
+              "$ref": "#/$defs/cell"
+            },
+            "M": {
+              "$ref": "#/$defs/cell"
+            },
+            "L": {
+              "$ref": "#/$defs/cell"
+            }
+          }
+        }
+      }
+    },
+    "roleML": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "backup",
+        "cells"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        "backup": {
+          "$ref": "#/$defs/provOrNull"
+        },
+        "cells": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "M": {
+              "$ref": "#/$defs/cell"
+            },
+            "L": {
+              "$ref": "#/$defs/cell"
+            }
+          }
+        }
+      }
+    },
+    "roleL": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "backup",
+        "cells"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        "backup": {
+          "$ref": "#/$defs/provOrNull"
+        },
+        "cells": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "L": {
+              "$ref": "#/$defs/cell"
+            }
+          }
+        }
+      }
+    },
+    "poolEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "efforts"
+      ],
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "efforts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/effort"
+          }
+        }
+      }
+    },
+    "placement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "model",
+        "efforts",
+        "after",
+        "source"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "efforts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/effort"
+          }
+        },
+        "after": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/cell"
+            }
+          ]
+        },
+        "source": {
+          "enum": [
+            "user",
+            "official-doc"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      }
+    },
+    "derivedTrack": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "owner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "cells"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "cells": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/derivedCell"
+                },
+                "M": {
+                  "$ref": "#/$defs/derivedCell"
+                },
+                "L": {
+                  "$ref": "#/$defs/derivedCell"
+                }
+              }
+            }
+          }
+        },
+        "stageReviewer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "cells"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "cells": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/derivedCell"
+                },
+                "M": {
+                  "$ref": "#/$defs/derivedCell"
+                },
+                "L": {
+                  "$ref": "#/$defs/derivedCell"
+                }
+              }
+            }
+          }
+        },
+        "finalQa": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "cells"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "cells": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/derivedCell"
+                },
+                "M": {
+                  "$ref": "#/$defs/derivedCell"
+                },
+                "L": {
+                  "$ref": "#/$defs/derivedCell"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "agent",
+        "account"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        "account": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "global"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "id",
+                "home"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "orca-managed"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "home": {
+                  "type": "string",
+                  "minLength": 3
+                }
+              }
+            }
+          ]
+        },
+        "allowedPool": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/poolEntry"
+          }
+        }
+      }
+    },
+    "capability": {
+      "enum": [
+        "code.exec",
+        "image.view",
+        "image.generate",
+        "web.search",
+        "screen.control"
+      ]
+    },
+    "delegate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "track",
+        "capability",
+        "route"
+      ],
+      "properties": {
+        "track": {
+          "enum": [
+            "implementation",
+            "planning",
+            "art"
+          ]
+        },
+        "capability": {
+          "$ref": "#/$defs/capability"
+        },
+        "route": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "provider"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "provider"
+                },
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "antigravity"
+                  ]
+                },
+                "model": {
+                  "$ref": "#/$defs/model"
+                },
+                "effort": {
+                  "$ref": "#/$defs/effort"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "mcpServer",
+                "tool",
+                "developer"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "mcp"
+                },
+                "mcpServer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "tool": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "developer": {
+                  "enum": [
+                    "openai",
+                    "anthropic",
+                    "google",
+                    "unknown"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "note"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "manual"
+                },
+                "note": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "home": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "kind",
+            "skillsDir",
+            "links"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+            },
+            "kind": {
+              "enum": [
+                "global-agents",
+                "global-claude",
+                "global-antigravity"
+              ]
+            },
+            "skillsDir": {
+              "type": "string",
+              "minLength": 3
+            },
+            "links": {
+              "type": "array",
+              "uniqueItems": true,
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "entry",
+                  "external"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "kind",
+            "skillsDir",
+            "links",
+            "provider",
+            "accountId"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+            },
+            "kind": {
+              "const": "orca-managed"
+            },
+            "skillsDir": {
+              "type": "string",
+              "minLength": 3
+            },
+            "links": {
+              "type": "array",
+              "uniqueItems": true,
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "entry",
+                  "external"
+                ]
+              }
+            },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "accountId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        }
+      ]
+    },
+    "backupOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "one explicit backup cell (track, role, tier); provider is stored so a later backup-provider change is E17.backup-provider instead of silently moving a model id present in two providers. artCorrection has no backup by design (role enum).",
+      "required": [
+        "track",
+        "role",
+        "tier",
+        "provider",
+        "model",
+        "effort"
+      ],
+      "properties": {
+        "track": {
+          "enum": [
+            "implementation",
+            "planning",
+            "art"
+          ]
+        },
+        "role": {
+          "enum": [
+            "owner",
+            "stageReviewer",
+            "finalQa"
+          ]
+        },
+        "tier": {
+          "enum": [
+            "S",
+            "M",
+            "L"
+          ]
+        },
+        "provider": {
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
+        }
+      }
+    },
+    "derivedCell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "effort"
+      ],
+      "description": "installed derived backup cell; origin is written only for derived-capped, override and override-unranked (backupMapOf), never for derived or derived-clamped, so a policy-free install keeps the v3.1 bytes",
+      "properties": {
+        "model": {
+          "$ref": "#/$defs/model"
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
+        },
+        "origin": {
+          "enum": [
+            "derived-capped",
+            "override",
+            "override-unranked"
+          ]
+        }
+      }
+    }
+  }
+}

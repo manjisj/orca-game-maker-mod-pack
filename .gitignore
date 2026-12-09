@@ -1,0 +1,6 @@
+.DS_Store
+Thumbs.db
+qa/
+out/
+*.log
+observations.json

@@ -1,0 +1,390 @@
+{
+  "schemaVersion": 1,
+  "baselineVersion": "2026.12.04-1",
+  "observedFrom": {
+    "probedAt": "2026-12-03T08:10:42.720Z",
+    "tool": "gmmp-v3 3.0.0",
+    "note": "model ids and effort sets confirmed from the read-only live probe live-obs.json (claude 2.1.334 declared, codex 0.173.0 observed, antigravity observed)"
+  },
+  "ladders": {
+    "claude": [
+      {
+        "model": "claude-haiku-5-5",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "developer": "anthropic"
+      },
+      {
+        "model": "claude-sonnet-5-5",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "developer": "anthropic"
+      },
+      {
+        "model": "claude-opus-5-5",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "developer": "anthropic"
+      },
+      {
+        "model": "claude-fable-5-2",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "developer": "anthropic"
+      }
+    ],
+    "codex": [
+      {
+        "model": "gpt-6.2-sol",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "developer": "openai"
+      },
+      {
+        "model": "gpt-6.2-astra",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "developer": "openai"
+      }
+    ],
+    "antigravity": [
+      {
+        "model": "gemini-4-carbon",
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "developer": "google"
+      },
+      {
+        "model": "gemini-4-hydrogen",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "developer": "google"
+      },
+      {
+        "model": "gemini-4-neon",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "developer": "google"
+      },
+      {
+        "model": "claude-sonnet-5-5",
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "developer": "anthropic"
+      },
+      {
+        "model": "claude-opus-5-5",
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "developer": "anthropic"
+      }
+    ]
+  },
+  "legacy": {
+    "claude": [],
+    "codex": [
+      "^gpt-6\\.1(-|$)",
+      "^gpt-6-",
+      "^gpt-[0-5]\\."
+    ],
+    "antigravity": []
+  },
+  "aliases": {
+    "claude": null,
+    "codex": null,
+    "antigravity": "^(.+)-(low|medium|high|xhigh|max)$"
+  },
+  "levels": [
+    "light",
+    "balanced",
+    "strong",
+    "deep"
+  ],
+  "anchors": {
+    "light": {
+      "claude": {
+        "model": "claude-sonnet-5-5",
+        "effort": "low"
+      },
+      "codex": {
+        "model": "gpt-6.2-sol",
+        "effort": "low"
+      },
+      "antigravity": {
+        "model": "gemini-4-neon",
+        "effort": "low"
+      }
+    },
+    "balanced": {
+      "claude": {
+        "model": "claude-sonnet-5-5",
+        "effort": "medium"
+      },
+      "codex": {
+        "model": "gpt-6.2-sol",
+        "effort": "medium"
+      },
+      "antigravity": {
+        "model": "gemini-4-neon",
+        "effort": "medium"
+      }
+    },
+    "strong": {
+      "claude": {
+        "model": "claude-sonnet-5-5",
+        "effort": "high"
+      },
+      "codex": {
+        "model": "gpt-6.2-sol",
+        "effort": "high"
+      },
+      "antigravity": {
+        "model": "gemini-4-neon",
+        "effort": "high"
+      }
+    },
+    "deep": {
+      "claude": {
+        "model": "claude-opus-5-5",
+        "effort": "high"
+      },
+      "codex": {
+        "model": "gpt-6.2-astra",
+        "effort": "high"
+      },
+      "antigravity": {
+        "model": "gemini-4-neon",
+        "effort": "xhigh"
+      }
+    }
+  },
+  "profiles": {
+    "coding": {
+      "needs": [
+        "code.exec"
+      ]
+    },
+    "code-review": {
+      "needs": []
+    },
+    "qa-exec": {
+      "needs": [
+        "code.exec"
+      ]
+    },
+    "writing": {
+      "needs": [
+        "web.search"
+      ]
+    },
+    "review": {
+      "needs": []
+    },
+    "creative-art": {
+      "needs": [
+        "image.generate",
+        "image.view"
+      ]
+    },
+    "image-generation": {
+      "needs": [
+        "image.generate"
+      ]
+    },
+    "visual-critique": {
+      "needs": [
+        "image.view"
+      ]
+    },
+    "art-correction": {
+      "needs": [
+        "code.exec",
+        "image.view"
+      ]
+    },
+    "general": {
+      "needs": []
+    }
+  },
+  "cellProfiles": {
+    "implementation": {
+      "owner": {
+        "S": {
+          "profile": "coding",
+          "level": "balanced"
+        },
+        "M": {
+          "profile": "coding",
+          "level": "strong"
+        },
+        "L": {
+          "profile": "coding",
+          "level": "deep"
+        }
+      },
+      "stageReviewer": {
+        "S": {
+          "profile": "code-review",
+          "level": "light"
+        },
+        "M": {
+          "profile": "code-review",
+          "level": "strong"
+        },
+        "L": {
+          "profile": "code-review",
+          "level": "deep"
+        }
+      },
+      "finalQa": {
+        "M": {
+          "profile": "qa-exec",
+          "level": "strong"
+        },
+        "L": {
+          "profile": "qa-exec",
+          "level": "deep"
+        }
+      }
+    },
+    "planning": {
+      "owner": {
+        "S": {
+          "profile": "writing",
+          "level": "light"
+        },
+        "M": {
+          "profile": "writing",
+          "level": "strong"
+        },
+        "L": {
+          "profile": "writing",
+          "level": "deep"
+        }
+      },
+      "stageReviewer": {
+        "S": {
+          "profile": "review",
+          "level": "light"
+        },
+        "M": {
+          "profile": "review",
+          "level": "strong"
+        },
+        "L": {
+          "profile": "review",
+          "level": "deep"
+        }
+      }
+    },
+    "art": {
+      "owner": {
+        "S": {
+          "profile": "creative-art",
+          "level": "balanced"
+        },
+        "M": {
+          "profile": "creative-art",
+          "level": "strong"
+        },
+        "L": {
+          "profile": "creative-art",
+          "level": "deep"
+        }
+      },
+      "stageReviewer": {
+        "S": {
+          "profile": "visual-critique",
+          "level": "balanced"
+        },
+        "M": {
+          "profile": "visual-critique",
+          "level": "strong"
+        },
+        "L": {
+          "profile": "visual-critique",
+          "level": "deep"
+        }
+      },
+      "finalQa": {
+        "L": {
+          "profile": "visual-critique",
+          "level": "deep"
+        }
+      }
+    },
+    "artCorrection": {
+      "profile": "art-correction",
+      "level": "strong"
+    }
+  },
+  "delegateProfiles": {
+    "image.generate": {
+      "profile": "image-generation",
+      "level": "balanced"
+    },
+    "image.view": {
+      "profile": "visual-critique",
+      "level": "balanced"
+    },
+    "web.search": {
+      "profile": "writing",
+      "level": "light"
+    },
+    "code.exec": {
+      "profile": "coding",
+      "level": "balanced"
+    },
+    "screen.control": {
+      "profile": "general",
+      "level": "balanced"
+    }
+  }
+}

@@ -1,0 +1,480 @@
+{
+  "$comment": "Read-only pin of the 39 awesome-gamedev-agent-skills installed under ~/.agents/skills (captured 2026-12-03). router IS included. Reproduce or compare with: node design/tools-check/pin-digest.cjs <skillsRoot> <lockFile> [--compare design/schemas/external-skills.pin.json].",
+  "pinSchemaVersion": 2,
+  "capturedAt": "2026-12-03",
+  "lockFile": "~/.agents/.skill-lock.json",
+  "lockVersion": 3,
+  "source": "gamedev-skills/awesome-gamedev-agent-skills",
+  "sourceUrl": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills.git",
+  "commit": "93d39af1870675611f2542b4aa417cd42b2314a0",
+  "license": "Apache-2.0 (per upstream README; not re-verified in this phase)",
+  "countingRule": "count = lock entries whose source == 'gamedev-skills/awesome-gamedev-agent-skills'",
+  "counts": {
+    "total": 39,
+    "router": 1,
+    "unity": 9,
+    "disciplines": 15,
+    "workflows": 5,
+    "genres": 9
+  },
+  "routerIncluded": true,
+  "canonicalRoot": "~/.agents/skills",
+  "digests": {
+    "gitTree": {
+      "algorithm": "git tree object SHA-1 over the whole skill folder (all files: SKILL.md, references/, scripts/, assets/, agents/); text files (no NUL byte) normalized CRLF to LF; mode 100755 for paths in execPaths, 100644 otherwise; entries sorted git-style (directories compared as name + '/')",
+      "provenance": "Equals the lock's skillFolderHash for 39/39 skills, which the skills installer recorded from commit 93d39af. A match ties the full local tree to that commit tree. Not fetched from the network in this phase.",
+      "reproduced": "39/39"
+    },
+    "treeSha256": {
+      "algorithm": "sha256 over UTF-8 lines 'relpath\\0sha256(raw on-disk bytes)\\n', relpaths with '/' separators sorted by byte order, every regular file included, no normalization",
+      "provenance": "Measured read-only from the installed folders on 2026-12-03. Detects any byte change including line endings; used as the fast local comparator."
+    }
+  },
+  "observedLinks": [
+    {
+      "home": "~/.claude/skills",
+      "state": "observed",
+      "note": "39/39 SKILL.md readable; router is a symlink to canonicalRoot/router"
+    },
+    {
+      "home": "~/.gemini/config/skills",
+      "state": "observed",
+      "note": "39/39 SKILL.md readable; router is a symlink to canonicalRoot/router"
+    }
+  ],
+  "exerciseLevel": "installed + linked + router SKILL.md fully read + router references/routing-table.md binding-gaps read; no game-task exercise yet (pilot pending)",
+  "skills": [
+    {
+      "name": "ai-behavior-trees-utility-ai",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/ai-behavior-trees-utility-ai/SKILL.md",
+      "skillFolderHash": "025b0d3cefefc9bb3f55324d92a53d45bb9bfd86",
+      "gitTree": "025b0d3cefefc9bb3f55324d92a53d45bb9bfd86",
+      "execPaths": [],
+      "treeSha256": "1414e83540d6391f73b92a081b11f2217b89868d4d08ca4ec2b7e269046b615a",
+      "fileCount": 5,
+      "bytes": 53168
+    },
+    {
+      "name": "audio-design",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/audio-design/SKILL.md",
+      "skillFolderHash": "7f31eb06c2833bfe5959e0766f0d28a48089e7b2",
+      "gitTree": "7f31eb06c2833bfe5959e0766f0d28a48089e7b2",
+      "execPaths": [],
+      "treeSha256": "8cf3359020aa0d9a015ac27bd437b05dbcd407de57efbc35a1c658717225febe",
+      "fileCount": 2,
+      "bytes": 17255
+    },
+    {
+      "name": "camera-systems",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/camera-systems/SKILL.md",
+      "skillFolderHash": "2fa5e120594a3f8f3176c37068a9a87c2096780e",
+      "gitTree": "2fa5e120594a3f8f3176c37068a9a87c2096780e",
+      "execPaths": [],
+      "treeSha256": "364505cae78f5044784660dabb17eea2f3001fa697b72cfe7354549be40b2df8",
+      "fileCount": 2,
+      "bytes": 16216
+    },
+    {
+      "name": "card-game",
+      "plugin": "genres",
+      "skillPath": "skills/genres/card-game/SKILL.md",
+      "skillFolderHash": "be0f6a25cd6d1ed2d6e367a5f229a80d4f9471fe",
+      "gitTree": "be0f6a25cd6d1ed2d6e367a5f229a80d4f9471fe",
+      "execPaths": [],
+      "treeSha256": "0975f37e8b5552c084c76666cb9cd4919df26e05d44efec6c8770b6cca3c24a0",
+      "fileCount": 2,
+      "bytes": 16400
+    },
+    {
+      "name": "create-game-assets",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/create-game-assets/SKILL.md",
+      "skillFolderHash": "57ca4500ae9bc4965e77aca7c31e4927ea32ae02",
+      "gitTree": "57ca4500ae9bc4965e77aca7c31e4927ea32ae02",
+      "execPaths": [
+        "scripts/asset_report.py",
+        "scripts/build_preview_sheet.py"
+      ],
+      "treeSha256": "0e32ad1e96982c98e4aaceb84f8365626dd8f17d5ba324978946d18b4875175b",
+      "fileCount": 11,
+      "bytes": 38506
+    },
+    {
+      "name": "dialogue-systems",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/dialogue-systems/SKILL.md",
+      "skillFolderHash": "8570777ebc2c7ddd5c4a785b0df5e1e1e5b29fc5",
+      "gitTree": "8570777ebc2c7ddd5c4a785b0df5e1e1e5b29fc5",
+      "execPaths": [],
+      "treeSha256": "d84dae966fe7f23a8cedde33ee9ba469643af18376b840e0e3b9ee7db3aac3b0",
+      "fileCount": 3,
+      "bytes": 25500
+    },
+    {
+      "name": "fps-shooter",
+      "plugin": "genres",
+      "skillPath": "skills/genres/fps-shooter/SKILL.md",
+      "skillFolderHash": "fd9df36eab9d4bc249effa032ad12621828a771c",
+      "gitTree": "fd9df36eab9d4bc249effa032ad12621828a771c",
+      "execPaths": [],
+      "treeSha256": "8471d9c553f736d21df4120b5e2a3524b5701738a469e5c12417e0953121b7d8",
+      "fileCount": 2,
+      "bytes": 14369
+    },
+    {
+      "name": "game-ai",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/game-ai/SKILL.md",
+      "skillFolderHash": "8f8e998fbe782e8623e0869f923b3b39fc2c4f10",
+      "gitTree": "8f8e998fbe782e8623e0869f923b3b39fc2c4f10",
+      "execPaths": [],
+      "treeSha256": "3ede38376c78ffdf45d511e2ef005403785969e92f7b94afd93a6127c1f9cddf",
+      "fileCount": 3,
+      "bytes": 22691
+    },
+    {
+      "name": "game-docs",
+      "plugin": "workflows",
+      "skillPath": "skills/workflows/game-docs/SKILL.md",
+      "skillFolderHash": "5165ba8cc8d5c44814f2667d9cad699a3b8dfbab",
+      "gitTree": "5165ba8cc8d5c44814f2667d9cad699a3b8dfbab",
+      "execPaths": [],
+      "treeSha256": "6855db088fe49122a8367d5e7601568f3edfd5b0e4581ff795fed808dbd3ab3d",
+      "fileCount": 8,
+      "bytes": 64297
+    },
+    {
+      "name": "game-feel",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/game-feel/SKILL.md",
+      "skillFolderHash": "7fd64d09323a7d805693b603d0301d69dbdbffe4",
+      "gitTree": "7fd64d09323a7d805693b603d0301d69dbdbffe4",
+      "execPaths": [],
+      "treeSha256": "4a16539bae84356beb88593c6e45d7ead8f4505df036a6976cfa45c01a5a4a60",
+      "fileCount": 2,
+      "bytes": 15398
+    },
+    {
+      "name": "game-jam",
+      "plugin": "workflows",
+      "skillPath": "skills/workflows/game-jam/SKILL.md",
+      "skillFolderHash": "545bdf267010262d33e93579f63f5bb86058df02",
+      "gitTree": "545bdf267010262d33e93579f63f5bb86058df02",
+      "execPaths": [],
+      "treeSha256": "da992df9ad01eaec07088c98064f0ca706a207778d1807a3f664efd31a7a8dc4",
+      "fileCount": 1,
+      "bytes": 10047
+    },
+    {
+      "name": "game-ui-ux",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/game-ui-ux/SKILL.md",
+      "skillFolderHash": "daabbec7dc985f14442376e6ae4a59cc741684b5",
+      "gitTree": "daabbec7dc985f14442376e6ae4a59cc741684b5",
+      "execPaths": [],
+      "treeSha256": "342043a2aec8a0a386e889b95974b2be9e5544d7b6d2e5405f0b3a25ef3614f2",
+      "fileCount": 2,
+      "bytes": 18309
+    },
+    {
+      "name": "input-systems",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/input-systems/SKILL.md",
+      "skillFolderHash": "347b02dd1047ddd06ee9b53e0e4c690eba9d7f9d",
+      "gitTree": "347b02dd1047ddd06ee9b53e0e4c690eba9d7f9d",
+      "execPaths": [],
+      "treeSha256": "4b9ae3b596b9cf2566e0429579b557426bd0e4e3ae7cdfef2d715e8a9cc152ef",
+      "fileCount": 2,
+      "bytes": 18177
+    },
+    {
+      "name": "itch-publish",
+      "plugin": "workflows",
+      "skillPath": "skills/workflows/itch-publish/SKILL.md",
+      "skillFolderHash": "34d04b2916540af5184a3d19b8a73ec40e4d3bb8",
+      "gitTree": "34d04b2916540af5184a3d19b8a73ec40e4d3bb8",
+      "execPaths": [],
+      "treeSha256": "fb21eedde05e87255a1c3bd7256328023d8559ed6e9188228a41d6309d52535b",
+      "fileCount": 2,
+      "bytes": 17093
+    },
+    {
+      "name": "level-design",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/level-design/SKILL.md",
+      "skillFolderHash": "993ae4ca63639c208604679c6c51cefdbd823fe0",
+      "gitTree": "993ae4ca63639c208604679c6c51cefdbd823fe0",
+      "execPaths": [],
+      "treeSha256": "59467e0da5859878de6e79d5016cd98c4470b98dacb39f244af1f66aab0d0aa2",
+      "fileCount": 2,
+      "bytes": 16731
+    },
+    {
+      "name": "performance-optimization",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/performance-optimization/SKILL.md",
+      "skillFolderHash": "472ed786c61bc1aaba1506ae6882185e8302901a",
+      "gitTree": "472ed786c61bc1aaba1506ae6882185e8302901a",
+      "execPaths": [],
+      "treeSha256": "7243ee5365352c1b55109cc7f56cfff696b166e43358d86e5e39049b4b139639",
+      "fileCount": 2,
+      "bytes": 21139
+    },
+    {
+      "name": "physics-tuning",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/physics-tuning/SKILL.md",
+      "skillFolderHash": "b77325d9e83c44b4028a1f1640acaa63b88484a1",
+      "gitTree": "b77325d9e83c44b4028a1f1640acaa63b88484a1",
+      "execPaths": [],
+      "treeSha256": "fd2832d1225a9b76d1418ea1e762c646de31f3bd71bb5933de31482b49b3fbf5",
+      "fileCount": 2,
+      "bytes": 18267
+    },
+    {
+      "name": "platformer",
+      "plugin": "genres",
+      "skillPath": "skills/genres/platformer/SKILL.md",
+      "skillFolderHash": "f440d05f68cbfc717b0ab11ad7f4176b4aacc297",
+      "gitTree": "f440d05f68cbfc717b0ab11ad7f4176b4aacc297",
+      "execPaths": [],
+      "treeSha256": "3958714e483b15c6a37f09e954cc7262233175061a48a1639c772ac7fbf79f6f",
+      "fileCount": 3,
+      "bytes": 37421
+    },
+    {
+      "name": "procedural-gen",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/procedural-gen/SKILL.md",
+      "skillFolderHash": "f3ccbe7dbf17ae9790abc88ca17053d166030ef7",
+      "gitTree": "f3ccbe7dbf17ae9790abc88ca17053d166030ef7",
+      "execPaths": [],
+      "treeSha256": "0ca637f3a3bc988e128beb11cacb6cd7c16acf9ca1cb13724ce1e6f161c31ac3",
+      "fileCount": 3,
+      "bytes": 24620
+    },
+    {
+      "name": "prototype-fast",
+      "plugin": "workflows",
+      "skillPath": "skills/workflows/prototype-fast/SKILL.md",
+      "skillFolderHash": "f4d220cc0e0a2170187f8c74b9f246c2ed6448ec",
+      "gitTree": "f4d220cc0e0a2170187f8c74b9f246c2ed6448ec",
+      "execPaths": [],
+      "treeSha256": "3c505f2494e378ca7e2854c860e620e2069836d0c6e2006dcdfd20571b0de4ef",
+      "fileCount": 1,
+      "bytes": 6101
+    },
+    {
+      "name": "puzzle",
+      "plugin": "genres",
+      "skillPath": "skills/genres/puzzle/SKILL.md",
+      "skillFolderHash": "5da3f96f0f81c25650e5c0bf982e8e964ad9219f",
+      "gitTree": "5da3f96f0f81c25650e5c0bf982e8e964ad9219f",
+      "execPaths": [],
+      "treeSha256": "9b59e44f700fdc4f0602f69bca99c859565238eeb1e8696c718fc61a0fee339f",
+      "fileCount": 2,
+      "bytes": 13091
+    },
+    {
+      "name": "roguelike",
+      "plugin": "genres",
+      "skillPath": "skills/genres/roguelike/SKILL.md",
+      "skillFolderHash": "d678bb6fa7449a11bfb2a9a1cbce00d494e302bc",
+      "gitTree": "d678bb6fa7449a11bfb2a9a1cbce00d494e302bc",
+      "execPaths": [],
+      "treeSha256": "6d0f853c2884a85ff98a53fe974542a8a86f3237f3064790b7a260e40ec685fd",
+      "fileCount": 2,
+      "bytes": 14420
+    },
+    {
+      "name": "router",
+      "plugin": "router",
+      "skillPath": "router/SKILL.md",
+      "skillFolderHash": "1e360c6cba808a61dc387ee061f29baf51b6f4a9",
+      "gitTree": "1e360c6cba808a61dc387ee061f29baf51b6f4a9",
+      "execPaths": [],
+      "treeSha256": "ce81a89a57286afc7b1153cad4d58ff97f618775848a62f5aa976d7621640dc2",
+      "fileCount": 5,
+      "bytes": 60867
+    },
+    {
+      "name": "rpg",
+      "plugin": "genres",
+      "skillPath": "skills/genres/rpg/SKILL.md",
+      "skillFolderHash": "691aa707e1280ed149d5a1f307d61b7c2c1cde83",
+      "gitTree": "691aa707e1280ed149d5a1f307d61b7c2c1cde83",
+      "execPaths": [],
+      "treeSha256": "bb8f33bea0cbb2871df9b70afb67526c89f687deb1d3a31fc2f9475e85a97f1c",
+      "fileCount": 2,
+      "bytes": 13119
+    },
+    {
+      "name": "save-systems",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/save-systems/SKILL.md",
+      "skillFolderHash": "daa1bec743f0c0e3f483ca182a02cfac78d5c8e0",
+      "gitTree": "daa1bec743f0c0e3f483ca182a02cfac78d5c8e0",
+      "execPaths": [],
+      "treeSha256": "baf4277af2eeab1a9ab9eab3a6d916725be11e64090e0dae5261d6e65e5a230b",
+      "fileCount": 2,
+      "bytes": 18965
+    },
+    {
+      "name": "shader-programming",
+      "plugin": "disciplines",
+      "skillPath": "skills/disciplines/shader-programming/SKILL.md",
+      "skillFolderHash": "9f2fdcd635bf85380259be8a201fd2b7fb3aac9e",
+      "gitTree": "9f2fdcd635bf85380259be8a201fd2b7fb3aac9e",
+      "execPaths": [],
+      "treeSha256": "89a74b63ead055713105c72e3641aef7b95ddaeabb3337dc8c002b2ff3e44b5a",
+      "fileCount": 2,
+      "bytes": 18253
+    },
+    {
+      "name": "steam-publish",
+      "plugin": "workflows",
+      "skillPath": "skills/workflows/steam-publish/SKILL.md",
+      "skillFolderHash": "aef46cdea7e3ba78f06b2628bf97648c20bf2ed1",
+      "gitTree": "aef46cdea7e3ba78f06b2628bf97648c20bf2ed1",
+      "execPaths": [],
+      "treeSha256": "0aa52958f2e6325c944cbf159e747dc19d0d8648f599d1f5a2c54fc0be341d36",
+      "fileCount": 3,
+      "bytes": 73857
+    },
+    {
+      "name": "survival-crafting",
+      "plugin": "genres",
+      "skillPath": "skills/genres/survival-crafting/SKILL.md",
+      "skillFolderHash": "07005d246a1d5e5fadd145da0dbf88933c673f2a",
+      "gitTree": "07005d246a1d5e5fadd145da0dbf88933c673f2a",
+      "execPaths": [],
+      "treeSha256": "921059b59fa18946b64e3c0e8f58bdc50bd7647dfe120ff7afd5b346c5e0b5c6",
+      "fileCount": 2,
+      "bytes": 12762
+    },
+    {
+      "name": "tower-defense",
+      "plugin": "genres",
+      "skillPath": "skills/genres/tower-defense/SKILL.md",
+      "skillFolderHash": "f32c2b1749ceb565c435160767accd0e63a2239c",
+      "gitTree": "f32c2b1749ceb565c435160767accd0e63a2239c",
+      "execPaths": [],
+      "treeSha256": "1e0365240192afdae597a9ee3cb770919c16c4fa1a1beaa109216e3a7599c919",
+      "fileCount": 3,
+      "bytes": 24376
+    },
+    {
+      "name": "unity-animation",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-animation/SKILL.md",
+      "skillFolderHash": "18a571d0df9feb0c179cd0631639cac7bbe829a5",
+      "gitTree": "18a571d0df9feb0c179cd0631639cac7bbe829a5",
+      "execPaths": [],
+      "treeSha256": "04fb7201609ff815657f97d0eefa80b6c82bbdf73781837814659ee5cff20044",
+      "fileCount": 2,
+      "bytes": 12868
+    },
+    {
+      "name": "unity-build-pipeline",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-build-pipeline/SKILL.md",
+      "skillFolderHash": "b8fe1a6e0050e37138be0b3dd31658ab273ae612",
+      "gitTree": "b8fe1a6e0050e37138be0b3dd31658ab273ae612",
+      "execPaths": [],
+      "treeSha256": "f9f94ebe8f2c9ec3096a155e4096dd647089bd9ff6521afd8e9ff06ded6ad5d3",
+      "fileCount": 2,
+      "bytes": 16045
+    },
+    {
+      "name": "unity-build-size",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-build-size/SKILL.md",
+      "skillFolderHash": "05a0a1de758feb33c8074100e74e89fea73018ba",
+      "gitTree": "05a0a1de758feb33c8074100e74e89fea73018ba",
+      "execPaths": [],
+      "treeSha256": "9bd433b90daeb58ae22c2693b9cfc0feb27d96005445dd30875bbd0851f69e64",
+      "fileCount": 9,
+      "bytes": 82631
+    },
+    {
+      "name": "unity-csharp-scripting",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-csharp-scripting/SKILL.md",
+      "skillFolderHash": "96fab4cabc475f13008391a68d706aeef5c2949e",
+      "gitTree": "96fab4cabc475f13008391a68d706aeef5c2949e",
+      "execPaths": [],
+      "treeSha256": "5f38283b7c9980ed43127c0b0d2fdc227d2050c5b3968470c4419d59de872141",
+      "fileCount": 4,
+      "bytes": 58950
+    },
+    {
+      "name": "unity-input-system",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-input-system/SKILL.md",
+      "skillFolderHash": "6c6460efac84be744d3a8c50dbf39ae6010743d7",
+      "gitTree": "6c6460efac84be744d3a8c50dbf39ae6010743d7",
+      "execPaths": [],
+      "treeSha256": "490e1995b3a362dcbc0916b63ee8af4ff9ccaf4e0b828d4b71173b782169dcef",
+      "fileCount": 2,
+      "bytes": 12776
+    },
+    {
+      "name": "unity-navmesh",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-navmesh/SKILL.md",
+      "skillFolderHash": "7425ae9289a0f3354b1d0af471e2a62bb599a1ff",
+      "gitTree": "7425ae9289a0f3354b1d0af471e2a62bb599a1ff",
+      "execPaths": [],
+      "treeSha256": "f921f0fc5f4d15ca0e8c00818249dd97a37e8562a8584014dfdef99ec234be1e",
+      "fileCount": 1,
+      "bytes": 10348
+    },
+    {
+      "name": "unity-physics",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-physics/SKILL.md",
+      "skillFolderHash": "8fcc1b006205bacd4f2dde834c45461e9e1f52fb",
+      "gitTree": "8fcc1b006205bacd4f2dde834c45461e9e1f52fb",
+      "execPaths": [],
+      "treeSha256": "d8ca0de1ba3d7347185da4a1e0141cbc0a5bf8ab00ba4516a1eb9427bc7dc2ef",
+      "fileCount": 3,
+      "bytes": 21886
+    },
+    {
+      "name": "unity-scriptableobjects",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-scriptableobjects/SKILL.md",
+      "skillFolderHash": "ed4ea03b1665d7eba79f03ffc52d2cecc3733b83",
+      "gitTree": "ed4ea03b1665d7eba79f03ffc52d2cecc3733b83",
+      "execPaths": [],
+      "treeSha256": "bde1f2b5c033e48df0a36bb552d7100285172277583ea1daf537665c2b015f52",
+      "fileCount": 2,
+      "bytes": 12480
+    },
+    {
+      "name": "unity-tilemap-2d",
+      "plugin": "unity",
+      "skillPath": "skills/unity/unity-tilemap-2d/SKILL.md",
+      "skillFolderHash": "7632c2afd2236f352d7b42a79482825634b37071",
+      "gitTree": "7632c2afd2236f352d7b42a79482825634b37071",
+      "execPaths": [],
+      "treeSha256": "9dc2a717a59ef1fd557a9dc09c1ab4ddb6995adf1edab82c0f8677314d0dc417",
+      "fileCount": 1,
+      "bytes": 9293
+    },
+    {
+      "name": "visual-novel",
+      "plugin": "genres",
+      "skillPath": "skills/genres/visual-novel/SKILL.md",
+      "skillFolderHash": "e37a775a568d558b94c7af9e199d7c7c85dde2cf",
+      "gitTree": "e37a775a568d558b94c7af9e199d7c7c85dde2cf",
+      "execPaths": [],
+      "treeSha256": "52fe39fd38cbf99b97afbba5b89ab4a8716a2e7a7857c84ec8c5f1e3731d4147",
+      "fileCount": 2,
+      "bytes": 14007
+    }
+  ]
+}

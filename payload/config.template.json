@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 3,
+  "packVersion": "3.3.0",
+  "mode": {
+    "id": "gm31",
+    "displayName": "게임메이커 3.1",
+    "triggers": [
+      "게임메이커31"
+    ],
+    "userLanguage": "ko"
+  },
+  "providers": {
+    "codex": {
+      "agent": "codex",
+      "account": {
+        "kind": "global"
+      },
+      "allowedPool": [
+        {
+          "model": "gpt-6.2-sol",
+          "efforts": [
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        },
+        {
+          "model": "gpt-6.2-astra",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ]
+    },
+    "antigravity": {
+      "agent": "antigravity",
+      "account": {
+        "kind": "global"
+      },
+      "allowedPool": [
+        {
+          "model": "gemini-4-carbon",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "model": "gemini-4-hydrogen",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        },
+        {
+          "model": "gemini-4-neon",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "model": "claude-opus-5-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ]
+    },
+    "claude": {
+      "agent": "claude",
+      "account": {
+        "kind": "global"
+      },
+      "allowedPool": [
+        {
+          "model": "claude-haiku-5-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "model": "claude-opus-5-5",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "model": "claude-fable-5-2",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ]
+    }
+  },
+  "tracks": {
+    "implementation": {
+      "owner": {
+        "provider": "codex",
+        "backup": "antigravity",
+        "cells": {
+          "S": {
+            "model": "gpt-6.2-sol",
+            "effort": "medium"
+          },
+          "M": {
+            "model": "gpt-6.2-sol",
+            "effort": "high"
+          },
+          "L": {
+            "model": "gpt-6.2-astra",
+            "effort": "high"
+          }
+        }
+      },
+      "stageReviewer": {
+        "provider": "antigravity",
+        "backup": "codex",
+        "cells": {
+          "S": {
+            "model": "gemini-4-neon",
+            "effort": "low"
+          },
+          "M": {
+            "model": "gemini-4-neon",
+            "effort": "high"
+          },
+          "L": {
+            "model": "gemini-4-neon",
+            "effort": "xhigh"
+          }
+        }
+      },
+      "finalQa": {
+        "provider": "claude",
+        "backup": null,
+        "cells": {
+          "M": {
+            "model": "claude-sonnet-5-5",
+            "effort": "high"
+          },
+          "L": {
+            "model": "claude-opus-5-5",
+            "effort": "high"
+          }
+        }
+      }
+    },
+    "planning": {
+      "owner": {
+        "provider": "claude",
+        "backup": null,
+        "cells": {
+          "S": {
+            "model": "claude-sonnet-5-5",
+            "effort": "low"
+          },
+          "M": {
+            "model": "claude-sonnet-5-5",
+            "effort": "high"
+          },
+          "L": {
+            "model": "claude-opus-5-5",
+            "effort": "high"
+          }
+        }
+      },
+      "stageReviewer": {
+        "provider": "codex",
+        "backup": "antigravity",
+        "cells": {
+          "S": {
+            "model": "gpt-6.2-sol",
+            "effort": "medium"
+          },
+          "M": {
+            "model": "gpt-6.2-sol",
+            "effort": "high"
+          },
+          "L": {
+            "model": "gpt-6.2-astra",
+            "effort": "high"
+          }
+        }
+      }
+    },
+    "art": {
+      "owner": {
+        "provider": "codex",
+        "backup": null,
+        "cells": {
+          "S": {
+            "model": "gpt-6.2-sol",
+            "effort": "medium"
+          },
+          "M": {
+            "model": "gpt-6.2-sol",
+            "effort": "high"
+          },
+          "L": {
+            "model": "gpt-6.2-astra",
+            "effort": "high"
+          }
+        }
+      },
+      "stageReviewer": {
+        "provider": "antigravity",
+        "backup": null,
+        "cells": {
+          "S": {
+            "model": "gemini-4-neon",
+            "effort": "medium"
+          },
+          "M": {
+            "model": "gemini-4-neon",
+            "effort": "high"
+          },
+          "L": {
+            "model": "gemini-4-neon",
+            "effort": "xhigh"
+          }
+        }
+      },
+      "finalQa": {
+        "provider": "antigravity",
+        "backup": null,
+        "cells": {
+          "L": {
+            "model": "gemini-4-neon",
+            "effort": "xhigh"
+          }
+        }
+      }
+    }
+  },
+  "toolDelegates": [
+    {
+      "track": "planning",
+      "capability": "web.search",
+      "route": {
+        "kind": "provider",
+        "provider": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "low"
+      }
+    },
+    {
+      "track": "art",
+      "capability": "image.generate",
+      "route": {
+        "kind": "provider",
+        "provider": "antigravity",
+        "model": "gemini-4-neon",
+        "effort": "medium"
+      }
+    }
+  ],
+  "artCorrection": {
+    "provider": "claude",
+    "model": "claude-sonnet-5-5",
+    "effort": "high"
+  },
+  "recommendationPolicy": {
+    "mode": "hybrid-offline-first",
+    "onlineLookupPermission": "ask-unregistered",
+    "lookupConsent": "not-asked",
+    "placements": [],
+    "declined": []
+  },
+  "homes": {
+    "allowlist": []
+  },
+  "externalSkills": {
+    "pinFile": "external-skills.pin.json",
+    "pinSha256": "587073433169d867cc45ed1a4d423b818fa08a6669b77e14adbdcc7478a37e33",
+    "selected": "all-pinned"
+  },
+  "routing": {
+    "routerSkill": "router",
+    "installedEngineSets": [
+      "unity"
+    ],
+    "newProjectEngine": "ask",
+    "vendorTools": "use-if-present",
+    "reviewerRouting": "reuse-then-verify"
+  },
+  "runtime": {
+    "checkpointDirTemplate": "{sessionRecordDir}/cards",
+    "probeTimeoutMs": 12000
+  },
+  "developerOverrides": {},
+  "install": null
+}

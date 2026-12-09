@@ -1,0 +1,731 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/gmmp/v3/journal.schema.json",
+  "title": "GMMP v3.0 journal.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "txId",
+    "planHash",
+    "modeId",
+    "orcaHome",
+    "state",
+    "lockKeys",
+    "backupDir",
+    "stagingDir",
+    "linkDeps",
+    "mutations",
+    "history"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "txId": {
+      "type": "string",
+      "pattern": "^\\d{8}T\\d{6}Z-[0-9a-f]{8}$"
+    },
+    "planHash": {
+      "$ref": "#/$defs/sha256"
+    },
+    "modeId": {
+      "$ref": "#/$defs/modeId"
+    },
+    "orcaHome": {
+      "type": "string"
+    },
+    "state": {
+      "enum": [
+        "locked",
+        "staged",
+        "aborted-stale",
+        "mutating",
+        "verifying",
+        "committed",
+        "failed",
+        "rolling-back",
+        "rolled-back",
+        "rollback-conflict"
+      ],
+      "description": "Terminal: committed, aborted-stale, rolled-back. Any other state blocks a new install of the mode (exit 6)."
+    },
+    "lockKeys": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(path|claim):.+"
+      }
+    },
+    "backupDir": {
+      "type": "string"
+    },
+    "stagingDir": {
+      "type": "string"
+    },
+    "linkDeps": {
+      "description": "External-skill links the mode depends on once committed: created by this transaction, or already present and shared (shared-canonical). Rollback of another mode keeps a link listed here by a committed journal (I21).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lockKey",
+          "path",
+          "target",
+          "relation"
+        ],
+        "properties": {
+          "lockKey": {
+            "type": "string",
+            "pattern": "^path:.+"
+          },
+          "path": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string",
+            "minLength": 3
+          },
+          "relation": {
+            "enum": [
+              "created",
+              "shared-canonical"
+            ]
+          }
+        }
+      }
+    },
+    "mutations": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/opEnsureDir"
+          },
+          {
+            "$ref": "#/$defs/opBackupMove"
+          },
+          {
+            "$ref": "#/$defs/opPublish"
+          },
+          {
+            "$ref": "#/$defs/opLink"
+          },
+          {
+            "$ref": "#/$defs/opUnlink"
+          },
+          {
+            "$ref": "#/$defs/opRemoveEmptyDir"
+          }
+        ]
+      }
+    },
+    "history": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "at",
+          "event",
+          "pid"
+        ],
+        "properties": {
+          "at": {
+            "$ref": "#/$defs/iso"
+          },
+          "event": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "pid": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "iso": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "modeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+    },
+    "stAbsent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "const": "absent"
+        }
+      }
+    },
+    "stFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "sha256",
+        "bytes"
+      ],
+      "properties": {
+        "state": {
+          "const": "file"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "stDir": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "treeSha256"
+      ],
+      "properties": {
+        "state": {
+          "const": "dir"
+        },
+        "treeSha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "stDirPresent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "state": {
+          "const": "dir-present"
+        }
+      }
+    },
+    "stLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "linkKind",
+        "target"
+      ],
+      "properties": {
+        "state": {
+          "const": "link"
+        },
+        "linkKind": {
+          "enum": [
+            "junction",
+            "symlink"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "minLength": 3
+        }
+      }
+    },
+    "stOther": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "detail"
+      ],
+      "properties": {
+        "state": {
+          "const": "other"
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "pathState": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/stAbsent"
+        },
+        {
+          "$ref": "#/$defs/stFile"
+        },
+        {
+          "$ref": "#/$defs/stDir"
+        },
+        {
+          "$ref": "#/$defs/stDirPresent"
+        },
+        {
+          "$ref": "#/$defs/stLink"
+        },
+        {
+          "$ref": "#/$defs/stOther"
+        }
+      ]
+    },
+    "payloadState": {
+      "$comment": "Publish and backup-move act on owned files only. Owned directories are containers (ensure-dir / remove-empty-dir), so a directory is never published, backed up or replaced as a whole.",
+      "$ref": "#/$defs/stFile"
+    },
+    "opEnsureDir": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "op",
+        "dest",
+        "lockKey",
+        "prior",
+        "expected",
+        "status",
+        "at"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dest": {
+          "type": "string",
+          "minLength": 3
+        },
+        "lockKey": {
+          "type": "string",
+          "pattern": "^path:.+"
+        },
+        "op": {
+          "const": "ensure-dir"
+        },
+        "prior": {
+          "$ref": "#/$defs/stAbsent"
+        },
+        "expected": {
+          "$ref": "#/$defs/stDirPresent"
+        },
+        "status": {
+          "enum": [
+            "intent",
+            "done",
+            "not-applied",
+            "reverting",
+            "reverted",
+            "skipped-already-prior",
+            "skipped-not-applied",
+            "kept-unowned",
+            "conflict"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        },
+        "observed": {
+          "$ref": "#/$defs/pathState"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdId": {
+          "$comment": "(dev, ino) of the directory this transaction created, recorded with done. Immutable: rollback statuses never remove it.",
+          "$ref": "#/$defs/fsId"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "done"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "createdId"
+            ]
+          }
+        }
+      ]
+    },
+    "opBackupMove": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "op",
+        "dest",
+        "lockKey",
+        "prior",
+        "expected",
+        "backupRel",
+        "status",
+        "at"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dest": {
+          "type": "string",
+          "minLength": 3
+        },
+        "lockKey": {
+          "type": "string",
+          "pattern": "^path:.+"
+        },
+        "op": {
+          "const": "backup-move"
+        },
+        "prior": {
+          "$ref": "#/$defs/payloadState"
+        },
+        "expected": {
+          "$ref": "#/$defs/stAbsent"
+        },
+        "backupRel": {
+          "type": "string",
+          "pattern": "^[^/].*"
+        },
+        "status": {
+          "enum": [
+            "intent",
+            "done",
+            "not-applied",
+            "reverting",
+            "reverted",
+            "skipped-already-prior",
+            "skipped-not-applied",
+            "kept-unowned",
+            "conflict"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        },
+        "observed": {
+          "$ref": "#/$defs/pathState"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "opPublish": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "op",
+        "dest",
+        "lockKey",
+        "prior",
+        "expected",
+        "stagingRel",
+        "status",
+        "at",
+        "stagedId"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dest": {
+          "type": "string",
+          "minLength": 3
+        },
+        "lockKey": {
+          "type": "string",
+          "pattern": "^path:.+"
+        },
+        "op": {
+          "const": "publish"
+        },
+        "prior": {
+          "$ref": "#/$defs/stAbsent"
+        },
+        "expected": {
+          "$ref": "#/$defs/payloadState"
+        },
+        "stagingRel": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "intent",
+            "done",
+            "not-applied",
+            "reverting",
+            "reverted",
+            "skipped-already-prior",
+            "skipped-not-applied",
+            "kept-unowned",
+            "conflict"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        },
+        "observed": {
+          "$ref": "#/$defs/pathState"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "stagedId": {
+          "$comment": "(dev, ino) of the staged file, recorded in the intent record before fs.link. Positive ownership evidence: the destination has the same id.",
+          "$ref": "#/$defs/fsId"
+        }
+      }
+    },
+    "opLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "op",
+        "dest",
+        "lockKey",
+        "prior",
+        "expected",
+        "status",
+        "at"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dest": {
+          "type": "string",
+          "minLength": 3
+        },
+        "lockKey": {
+          "type": "string",
+          "pattern": "^path:.+"
+        },
+        "op": {
+          "const": "link"
+        },
+        "prior": {
+          "$ref": "#/$defs/stAbsent"
+        },
+        "expected": {
+          "$ref": "#/$defs/stLink"
+        },
+        "status": {
+          "enum": [
+            "intent",
+            "done",
+            "not-applied",
+            "reverting",
+            "reverted",
+            "skipped-already-prior",
+            "skipped-not-applied",
+            "kept-unowned",
+            "conflict"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        },
+        "observed": {
+          "$ref": "#/$defs/pathState"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdId": {
+          "$comment": "(dev, ino) of the link itself (lstat), recorded with done. Immutable: rollback statuses never remove it. Without it the link is never removed (TX-04).",
+          "$ref": "#/$defs/fsId"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "done"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "createdId"
+            ]
+          }
+        }
+      ]
+    },
+    "opUnlink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "op",
+        "dest",
+        "lockKey",
+        "prior",
+        "expected",
+        "status",
+        "at",
+        "expectedId"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dest": {
+          "type": "string",
+          "minLength": 3
+        },
+        "lockKey": {
+          "type": "string",
+          "pattern": "^path:.+"
+        },
+        "op": {
+          "const": "unlink"
+        },
+        "prior": {
+          "$ref": "#/$defs/stLink"
+        },
+        "expected": {
+          "$ref": "#/$defs/stAbsent"
+        },
+        "status": {
+          "enum": [
+            "intent",
+            "done",
+            "not-applied",
+            "reverting",
+            "reverted",
+            "skipped-already-prior",
+            "skipped-not-applied",
+            "kept-unowned",
+            "conflict"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        },
+        "observed": {
+          "$ref": "#/$defs/pathState"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "expectedId": {
+          "$ref": "#/$defs/fsId",
+          "$comment": "Review r3 #6: the retired link's own (dev, inode) observed at planning (for an external link, equal to the creating mutation's createdId). Install removes the link only if the on-disk entry still has this identity; a replacement is preserved (not-applied, E40.replaced-link)."
+        }
+      }
+    },
+    "opRemoveEmptyDir": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "op",
+        "dest",
+        "lockKey",
+        "prior",
+        "expected",
+        "status",
+        "at"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dest": {
+          "type": "string",
+          "minLength": 3
+        },
+        "lockKey": {
+          "type": "string",
+          "pattern": "^path:.+"
+        },
+        "op": {
+          "const": "remove-empty-dir"
+        },
+        "prior": {
+          "$ref": "#/$defs/stDirPresent"
+        },
+        "expected": {
+          "$ref": "#/$defs/stAbsent"
+        },
+        "status": {
+          "enum": [
+            "intent",
+            "done",
+            "not-applied",
+            "reverting",
+            "reverted",
+            "skipped-already-prior",
+            "skipped-not-applied",
+            "kept-unowned",
+            "conflict"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/iso"
+        },
+        "observed": {
+          "$ref": "#/$defs/pathState"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "fsId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dev",
+        "ino"
+      ],
+      "properties": {
+        "dev": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "ino": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        }
+      }
+    }
+  }
+}

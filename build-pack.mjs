@@ -1,0 +1,238 @@
+#!/usr/bin/env node
+// Deterministic pack builder: node build-pack.mjs --output <cand>/out  (also: node tools/cli.mjs build-pack --output ...).
+// Validates the payload (budgets, BOM, template schema and v3.2 packVersion, pin consistency, reserved names, v3.1 recommendation baseline E15.baseline, and
+// non-duplication: no 160-byte window of a pinned external skill body appears in shipped text), then copies the release files into
+// <output>/gmmp-v3-<version>/ with manifest.json (per-file sha256 + treeSha256). Unchanged files are not rewritten.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+import { removeTreeNoFollow } from './tools/lib/fsx.mjs';
+import { withGuard } from './tools/lib/guard.mjs';
+import { sha256Buf, sha256, hashCanonical, byUtf8 } from './tools/lib/canonical-json.mjs';
+import { budgetFindings, hasBom, UNIQUE_SKILLS } from './tools/lib/bytes.mjs';
+import { check, schemaDir } from './tools/lib/schema-lite.mjs';
+import { renderPlaybook, renderEntry, renderQuick } from './tools/lib/render.mjs';
+import { TOOL } from './tools/lib/plan.mjs';
+import { baselineCheck } from './tools/lib/recommend.mjs';
+import { checkOutput, isCandidateMode, TOOL_ROOT, expandHome } from './tools/lib/paths.mjs';
+
+const ROOT = TOOL_ROOT;
+const TEXT = /\.(md|mjs|json|txt|html)$/;
+function listFiles(dir, base = '') {
+  const out = [];
+  for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+    const rel = (base ? base + '/' : '') + e.name;
+    if (e.isDirectory()) out.push(...listFiles(path.join(dir, e.name), rel).map((r) => r));
+    else if (e.isFile()) out.push(rel);
+  }
+  return out;
+}
+/** Release file set: [packPath, sourcePath]. */
+export function releaseFiles() {
+  const f = [['README.md', 'README.md'], ['SKILL.md', 'SKILL.md'], ['build-pack.mjs', 'build-pack.mjs']];
+  for (const r of listFiles('payload')) f.push(['payload/' + r, 'payload/' + r]);
+  for (const r of listFiles('skills')) f.push(['skills/' + r, 'skills/' + r]);
+  for (const r of listFiles('tools')) f.push(['tools/' + r, 'tools/' + r]);
+  const sd = path.relative(ROOT, schemaDir()).split(path.sep).join('/');
+  for (const r of fs.readdirSync(schemaDir()).filter((n) => n.endsWith('.json')).sort()) f.push(['schemas/' + r, sd + '/' + r]);
+  return f.sort((a, b) => byUtf8(a[0], b[0]));
+}
+/** E15.baseline findings for the raw recommendation-baseline.json bytes (Gate 3 r2 #4): malformed JSON, null, a primitive, an array or {} is
+ *  always a structured ERROR finding (build-pack BLOCK, exit 2), never accepted and never a thrown exception. */
+export function baselineFindings(buf) {
+  let bl;
+  try { bl = JSON.parse(buf.toString('utf8')); } catch (e) { return [{ code: 'E15.baseline', class: 'ERROR', message: ('recommendation-baseline.json unreadable: ' + String(e.message)).slice(0, 400) }]; }
+  return [...check('recommendation-baseline', bl).map((x) => 'schema ' + x), ...baselineCheck(bl)].map((m) => ({ code: 'E15.baseline', class: 'ERROR', message: ('recommendation-baseline.json: ' + m).slice(0, 400) }));
+}
+/** Payload checks shared by build-pack and validate (exit 2 on any ERROR). opts.baselineBuf replaces the payload baseline bytes (regression tests only). */
+export function validatePayload(opts = {}) {
+  const F = [], rd = (r) => fs.readFileSync(path.join(ROOT, r));
+  for (const [p, s] of releaseFiles()) if (TEXT.test(p) && hasBom(rd(s))) F.push({ code: 'E11.bom', class: 'ERROR', message: 'byte order mark', path: p });
+  const ui=rd('payload/wizard-ui.html');
+  if(ui.length>=65536)F.push({class:'ERROR',code:'E10.wizard-ui-bytes',message:'wizard UI exceeds 65535 bytes'});
+  if(ui.includes(13))F.push({class:'ERROR',code:'E10.wizard-ui-cr',message:'wizard UI must use LF'});
+  const tpl = JSON.parse(rd('payload/config.template.json').toString('utf8'));
+  const ce = check('config', tpl);
+  if (ce.length) F.push({ code: 'E00.config-schema', class: 'ERROR', message: ('config.template.json: ' + ce.slice(0, 3).join('; ')).slice(0, 400) });
+  const pin = JSON.parse(rd('payload/external-skills.pin.json').toString('utf8'));
+  if (tpl.externalSkills && tpl.externalSkills.pinSha256 !== hashCanonical(pin)) F.push({ code: 'E08.pin-sha', class: 'ERROR', message: 'template pinSha256 differs from the payload pin' });
+  const names = pin.skills.map((s) => s.name);
+  for (const u of [...UNIQUE_SKILLS, tpl.mode.id]) if (names.includes(u)) F.push({ code: 'B4.reserved-name', class: 'BLOCK', message: u + ' equals a pinned external skill name' });
+  F.push(...budgetFindings('playbook', rd('payload/PLAYBOOK.md'), 'payload/PLAYBOOK.md'));
+  F.push(...budgetFindings('playbook', Buffer.from(renderPlaybook(rd('payload/PLAYBOOK.md').toString('utf8'), tpl), 'utf8'), 'rendered PLAYBOOK.md'));
+  const longDir = 'C:/Users/abcdefghijklmnopqrst/.orca/' + 'x'.repeat(32);
+  F.push(...budgetFindings('entry', Buffer.from(renderEntry(rd('payload/entry-skill.template.md').toString('utf8'), tpl, longDir), 'utf8'), 'rendered entry stub (long path)'));
+  F.push(...budgetFindings('quick', Buffer.from(renderQuick(rd('payload/prompts/quick-command.txt').toString('utf8'), tpl), 'utf8'), 'rendered quick command'));
+  for (const u of UNIQUE_SKILLS) F.push(...budgetFindings(u, rd('skills/' + u + '/SKILL.md'), 'skills/' + u + '/SKILL.md'));
+  if (rd('README.md').length > 4096) F.push({ code: 'E10.readme-bytes', class: 'ERROR', message: 'README.md over 4,096 bytes' });
+  if (rd('SKILL.md').length > 6144) F.push({ code: 'E10.skill-bytes', class: 'ERROR', message: 'SKILL.md over 6,144 bytes' });
+  // v3.1 (V31_PLAN 2.1, 4.5): the payload recommendation baseline must be schema-valid and pass the cross-checks (E15.baseline)
+  F.push(...baselineFindings(opts.baselineBuf || rd('payload/recommendation-baseline.json')));
+  if (tpl.schemaVersion !== 3) F.push({ code: 'E00.config-version', class: 'ERROR', message: 'config.template.json must be schemaVersion 3' });
+  // v3.3: the template packVersion is a 3.3.x version equal to the tool version, and the template carries no backupPolicy
+  if (typeof tpl.packVersion !== 'string' || !/^3\.3\.\d+(-[0-9A-Za-z.-]+)?$/.test(tpl.packVersion) || tpl.packVersion !== TOOL.version) F.push({ code: 'E00.pack-version', class: 'ERROR', message: 'config.template.json packVersion ' + tpl.packVersion + ' is not the tool version ' + TOOL.version });
+  if (tpl.backupPolicy !== undefined) F.push({ code: 'E00.config-schema', class: 'ERROR', message: 'config.template.json must not carry a backupPolicy (engine default: no cap)' });
+  // RO-01 non-duplication: no 160-byte window of a pinned external SKILL.md body (read-only canonical root) appears in any shipped text file
+  const nd = nonDuplication(pin, releaseFiles().filter(([p]) => TEXT.test(p)).map(([p, s]) => [p, rd(s)]));
+  for (const h of nd.hits) F.push({ code: 'E16.external-copy', class: 'ERROR', message: h.file + ' shares a ' + WINDOW + '-byte window with pinned skill ' + h.skill, path: h.file });
+  if (!nd.scanned) F.push({ code: 'I16.non-duplication-skipped', class: 'INFO', message: 'pinned external skill bodies not readable at ' + pin.canonicalRoot + '; non-duplication not checked' });
+  return F;
+}
+export const WINDOW = 160;
+const toLfBuf = (b) => Buffer.from(b.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+/** Rolling-hash scan (two 31-bit polynomial hashes, every hit confirmed by a byte compare). Returns {scanned, skills, hits:[{file, skill}]}. */
+export function nonDuplication(pin, shipped, W = WINDOW) {
+  const src = [];
+  for (const s of pin.skills) { try { src.push([s.name, toLfBuf(fs.readFileSync(path.join(expandHome(pin.canonicalRoot), s.name, 'SKILL.md')))]); } catch { /* unreadable: counted below */ } }
+  if (!src.length) return { scanned: false, skills: 0, hits: [] };
+  const M1 = 2147483629, M2 = 2147483587, B1 = 257, B2 = 263;
+  const powOf = (B, M) => { let p = 1; for (let i = 0; i < W - 1; i++) p = (p * B) % M; return p; };
+  const P1 = powOf(B1, M1), P2 = powOf(B2, M2);
+  const windows = (buf, cb) => { if (buf.length < W) return; let h1 = 0, h2 = 0; for (let i = 0; i < W; i++) { h1 = (h1 * B1 + buf[i]) % M1; h2 = (h2 * B2 + buf[i]) % M2; } cb(h1 + ':' + h2, 0);
+    for (let i = W; i < buf.length; i++) { h1 = ((h1 - (buf[i - W] * P1) % M1 + M1) * B1 + buf[i]) % M1; h2 = ((h2 - (buf[i - W] * P2) % M2 + M2) * B2 + buf[i]) % M2; cb(h1 + ':' + h2, i - W + 1); } };
+  const seen = new Map();
+  src.forEach(([, b], si) => windows(b, (k, pos) => { if (!seen.has(k)) seen.set(k, [si, pos]); }));
+  const hits = [];
+  for (const [file, raw] of shipped) {
+    const b = toLfBuf(raw);
+    let hit = null;
+    windows(b, (k, pos) => { if (hit) return; const s = seen.get(k); if (s && src[s[0]][1].subarray(s[1], s[1] + W).equals(b.subarray(pos, pos + W))) hit = src[s[0]][0]; });
+    if (hit) hits.push({ file, skill: hit });
+  }
+  return { scanned: true, skills: src.length, hits };
+}
+const NATIVE_IO = { platform: process.platform === 'win32' ? 'win32' : 'posix', mkdir: (p) => fs.mkdirSync(p), rename: (a, b) => fs.renameSync(a, b) };
+/** No-replace directory placement (review r3, pack publication). rename(2) on POSIX silently replaces an existing EMPTY directory, so the
+ *  target is first reserved with an exclusive mkdir, which fails with EEXIST for any competing entry, empty or not. Right before the swap
+ *  the reservation's identity (dev, inode, still an empty real directory) is re-checked; the rename can then replace only our own empty
+ *  reservation. On win32 a directory rename never replaces an existing directory, so the reservation is removed first and the rename
+ *  itself refuses any competitor. A failure leaves no reservation behind when it is still ours, and never touches a competitor.
+ *  io and beforeSwap are in-process test seams (io simulates POSIX rename on win32); the CLI never passes them. */
+export function placeDirNoReplace(src, dest, io = NATIVE_IO, beforeSwap = null) {
+  io.mkdir(dest);
+  const res = fs.lstatSync(dest, { bigint: true });
+  const ours = () => { try { const s = fs.lstatSync(dest, { bigint: true }); return s.isDirectory() && !s.isSymbolicLink() && s.dev === res.dev && s.ino === res.ino && fs.readdirSync(dest).length === 0; } catch { return false; } };
+  try {
+    if (beforeSwap) beforeSwap({ src, dest });
+    if (!ours()) throw Object.assign(new Error('a competing entry replaced the reservation at ' + dest + ' (preserved)'), { code: 'ECOMPETE' });
+    if (io.platform === 'win32') fs.rmdirSync(dest);
+    io.rename(src, dest);
+  } catch (e) { if (e.code !== 'ECOMPETE' && ours()) { try { fs.rmdirSync(dest); } catch { /* left as an empty reservation */ } } throw e; }
+}
+/** Build into a fresh, exclusively created staging folder under the guarded output, verify it, then publish it by directory rename.
+ *  A reused destination is compared exactly (file set, sizes, hashes, no links); anything else is replaced as a whole, so a nested
+ *  alias or a stray file in an old output is never written through and never survives. */
+export function buildPack(outDir, opts = {}) {
+  const F = validatePayload({ baselineBuf: opts.baselineBuf });
+  if (F.some((f) => f.class === 'ERROR' || f.class === 'BLOCK')) return { status: 'BLOCK', exitCode: 2, findings: F, data: {} };
+  const g = checkOutput(outDir);
+  if (g.error) return { status: 'USAGE', exitCode: 64, findings: [{ code: 'E00.usage', class: 'ERROR', message: g.error }], data: {} };
+  const out = g.path, name = 'gmmp-v3-' + TOOL.version, dest = out + '/' + name;
+  fs.mkdirSync(out, { recursive: true });
+  const stg = out + '/.gmmp-build-' + crypto.randomBytes(6).toString('hex');
+  const sg = checkOutput(stg);
+  if (sg.error) return { status: 'USAGE', exitCode: 64, findings: [{ code: 'E00.usage', class: 'ERROR', message: sg.error }], data: {} };
+  fs.mkdirSync(stg);
+  const files = [];
+  try {
+    for (const [rel, src] of releaseFiles()) {
+      const b = fs.readFileSync(path.join(ROOT, src)), p = stg + '/' + rel;
+      fs.mkdirSync(path.dirname(p), { recursive: true });
+      fs.writeFileSync(p, b, { flag: 'wx' });
+      files.push({ path: rel, sha256: sha256Buf(b), bytes: b.length });
+    }
+    const treeSha256 = sha256(files.map((f) => f.path + '\0' + f.sha256 + '\n').join(''));
+    const manifest = { tool: TOOL.name, version: TOOL.version, status: isCandidateMode() ? 'UNACCEPTED candidate' : 'ACCEPTED release', fileCount: files.length, treeSha256, files };
+    fs.writeFileSync(stg + '/manifest.json', JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' });
+    const bad = verifyPack(stg);
+    if (bad.length) throw new Error('staged pack failed verification: ' + bad.slice(0, 3).join('; '));
+    // review r3 (publication): the whole compare, move-aside, publish and restore sequence runs under one exclusive per-output guard
+    // (<output>/.gmmp-publish.guard), and every directory placement is no-replace (placeDirNoReplace), so neither a second build-pack nor a
+    // competing empty or non-empty directory at the public path is ever silently replaced, during publication or during restoration.
+    const H = opts.hooks || {}, io = opts.io || NATIVE_IO;
+    const pub = () => {
+      let written = files.length + 1, st = null;
+      try { st = fs.lstatSync(dest); } catch { /* absent */ }
+      if (st && st.isDirectory() && !st.isSymbolicLink() && verifyPack(dest).length === 0 && fs.readFileSync(dest + '/manifest.json').equals(fs.readFileSync(stg + '/manifest.json'))) {
+        removeTreeNoFollow(stg);
+        return { written: 0 };
+      }
+      let old = null;
+      if (st) { old = out + '/.gmmp-old-' + crypto.randomBytes(6).toString('hex'); placeDirNoReplace(dest, old, io); }
+      try {
+        if (H.betweenRenames) H.betweenRenames({ dest, stg, old });
+        placeDirNoReplace(stg, dest, io, H.beforeSwap);
+      } catch (e) {
+        try { removeTreeNoFollow(stg); } catch { /* staging kept; reported by its own name */ }
+        if (!old) throw e;
+        let restored = false, why = '';
+        try {
+          if (H.beforeRestore) H.beforeRestore({ dest, old });
+          placeDirNoReplace(old, dest, io, H.beforeRestoreSwap);
+          restored = true;
+        } catch (e2) { why = e2.code === 'EEXIST' || e2.code === 'ECOMPETE' ? 'a competing entry holds the public path and was preserved' : 'restore failed: ' + e2.message; }
+        if (restored) return { result: { status: 'ERROR', exitCode: 70, findings: [{ code: 'E50.pack-publish', class: 'ERROR', message: ('publication failed; the previous pack was restored at ' + dest + ': ' + e.message).slice(0, 400) }], data: { output: dest, restored: true } } };
+        return { result: { status: 'ERROR', exitCode: 70, findings: [{ code: 'E50.pack-recovery', class: 'ERROR', message: ('publication failed and the previous pack could not be restored (' + why + '); it is kept at ' + old + ': ' + e.message).slice(0, 400), path: old }], data: { output: dest, restored: false, recovery: old } } };
+      }
+      if (old) removeTreeNoFollow(old);
+      return { written };
+    };
+    let p;
+    try { p = withGuard(out + '/.gmmp-publish.guard', pub, { timeoutMs: opts.guardTimeoutMs || 10000 }); }
+    catch (e) { if (e.code !== 'EGUARDBUSY' && e.code !== 'EGUARDSTALE') throw e; try { removeTreeNoFollow(stg); } catch { /* */ } return { status: 'ERROR', exitCode: 70, findings: [{ code: 'E50.pack-busy', class: 'ERROR', message: String(e.message).slice(0, 400) }], data: { output: dest } }; }
+    if (p.result) return p.result;
+    const written = p.written;
+    const final = verifyPack(dest);
+    if (final.length) return { status: 'ERROR', exitCode: 70, findings: [{ code: 'E50.pack-verify', class: 'ERROR', message: final.slice(0, 5).join('; ') }], data: { output: dest } };
+    return { status: 'PASS', exitCode: 0, findings: F, data: { output: dest, fileCount: files.length, treeSha256, written } };
+  } catch (e) {
+    try { removeTreeNoFollow(stg); } catch { /* best effort */ }
+    return { status: 'ERROR', exitCode: 70, findings: [{ code: 'E50.pack-io', class: 'ERROR', message: String(e.message).slice(0, 400) }], data: {} };
+  }
+}
+/** RL-03/T-RL-04: the exact enumerated file set (no extra file, no link), sizes, hashes and tree hash against manifest.json. */
+export function verifyPack(dir) {
+  let m;
+  try { m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')); } catch { return ['manifest.json: unreadable']; }
+  const bad = [], seen = new Map();
+  const walk = (d, base) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const rel = base ? base + '/' + e.name : e.name, p = path.join(d, e.name), st = fs.lstatSync(p);
+      if (st.isSymbolicLink()) bad.push(rel + ': link');
+      else if (st.isDirectory()) walk(p, rel);
+      else if (st.isFile()) seen.set(rel, p);
+      else bad.push(rel + ': special file');
+    }
+  };
+  walk(dir, '');
+  const listed = new Set(m.files.map((f) => f.path));
+  for (const rel of seen.keys()) if (rel !== 'manifest.json' && !listed.has(rel)) bad.push(rel + ': extra');
+  for (const f of m.files) {
+    const p = seen.get(f.path);
+    if (!p) { bad.push(f.path + ': missing'); continue; }
+    const b = fs.readFileSync(p);
+    if (b.length !== f.bytes) bad.push(f.path + ': bytes');
+    else if (sha256Buf(b) !== f.sha256) bad.push(f.path + ': sha256');
+  }
+  if (m.fileCount !== m.files.length) bad.push('fileCount');
+  if (sha256(m.files.map((f) => f.path + '\0' + f.sha256 + '\n').join('')) !== m.treeSha256) bad.push('treeSha256');
+  return bad;
+}
+/** RL-03 promotion gate: review and QA verdicts must both be PASS and name the same tree. */
+export function promotionCheck({ review, qa, manifest }) {
+  const e = [];
+  if (review.verdict !== 'PASS' && review.release === 'ACCEPT') e.push('RL03.accept-requires-pass');
+  if (review.verdict !== 'PASS') e.push('RL03.review-not-pass');
+  if (qa.verdict !== 'PASS') e.push('RL03.qa-not-pass');
+  if (review.treeSha256 !== qa.treeSha256) e.push('RL03.tree-mismatch');
+  if (manifest && review.treeSha256 !== manifest.treeSha256) e.push('RL03.manifest-mismatch');
+  return e;
+}
+const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+if (process.argv[1] && norm(path.resolve(process.argv[1])) === norm(fileURLToPath(import.meta.url))) {
+  const i = process.argv.indexOf('--output'), o = i > 0 ? checkOutput(process.argv[i + 1] || '') : { error: 'missing --output' };
+  const r = o.error ? { status: 'USAGE', exitCode: 64, findings: [{ code: 'E00.usage', class: 'ERROR', message: o.error }], data: {} } : buildPack(o.path);
+  process.stdout.write(JSON.stringify({ tool: TOOL.name, version: TOOL.version, command: 'build-pack', ...r }) + '\n');
+  process.exitCode = r.exitCode;
+}

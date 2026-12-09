@@ -1,0 +1,718 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/gmmp/v3/config.v2.schema.json",
+  "title": "GMMP v3.0 mode config.json (schemaVersion 2) - frozen, read-only",
+  "description": "Byte-for-byte v3.0 config.schema.json content except $id, title and description. Used only by inspectModeFolder to recognise an installed v3.0 folder as an update target (V31_PLAN D11). Never accepted as recommend, validate, plan or partial-edit input.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "packVersion",
+    "mode",
+    "providers",
+    "tracks",
+    "backup",
+    "toolDelegates",
+    "artCorrection",
+    "homes",
+    "externalSkills",
+    "routing",
+    "runtime",
+    "developerOverrides",
+    "install"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "packVersion": {
+      "type": "string",
+      "pattern": "^3\\.0\\.\\d+(-[a-z0-9.]+)?$"
+    },
+    "mode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "displayName",
+        "triggers",
+        "userLanguage"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/modeId"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "triggers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 24
+          }
+        },
+        "userLanguage": {
+          "const": "ko"
+        }
+      }
+    },
+    "providers": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 3,
+      "propertyNames": {
+        "enum": [
+          "claude",
+          "codex",
+          "antigravity"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/provider"
+      }
+    },
+    "tracks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation",
+        "planning",
+        "art"
+      ],
+      "properties": {
+        "implementation": {
+          "$ref": "#/$defs/trackWithQa"
+        },
+        "art": {
+          "$ref": "#/$defs/trackWithQa"
+        },
+        "planning": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "stageReviewer"
+          ],
+          "properties": {
+            "owner": {
+              "$ref": "#/$defs/slot"
+            },
+            "stageReviewer": {
+              "$ref": "#/$defs/slot"
+            }
+          }
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation",
+        "planning",
+        "art"
+      ],
+      "properties": {
+        "implementation": {
+          "$ref": "#/$defs/provOrNull"
+        },
+        "planning": {
+          "$ref": "#/$defs/provOrNull"
+        },
+        "art": {
+          "$ref": "#/$defs/provOrNull"
+        }
+      }
+    },
+    "toolDelegates": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/$defs/delegate"
+      }
+    },
+    "artCorrection": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "tier"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "tier": {
+              "enum": [
+                "S",
+                "M",
+                "L"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "homes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowlist"
+      ],
+      "properties": {
+        "allowlist": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/home"
+          }
+        }
+      }
+    },
+    "externalSkills": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pinFile",
+        "pinSha256",
+        "selected"
+      ],
+      "properties": {
+        "pinFile": {
+          "const": "external-skills.pin.json"
+        },
+        "pinSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "selected": {
+          "oneOf": [
+            {
+              "const": "all-pinned"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]+$"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "routerSkill",
+        "installedEngineSets",
+        "newProjectEngine",
+        "vendorTools",
+        "reviewerRouting"
+      ],
+      "properties": {
+        "routerSkill": {
+          "const": "router"
+        },
+        "installedEngineSets": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "unity"
+            ]
+          }
+        },
+        "newProjectEngine": {
+          "enum": [
+            "ask",
+            "unity"
+          ]
+        },
+        "vendorTools": {
+          "enum": [
+            "use-if-present",
+            "ignore"
+          ]
+        },
+        "reviewerRouting": {
+          "const": "reuse-then-verify"
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checkpointDirTemplate",
+        "probeTimeoutMs"
+      ],
+      "properties": {
+        "checkpointDirTemplate": {
+          "type": "string",
+          "pattern": "^\\{sessionRecordDir\\}(/[A-Za-z0-9._-]+)*$"
+        },
+        "probeTimeoutMs": {
+          "type": "integer",
+          "minimum": 10000,
+          "maximum": 15000
+        }
+      }
+    },
+    "developerOverrides": {
+      "type": "object",
+      "maxProperties": 16,
+      "additionalProperties": {
+        "enum": [
+          "openai",
+          "anthropic",
+          "google"
+        ]
+      }
+    },
+    "install": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "installId"
+          ],
+          "properties": {
+            "owner": {
+              "const": "gmmp-v3"
+            },
+            "installId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "iso": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "modeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+    },
+    "provOrNull": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "slot": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "tier": {
+              "enum": [
+                "same",
+                "S",
+                "M",
+                "L"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "trackWithQa": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "owner",
+        "stageReviewer",
+        "finalQa"
+      ],
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/slot"
+        },
+        "stageReviewer": {
+          "$ref": "#/$defs/slot"
+        },
+        "finalQa": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/slot"
+            }
+          ]
+        }
+      }
+    },
+    "rung": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "effort"
+      ],
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "effort": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      }
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "agent",
+        "account",
+        "ladder"
+      ],
+      "properties": {
+        "agent": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity"
+          ]
+        },
+        "account": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "global"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "id",
+                "home"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "orca-managed"
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "home": {
+                  "type": "string",
+                  "minLength": 3
+                }
+              }
+            }
+          ]
+        },
+        "ladder": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "S",
+            "M",
+            "L"
+          ],
+          "properties": {
+            "S": {
+              "$ref": "#/$defs/rung"
+            },
+            "M": {
+              "$ref": "#/$defs/rung"
+            },
+            "L": {
+              "$ref": "#/$defs/rung"
+            }
+          }
+        }
+      }
+    },
+    "capability": {
+      "enum": [
+        "code.exec",
+        "image.view",
+        "image.generate",
+        "web.search",
+        "screen.control"
+      ]
+    },
+    "delegate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "track",
+        "capability",
+        "route"
+      ],
+      "properties": {
+        "track": {
+          "enum": [
+            "implementation",
+            "planning",
+            "art"
+          ]
+        },
+        "capability": {
+          "$ref": "#/$defs/capability"
+        },
+        "route": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "provider",
+                "tier"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "provider"
+                },
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "antigravity"
+                  ]
+                },
+                "tier": {
+                  "enum": [
+                    "S",
+                    "M",
+                    "L"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "mcpServer",
+                "tool",
+                "developer"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "mcp"
+                },
+                "mcpServer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "tool": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "developer": {
+                  "enum": [
+                    "openai",
+                    "anthropic",
+                    "google",
+                    "unknown"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "note"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "manual"
+                },
+                "note": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "home": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "kind",
+            "skillsDir",
+            "links"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+            },
+            "kind": {
+              "enum": [
+                "global-agents",
+                "global-claude",
+                "global-antigravity"
+              ]
+            },
+            "skillsDir": {
+              "type": "string",
+              "minLength": 3
+            },
+            "links": {
+              "type": "array",
+              "uniqueItems": true,
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "entry",
+                  "external"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "kind",
+            "skillsDir",
+            "links",
+            "provider",
+            "accountId"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+            },
+            "kind": {
+              "const": "orca-managed"
+            },
+            "skillsDir": {
+              "type": "string",
+              "minLength": 3
+            },
+            "links": {
+              "type": "array",
+              "uniqueItems": true,
+              "minItems": 1,
+              "items": {
+                "enum": [
+                  "entry",
+                  "external"
+                ]
+              }
+            },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "antigravity"
+              ]
+            },
+            "accountId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        }
+      ]
+    }
+  }
+}

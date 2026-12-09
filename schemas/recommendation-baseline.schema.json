@@ -1,0 +1,615 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/gmmp/v3/recommendation-baseline.schema.json",
+  "title": "GMMP v3.1 payload/recommendation-baseline.json (schema 1)",
+  "description": "Pack-shipped hybrid recommender baseline. Never installed. Cross-checks beyond the schema (rungs, anchors are rungs, developer = resolveDeveloper(model), 22-cell coverage, needs subset of effectiveRoleReqs, legacy and alias patterns compile) are E15.baseline rules (SCHEMAS.md 13.3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "baselineVersion",
+    "ladders",
+    "legacy",
+    "aliases",
+    "levels",
+    "anchors",
+    "profiles",
+    "cellProfiles",
+    "delegateProfiles"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "baselineVersion": {
+      "type": "string",
+      "pattern": "^\\d{4}\\.\\d{2}\\.\\d{2}-[1-9][0-9]?$"
+    },
+    "observedFrom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "probedAt",
+        "tool",
+        "note"
+      ],
+      "properties": {
+        "probedAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      }
+    },
+    "ladders": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claude",
+        "codex",
+        "antigravity"
+      ],
+      "properties": {
+        "claude": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/ladderEntry"
+          }
+        },
+        "codex": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/ladderEntry"
+          }
+        },
+        "antigravity": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/ladderEntry"
+          }
+        }
+      }
+    },
+    "legacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claude",
+        "codex",
+        "antigravity"
+      ],
+      "properties": {
+        "claude": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          }
+        },
+        "codex": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          }
+        },
+        "antigravity": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    "aliases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claude",
+        "codex",
+        "antigravity"
+      ],
+      "properties": {
+        "claude": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 96
+            }
+          ]
+        },
+        "codex": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 96
+            }
+          ]
+        },
+        "antigravity": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 96
+            }
+          ]
+        }
+      }
+    },
+    "levels": {
+      "const": [
+        "light",
+        "balanced",
+        "strong",
+        "deep"
+      ]
+    },
+    "anchors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "light",
+        "balanced",
+        "strong",
+        "deep"
+      ],
+      "properties": {
+        "light": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "claude",
+            "codex",
+            "antigravity"
+          ],
+          "properties": {
+            "claude": {
+              "$ref": "#/$defs/cell"
+            },
+            "codex": {
+              "$ref": "#/$defs/cell"
+            },
+            "antigravity": {
+              "$ref": "#/$defs/cell"
+            }
+          }
+        },
+        "balanced": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "claude",
+            "codex",
+            "antigravity"
+          ],
+          "properties": {
+            "claude": {
+              "$ref": "#/$defs/cell"
+            },
+            "codex": {
+              "$ref": "#/$defs/cell"
+            },
+            "antigravity": {
+              "$ref": "#/$defs/cell"
+            }
+          }
+        },
+        "strong": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "claude",
+            "codex",
+            "antigravity"
+          ],
+          "properties": {
+            "claude": {
+              "$ref": "#/$defs/cell"
+            },
+            "codex": {
+              "$ref": "#/$defs/cell"
+            },
+            "antigravity": {
+              "$ref": "#/$defs/cell"
+            }
+          }
+        },
+        "deep": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "claude",
+            "codex",
+            "antigravity"
+          ],
+          "properties": {
+            "claude": {
+              "$ref": "#/$defs/cell"
+            },
+            "codex": {
+              "$ref": "#/$defs/cell"
+            },
+            "antigravity": {
+              "$ref": "#/$defs/cell"
+            }
+          }
+        }
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 16,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z][a-z-]{1,30}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "needs"
+        ],
+        "properties": {
+          "needs": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 5,
+            "items": {
+              "enum": [
+                "code.exec",
+                "image.view",
+                "image.generate",
+                "web.search",
+                "screen.control"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "cellProfiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation",
+        "planning",
+        "art",
+        "artCorrection"
+      ],
+      "properties": {
+        "implementation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "stageReviewer",
+            "finalQa"
+          ],
+          "properties": {
+            "owner": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "S",
+                "M",
+                "L"
+              ],
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "M": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "L": {
+                  "$ref": "#/$defs/profileLevel"
+                }
+              }
+            },
+            "stageReviewer": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "S",
+                "M",
+                "L"
+              ],
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "M": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "L": {
+                  "$ref": "#/$defs/profileLevel"
+                }
+              }
+            },
+            "finalQa": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "M",
+                "L"
+              ],
+              "properties": {
+                "M": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "L": {
+                  "$ref": "#/$defs/profileLevel"
+                }
+              }
+            }
+          }
+        },
+        "planning": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "stageReviewer"
+          ],
+          "properties": {
+            "owner": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "S",
+                "M",
+                "L"
+              ],
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "M": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "L": {
+                  "$ref": "#/$defs/profileLevel"
+                }
+              }
+            },
+            "stageReviewer": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "S",
+                "M",
+                "L"
+              ],
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "M": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "L": {
+                  "$ref": "#/$defs/profileLevel"
+                }
+              }
+            }
+          }
+        },
+        "art": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "stageReviewer",
+            "finalQa"
+          ],
+          "properties": {
+            "owner": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "S",
+                "M",
+                "L"
+              ],
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "M": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "L": {
+                  "$ref": "#/$defs/profileLevel"
+                }
+              }
+            },
+            "stageReviewer": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "S",
+                "M",
+                "L"
+              ],
+              "properties": {
+                "S": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "M": {
+                  "$ref": "#/$defs/profileLevel"
+                },
+                "L": {
+                  "$ref": "#/$defs/profileLevel"
+                }
+              }
+            },
+            "finalQa": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "L"
+              ],
+              "properties": {
+                "L": {
+                  "$ref": "#/$defs/profileLevel"
+                }
+              }
+            }
+          }
+        },
+        "artCorrection": {
+          "$ref": "#/$defs/profileLevel"
+        }
+      }
+    },
+    "delegateProfiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code.exec",
+        "image.view",
+        "image.generate",
+        "web.search",
+        "screen.control"
+      ],
+      "properties": {
+        "code.exec": {
+          "$ref": "#/$defs/profileLevel"
+        },
+        "image.view": {
+          "$ref": "#/$defs/profileLevel"
+        },
+        "image.generate": {
+          "$ref": "#/$defs/profileLevel"
+        },
+        "web.search": {
+          "$ref": "#/$defs/profileLevel"
+        },
+        "screen.control": {
+          "$ref": "#/$defs/profileLevel"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "effort": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    "cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "effort"
+      ],
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "effort": {
+          "$ref": "#/$defs/effort"
+        }
+      }
+    },
+    "ladderEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "efforts",
+        "developer"
+      ],
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "efforts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/effort"
+          }
+        },
+        "developer": {
+          "enum": [
+            "openai",
+            "anthropic",
+            "google"
+          ]
+        }
+      }
+    },
+    "profileLevel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile",
+        "level"
+      ],
+      "properties": {
+        "profile": {
+          "type": "string",
+          "pattern": "^[a-z][a-z-]{1,30}$"
+        },
+        "level": {
+          "enum": [
+            "light",
+            "balanced",
+            "strong",
+            "deep"
+          ]
+        }
+      }
+    }
+  }
+}
