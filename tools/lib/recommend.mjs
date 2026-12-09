@@ -280,7 +280,10 @@ export function capFindings(cfg, obs) {
 export function usedProviders(cfg) {
   const s = new Set();
   for (const t of TRACKS) for (const r of Object.keys(ACTIVE[t])) { const R = roleObj(cfg, t, r); if (R) { s.add(R.provider); if (R.backup) s.add(R.backup); } }
-  if (cfg.artCorrection) s.add(cfg.artCorrection.provider);
+  if (cfg.artCorrection) { s.add(cfg.artCorrection.provider); if (cfg.artCorrection.backup) s.add(cfg.artCorrection.backup); }
+  if (cfg.art3d) { s.add(cfg.art3d.provider); if (cfg.art3d.reviewer) s.add(cfg.art3d.reviewer); if (cfg.art3d.backup) s.add(cfg.art3d.backup); }
+  if (cfg.audioProduction) { s.add(cfg.audioProduction.provider); if (cfg.audioProduction.reviewer) s.add(cfg.audioProduction.reviewer); if (cfg.audioProduction.backup) s.add(cfg.audioProduction.backup); }
+  for (const ct of cfg.customTracks || []) { if (ct.provider) s.add(ct.provider); if (ct.reviewer) s.add(ct.reviewer); if (ct.backup) s.add(ct.backup); }
   for (const g of cfg.toolDelegates) if (g.route.kind === 'provider') s.add(g.route.provider);
   return [...s].sort();
 }

@@ -307,7 +307,7 @@ export function readWizardUi(){
 }
 export function checkWizardUi(bytes){
   try{
-    if(bytes.length>=65536||bytes.includes(13)||bytes.subarray(0,3).equals(Buffer.from([239,187,191])))throw Error();
+    if(bytes.length>=131072||bytes.includes(13)||bytes.subarray(0,3).equals(Buffer.from([239,187,191])))throw Error();
     const html=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
     const tags=html.match(/<\/?script\b[^>]*>/gi);
     const m=/<script>([\s\S]*?)<\/script>/.exec(html);

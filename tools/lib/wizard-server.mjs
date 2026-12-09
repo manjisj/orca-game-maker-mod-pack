@@ -136,7 +136,7 @@ function snapshot(opts){
   const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
   const data={draft,existingConfig:draft,mode:{...mode,source:draft?(opts.config?'config':'installed'):'none'},upgrade:!!draft&&fs.existsSync(path.join(opts.orcaHome,mode.id,'config.json')),
     observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
-    pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,installedSkills:cat.installedSkills,liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
+    pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
     presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft})).evaluation:null};
   return {base,configPath,data,findings};
 }
@@ -173,6 +173,28 @@ export async function createWizardServer(opts){
   function close(reason='shutdown'){if(!closing){closeReason=reason;closing=true;drain();}return closed;}
   function touch(){clearTimeout(timer);if(timeoutMs)timer=setTimeout(()=>close('idle'),timeoutMs);}
   function state(){return ok('OK',{...snap.data,session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},snap.findings);}
+  function discoverModeSessions(modeId){
+    const orcaBin=(()=>{
+      if(process.platform==='win32'){
+        const p=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'Programs','orca','resources','bin','orca.exe');
+        if(fs.existsSync(p))return p;
+      }
+      return 'orca';
+    })();
+    const ps=spawnSync(orcaBin,['worktree','ps','--json'],{encoding:'utf8',shell:false,timeout:10000,windowsHide:true});
+    if(ps.error||ps.status!==0)return {orcaBin,sessions:[],error:ps.error?.message||(ps.stderr||'orca worktree ps failed').trim()};
+    let wts=[];
+    try{wts=JSON.parse(ps.stdout).result?.worktrees||[];}catch{return {orcaBin,sessions:[],error:'invalid worktree ps json'};}
+    const selfId=(process.env.ORCA_SESSION_ID||'').toLowerCase(),mid=modeId.toLowerCase(),targets=[];
+    for(const wt of wts)for(const ag of wt.agents||[]){
+      const nm=String(ag.conversationName||''),addr=String(ag.address||'');
+      if(!addr||addr.startsWith('term_')||/^Orca orchestration brief /i.test(nm)||/일일 점검|daily check/i.test(nm))continue;
+      if(selfId&&(addr.toLowerCase().includes(selfId)||String(ag.orcaSessionId||'').toLowerCase()===selfId))continue;
+      if(!nm.toLowerCase().includes(mid))continue;
+      targets.push({addr,name:nm,agent:ag.agentType||'',wt:wt.displayName||''});
+    }
+    return {orcaBin,sessions:targets,error:''};
+  }
   function dispatch(name,b){
     if(name==='state')return state();
     if(name==='probe'){
@@ -217,6 +239,30 @@ export async function createWizardServer(opts){
         return ok('INSTALLED',{installedSkills:cat.installedSkills,pinSkills:snap.data.pinSkills,skillCatalog:cat.skills,liveSkillMeta,alreadyLatest,total:cat.skills.length,missingCount,source});
       }finally{installBusy=false;}
     }
+    if(name==='notify-sessions'){
+      requireShape(keys(b,['modeId','txId','dryRun'])&&typeof b.modeId==='string'&&/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.modeId)&&(!('txId'in b)||typeof b.txId==='string')&&(!('dryRun'in b)||typeof b.dryRun==='boolean'));
+      const {orcaBin,sessions:targets,error}=discoverModeSessions(b.modeId);
+      if(error)return ok('NOTIFIED',{sessions:[],sent:[],failed:[{addr:'orca',error}],dryRun:!!b.dryRun});
+      if(b.dryRun)return ok('NOTIFIED',{sessions:targets,sent:[],failed:[],dryRun:true});
+      const modeDir=path.join(opts.orcaHome,b.modeId).replace(/\\/g,'/');
+      const bkDir=b.txId?path.join(opts.orcaHome,'.backups',b.modeId,b.txId,b.modeId).replace(/\\/g,'/'):'';
+      const body=[
+        b.modeId+' mode configuration and PLAYBOOK were updated to GMMP v3.6.0.',
+        'Re-read '+b.modeId+' config.json and PLAYBOOK.md on your next '+b.modeId+' action.',
+        'Canonical files: '+modeDir+'/PLAYBOOK.md, '+modeDir+'/config.json',
+        ...(bkDir?['Prior backup: '+bkDir]:[]),
+        'Do not interrupt in-flight work. This notice is informational only and grants no approval for new implementation, restart, reassignment, or testing.'
+      ].join('\n');
+      const sent=[],failed=[];
+      for(const t of targets){
+        const r=spawnSync(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v3.6.0','--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
+        let midOut='';
+        try{midOut=JSON.parse(r.stdout).result?.messageId||'';}catch{}
+        if(!r.error&&r.status===0)sent.push({...t,messageId:midOut});
+        else failed.push({...t,error:r.error?.message||(r.stderr||r.stdout||'send failed').trim()});
+      }
+      return ok('NOTIFIED',{sessions:targets,sent,failed,dryRun:false});
+    }
     if(name==='install'){
       if(installBusy)refuse(409,'E61.install-busy');
       requireShape(keys(b,['planHash','approve'])&&typeof b.planHash==='string'&&/^[a-f0-9]{64}$/.test(b.planHash)&&typeof b.approve==='string');
@@ -232,7 +278,10 @@ export async function createWizardServer(opts){
         if(result.status==='APPLIED'){
           const {txId,installId,operations}=result.data;
           const rollbackCommand='node "'+path.join(io.TOOL_ROOT,'tools','cli.mjs')+'" rollback --orca-home "'+opts.orcaHome+'" --mode-id '+entry.modeId+' --tx '+txId;
-          result.data={txId,installId,operations,rollbackCommand};
+          const modeDir=path.join(opts.orcaHome,entry.modeId).replace(/\\/g,'/');
+          const backupDir=path.join(opts.orcaHome,'.backups',entry.modeId,txId,entry.modeId).replace(/\\/g,'/');
+          const openSessions=discoverModeSessions(entry.modeId).sessions;
+          result.data={txId,installId,operations,rollbackCommand,modeDir,backupDir,openSessions};
         }
         return result;
       }finally{try{io.removeChild(staging,entry.seq);}finally{installBusy=false;}}
@@ -289,7 +338,7 @@ export async function createWizardServer(opts){
       if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
       touch();
       const name=target.slice(5);
-      if(!['state','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','shutdown'].includes(name))refuse(404,'E60.not-found');
+      if(!['state','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','notify-sessions','shutdown'].includes(name))refuse(404,'E60.not-found');
       const allowed=name==='state'?'GET':'POST';
       if(method!==allowed)refuse(405,'E60.method',allowed);
       let b;

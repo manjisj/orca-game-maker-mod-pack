@@ -323,7 +323,7 @@ export function materializeQ1(template, q1, O = null, homeDir = null) {
           planning: { owner: { provider: p0, backup: null, cells: {} }, stageReviewer: { provider: p0, backup: null, cells: {} } },
           art: { owner: { provider: p0, backup: null, cells: {} }, stageReviewer: { provider: p0, backup: null, cells: {} }, finalQa: null },
         };
-        if (K.artCorrection) K.artCorrection = { provider: p0 };
+        if (K.artCorrection) K.artCorrection = { provider: p0, backup: null };
       } else if (active.length === 2) {
         const [p0, p1] = active;
         K.tracks = {
@@ -331,7 +331,9 @@ export function materializeQ1(template, q1, O = null, homeDir = null) {
           planning: { owner: { provider: p1, backup: p0, cells: {} }, stageReviewer: { provider: p0, backup: p1, cells: {} } },
           art: { owner: { provider: p1, backup: p0, cells: {} }, stageReviewer: { provider: p0, backup: p1, cells: {} }, finalQa: null },
         };
-        if (K.artCorrection) K.artCorrection = { provider: p0 };
+        if (K.artCorrection) K.artCorrection = { provider: p0, backup: p1 };
+      } else if (K.artCorrection && K.artCorrection.backup && !active.includes(K.artCorrection.backup)) {
+        K.artCorrection.backup = active.find((x) => x !== K.artCorrection.provider) || null;
       }
       if (Array.isArray(K.toolDelegates)) K.toolDelegates = K.toolDelegates.filter((g) => !g.route || g.route.kind !== 'provider' || active.includes(g.route.provider));
     }

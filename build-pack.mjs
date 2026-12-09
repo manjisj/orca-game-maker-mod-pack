@@ -50,7 +50,7 @@ export function validatePayload(opts = {}) {
   const F = [], rd = (r) => fs.readFileSync(path.join(ROOT, r));
   for (const [p, s] of releaseFiles()) if (TEXT.test(p) && hasBom(rd(s))) F.push({ code: 'E11.bom', class: 'ERROR', message: 'byte order mark', path: p });
   const ui=rd('payload/wizard-ui.html');
-  if(ui.length>=65536)F.push({class:'ERROR',code:'E10.wizard-ui-bytes',message:'wizard UI exceeds 65535 bytes'});
+  if(ui.length>=131072)F.push({class:'ERROR',code:'E10.wizard-ui-bytes',message:'wizard UI exceeds 131071 bytes'});
   if(ui.includes(13))F.push({class:'ERROR',code:'E10.wizard-ui-cr',message:'wizard UI must use LF'});
   const tpl = JSON.parse(rd('payload/config.template.json').toString('utf8'));
   const ce = check('config', tpl);
@@ -71,7 +71,7 @@ export function validatePayload(opts = {}) {
   F.push(...baselineFindings(opts.baselineBuf || rd('payload/recommendation-baseline.json')));
   if (tpl.schemaVersion !== 3) F.push({ code: 'E00.config-version', class: 'ERROR', message: 'config.template.json must be schemaVersion 3' });
   // v3.3: the template packVersion is a 3.3.x version equal to the tool version, and the template carries no backupPolicy
-  if (typeof tpl.packVersion !== 'string' || !/^3\.4\.\d+(-[0-9A-Za-z.-]+)?$/.test(tpl.packVersion) || tpl.packVersion !== TOOL.version) F.push({ code: 'E00.pack-version', class: 'ERROR', message: 'config.template.json packVersion ' + tpl.packVersion + ' is not the tool version ' + TOOL.version });
+  if (typeof tpl.packVersion !== 'string' || !/^3\.6\.\d+(-[0-9A-Za-z.-]+)?$/.test(tpl.packVersion) || tpl.packVersion !== TOOL.version) F.push({ code: 'E00.pack-version', class: 'ERROR', message: 'config.template.json packVersion ' + tpl.packVersion + ' is not the tool version ' + TOOL.version });
   if (tpl.backupPolicy !== undefined) F.push({ code: 'E00.config-schema', class: 'ERROR', message: 'config.template.json must not carry a backupPolicy (engine default: no cap)' });
   // RO-01 non-duplication: no 160-byte window of a pinned external SKILL.md body (read-only canonical root) appears in any shipped text file
   const nd = nonDuplication(pin, releaseFiles().filter(([p]) => TEXT.test(p)).map(([p, s]) => [p, rd(s)]));

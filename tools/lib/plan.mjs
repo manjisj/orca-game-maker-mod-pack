@@ -18,7 +18,7 @@ import { applyEdits, reach, CHANGED_NODES } from './edit-graph.mjs';
 import { listJournals } from './journal.mjs';
 
 // v3.2 (D10, D11): tool version and render recipe change together; a plan sealed by another version or recipe is B5.plan-version.
-export const TOOL_VERSION = '3.4.0';
+export const TOOL_VERSION = '3.6.0';
 export const TOOL = { name: 'gmmp-v3', version: TOOL_VERSION };
 export { RENDER_RECIPE };
 export const DEFAULT_PAYLOAD = path.join(TOOL_ROOT, 'payload');
@@ -140,7 +140,11 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = []) {
   const canonRoot = physical(expandHome(pin.canonicalRoot)), pinList = pin.skills.map((s) => s.name);
   const allNames = liveSkills.length ? liveSkills : pinList;
   const validNames = [...new Set([...pinList, ...liveSkills])];
-  const selOf = (c) => (c.externalSkills.selected === 'all-pinned' ? allNames : c.externalSkills.selected.filter((n) => validNames.includes(n)));
+  const selOf = (c) => {
+    const base = c.externalSkills.selected === 'all-pinned' ? allNames : c.externalSkills.selected.filter((n) => validNames.includes(n));
+    const custom = Array.isArray(c.externalSkills.custom) ? c.externalSkills.custom.filter((n) => fs.existsSync(joinP(joinP(canonRoot, n), 'SKILL.md'))) : [];
+    return [...new Set([...base, ...custom])];
+  };
   const sel = selOf(cfg);
   const links = [], findings = [], linkOps = [], unlinkOps = [], deps = [], desired = new Set();
   for (const h of cfg.homes.allowlist) {

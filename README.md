@@ -1,14 +1,14 @@
-# Game Maker Mod Pack (GMMP) v3.4 for Orca
+# Game Maker Mod Pack (GMMP) v3.6 for Orca
 
 **English summary.** An unofficial, dependency-free Node.js 20+ coordinator mode pack and local HTML installation wizard for **Orca**, built for multi-agent game development workflows (Implementation, Planning, and Art tracks) with cross-review, optional 1:1 quota backups, atomic backup/rollback installs, and dynamic symlink integration with [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0, linked read-only without copying external skill bodies). Supports 1, 2, or 3 providers (**Claude**, **Codex**, **Antigravity**). **The wizard UI and this documentation are primarily in Korean.** This is an unofficial personal-use tool and is not affiliated with Anthropic, OpenAI, Google, or Orca.
 
 ---
 
-**게임메이커 모드 팩(GMMP) v3.4**은 오르카(Orca)에서 **구현 · 기획 · 아트** 3개 분야의 게임 개발 작업을 여러 AI 에이전트로 나눠 진행하고, 교차 검수·1:1 백업·게임개발 전문 스킬 연결을 한 번에 구성해 주는 비공식 모드 팩 및 로컬 설치 마법사입니다.
+**게임메이커 모드 팩(GMMP) v3.6**은 오르카(Orca)에서 **구현 · 기획 · 아트** 3개 분야의 게임 개발 작업을 여러 AI 에이전트로 나눠 진행하고, 교차 검수·1:1 백업·게임개발 전문 스킬 연결을 한 번에 구성해 주는 비공식 모드 팩 및 로컬 설치 마법사입니다.
 
 > 비공식 개인용 도구입니다. Anthropic, OpenAI, Google, Orca 및 각 제품과 무관합니다.
 
-## 주요 기능 (v3.4.0)
+## 주요 기능 (v3.6.0)
 
 - **무의존 로컬 HTML 설치 마법사**: 별도 npm 패키지 설치 없이 Node.js 20 이상만으로 로컬 브라우저(`127.0.0.1` + 1회용 세션 토큰)에서 마법사를 실행합니다.
 - **1 · 2 · 3개 AI 제공자 유연 지원**: `Claude`, `Codex`, `Antigravity` 중 보유한 1개만 선택해도 단독 모드로, 2-3개를 선택하면 교차 검수·1:1 쿼터 백업 모드로 자동 구성됩니다.
@@ -59,8 +59,8 @@ node tools/cli.mjs wizard `
 
 ## 로드맵
 
-- **v3.4.0 (현재)**: 외부 스킬 팩 최신 업데이트·동적 동기화, 1-3개 제공자 통합 토글, 3·4단계 부분 되돌리기, 난이도별 자동 배정, 플로팅 툴팁
-- **v3.4 (예정)**: 오르카가 정식 지원하는 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등)로 제공업체 확장
+- **v3.6.0 (현재)**: 외부 스킬 팩 최신 업데이트·동적 동기화, 1-3개 제공자 통합 토글, 3·4단계 부분 되돌리기, 난이도별 자동 배정, 플로팅 툴팁
+- **v3.6 (예정)**: 오르카가 정식 지원하는 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등)로 제공업체 확장
 
 ## 라이선스 및 출처
 

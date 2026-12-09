@@ -1,8 +1,8 @@
 ---
 name: gmmp-v3-installer
-description: GMMP v3.4 installer and operator. Use when the user explicitly asks to set up, change or roll back the v3.3 game-maker mode with this CLI. Explaining the tool is not a start approval; real installs need explicit approval.
+description: GMMP v3.6 installer and operator. Use when the user explicitly asks to set up, change or roll back the v3.3 game-maker mode with this CLI. Explaining the tool is not a start approval; real installs need explicit approval.
 ---
-# GMMP v3.4 installer
+# GMMP v3.6 installer
 
 `<cand>` = the absolute path of this folder. Run `node tools/cli.mjs <subcommand>` from it. Every `--out` is absolute and inside `<cand>/out/` or `<cand>/qa/`; every Orca home and skills dir lies under `<cand>/qa/tmp/`. Each command prints one JSON envelope: show Korean summaries, keep the JSON as evidence. The CLI never uses the network.
 
@@ -22,7 +22,7 @@ Each step shows one recommended table and exactly two answers: `그대로 확정
 Unregistered models (Q2): if any `unregisteredModels[]` entry has `permissionRequired`, ask ONE question for all: `(보류)` keeps `lookupConsent: not-asked`; `공식 문서 조회 허용` sets `granted`, then you (not the CLI) read the vendor's official model page and write `placements[]` with `source: official-doc` and `ref`; `직접 순서 지정` writes `source: user` placements; `순위에서 제외` writes `declined[]`. The last two set `lookupConsent: denied`. Never ask again once answered. An unranked model is never auto-picked, but a cell may be set to it by hand (`직접·미등록`).
 
 ## Q2 preset preview (read-only)
-Before answering Q2 the user may pick `균형형`, `절약형` or `최대 성능형` 미리보기. Run `preset-preview --config-draft C --observations O --preset balanced|economy|max-performance [--payload P]` with the C, O and P of the current Q2 and show `data.preview.summaryKo` as is. Exit 0 or 2 shows the computed preview (2: blocking findings); exit 64 or 70 means no preview: show the finding. The CLI writes nothing and nothing from a preview is carried into C, an answer or Q3. Then ask Q2 again: `그대로 확정`, `원하는 칸만 수정` or another preview. Q3 starts only after one of the two Q2 answers.
+Before answering Q2, `preset-preview --config-draft C --observations O --preset balanced|economy|max-performance [--payload P]` prints `data.preview.summaryKo` without writing C. Exit 0/2 shows preview; 64/70 shows finding. Then ask Q2 again (`그대로 확정` or `원하는 칸만 수정`).
 
 ## Presets and backup rules
 `preset-apply --observations O --preset P (--config-draft C | --q1 Q) [--reset-manual] [--out F]`: show `manual` and its conflicts. `backup-rule --config-draft C --observations O (--rule "<rule>" | --clear-cap G) [--pin-all] [--out F]`: caps or per-cell backups.
@@ -38,6 +38,9 @@ Evidence: only `observed` is verified; `declared`/`inconclusive` raise W1; `miss
 
 ## Changes after install
 `partial-edit --orca-home H --mode-id M --edit E.json --observations O --out <cand>/qa/edit.json`, E.json = `{"edits":[{"pointer":"/tracks/art/owner/cells/L","value":{"model":"...","effort":"high"}}]}`. Roots: mode id, name, triggers, `/providers/<p>` (account, allowedPool), `/tracks/<t>/<role>/provider|backup|cells[/<T>]`, `/tracks/<t>/finalQa`, `/artCorrection[/provider|model|effort]`, `/toolDelegates[/<i>[/route/model|effort]]`, `/recommendationPolicy`, `/backupPolicy[/overrides/<o>/model|effort]`, homes, skill selection, routing, runtime, developer overrides. Pool shrink: round 1 returns `data.suggestedEdits {baseSha256, edits}`; after the user accepts, submit that one file (round 2); a changed base is STALE. Approve the page with `install`.
+
+## Post-update open-session notice
+After installing/updating a mode, check open user/coordinator sessions via `orca worktree ps --json` (exclude workers, daily checks, current session) and send each a non-interrupting `orca orchestration send --to <addr> --type status` with summary, canonical `PLAYBOOK.md`/`config.json`, prior backup path, and no-new-approval notice.
 
 ## Never
 Run `orca account select`, write outside the candidate scope, look up model docs without `granted`, migrate a v2.x mode, copy external skill bodies, or commit and push without a separate user instruction.

@@ -1,34 +1,34 @@
 {
   "tool": "gmmp-v3",
-  "version": "3.4.0",
+  "version": "3.6.0",
   "status": "ACCEPTED release",
   "fileCount": 48,
-  "treeSha256": "2b06ce687e01ee528fe55dd18aff8721a963d163d1b7e16bdb6761e4c396c556",
+  "treeSha256": "d30ba381e08cc672c108dbc71a662c88a1613b59bbaf64e8d2c8bd2422c7941d",
   "files": [
     {
       "path": "README.md",
-      "sha256": "ef154a1e7974704b03bbd3769fcdc411402291ba95a76ab0aade5d6c77d95cc6",
-      "bytes": 3565
+      "sha256": "a4962d1b941784b876fbd630085eef910948809f1fdf50a5ac7603ee2c32224b",
+      "bytes": 3645
     },
     {
       "path": "SKILL.md",
-      "sha256": "14e401116f2e813885eb98e8340520aae378b82c082c8182a1d72e63caeaf85f",
-      "bytes": 5923
+      "sha256": "8106dad3044abf07f351731e4b3110af95fa6c14f5d33231e6e2d89d29cf8af6",
+      "bytes": 5966
     },
     {
       "path": "build-pack.mjs",
-      "sha256": "c01ecf1965f922072d9da7f2bab80d303da6804d92c7ee380945f5daef5d67c7",
-      "bytes": 18712
+      "sha256": "c7259a0ebf7b65bd33c2941084a6415d5f52df5186aa2c0769b97095f57eae5a",
+      "bytes": 18714
     },
     {
       "path": "payload/PLAYBOOK.md",
-      "sha256": "c30501c8c651bfa7e800b56b17a0f952b31d929b3816e65d12ca1e0b3bddf630",
-      "bytes": 8241
+      "sha256": "2b1f53af62ab960fca9bff10b3b2eace3d7d216416006903520e66fbb54291f7",
+      "bytes": 8901
     },
     {
       "path": "payload/config.template.json",
-      "sha256": "b8beba7fb14d86969290a569e006d614eaeae2178c03d8b1d2d845c16c97b435",
-      "bytes": 6942
+      "sha256": "72b91887b771f45835df572bb5cd73271516dd8f7a747b31430ff444dba6e015",
+      "bytes": 7009
     },
     {
       "path": "payload/entry-skill.template.md",
@@ -52,8 +52,8 @@
     },
     {
       "path": "payload/wizard-ui.html",
-      "sha256": "d8ff847518da163cc4cfed83f026dcd572029e50ed67a65c9db2bc83b3af899f",
-      "bytes": 65468
+      "sha256": "4615d5526ad2d0f8edb2e1b18d2f22604e4837bec0b345165078312a0b8ae1a7",
+      "bytes": 77663
     },
     {
       "path": "schemas/card-checkpoint.schema.json",
@@ -62,8 +62,8 @@
     },
     {
       "path": "schemas/config.schema.json",
-      "sha256": "109aa3cc5f4946a3202d5a8e3b06962ce41d5a6e70adfe0c75e8ae5fd8b63297",
-      "bytes": 27807
+      "sha256": "2f1e847c677c4fb2d2ed0b28812a4f6c09725c712310c14c4939fdd5632608fe",
+      "bytes": 36273
     },
     {
       "path": "schemas/config.v2.schema.json",
@@ -152,8 +152,8 @@
     },
     {
       "path": "tools/lib/engine-io.mjs",
-      "sha256": "c49001e941ac750ad400e1be60497b92d38880d25df874b5aa4e790442acf909",
-      "bytes": 19757
+      "sha256": "b2c79fe2cbeeefdf4c788ea33b8889d02fd9e16162f520994ce9b78017d51802",
+      "bytes": 19758
     },
     {
       "path": "tools/lib/engine.mjs",
@@ -192,18 +192,18 @@
     },
     {
       "path": "tools/lib/pin.mjs",
-      "sha256": "024f36005e619e6ab8df404b818890455fc5ee0cd557bd36400783fdc91e4341",
-      "bytes": 9155
+      "sha256": "35b1626b47e4cc805608e19319b789d5bcd71f5eaa590f0305f36a9480c404f9",
+      "bytes": 10460
     },
     {
       "path": "tools/lib/plan.mjs",
-      "sha256": "8add72294264ddea9e0a642eb225a34f1a63a586db286ef5a473479d9f088ea9",
-      "bytes": 34751
+      "sha256": "7800758799a9cee192d59d3b278e3b5d32e7f40976faca296e3195b99cf1431b",
+      "bytes": 34979
     },
     {
       "path": "tools/lib/preset.mjs",
-      "sha256": "e60d10727118bf3eaa06a6e231e73c22f8d8dc5206894e0f01f00c65a902b2ac",
-      "bytes": 30220
+      "sha256": "34e81e0c4bccdb0eb19aa6f873d6b1f7d0004d6451552acc19793e56088ade54",
+      "bytes": 30445
     },
     {
       "path": "tools/lib/probe.mjs",
@@ -212,13 +212,13 @@
     },
     {
       "path": "tools/lib/recommend.mjs",
-      "sha256": "147f8e06f43d39532b407fba8f5318cc058c4ff858ae3b4820c9336064b4e733",
-      "bytes": 40756
+      "sha256": "0d58cf2f5d3bccfce8b0b5f77aa7854276c4f5c1ca1c4ce464a1ce8393fc8826",
+      "bytes": 41329
     },
     {
       "path": "tools/lib/render.mjs",
-      "sha256": "868be77780d37964441cb53bf36356378422fd3e13b2381fea1d259337a5e78b",
-      "bytes": 19677
+      "sha256": "3f27e3a764c62b7c7d825e9e3c38e0aa882e4ce41d745365992b4d4a5fb6356b",
+      "bytes": 22322
     },
     {
       "path": "tools/lib/rules.mjs",
@@ -242,8 +242,8 @@
     },
     {
       "path": "tools/lib/wizard-server.mjs",
-      "sha256": "863cfbaad27ba0aa5bec0a268238ad696bb21ec6e0f1fb84c2bc44650b0d7bc7",
-      "bytes": 23783
+      "sha256": "5a691bbe22e286730be8730ac668fe471c088a2c43acca04619e51c1d24b2b30",
+      "bytes": 27394
     }
   ]
 }

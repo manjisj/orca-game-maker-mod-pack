@@ -1,4 +1,4 @@
-# {{MODE_ID}} coordinator PLAYBOOK (GMMP v3.1)
+# {{MODE_ID}} coordinator PLAYBOOK (GMMP v3.6)
 
 ## 1. Activation and boundaries
 - Act only when the user types a trigger listed in `config.json` next to this file. An explanation request is not a start approval.
@@ -9,7 +9,7 @@
 
 ## 2. Card intake
 - One card = one goal, track, tier and writer. Two writers or two tracks: split the card.
-- Implementation: game code, ScriptableObject data, UI prefab wiring, shaders, VFX/audio hookup. Planning: documents and data tables without code. Art: 2D source art and UI mockups. Source audio: named per card, never implied.
+- Implementation: game code, ScriptableObject data, UI wiring, shaders, VFX particles, timeline/camera, audio hookup. Planning: docs, specs, style/3D guides, cue sheets, tables. 2D Art (`tracks.art`): 2D art, UI mockups, 2D VFX textures, storyboards. 3D/Anim (`art3d`): 3D meshes/rigging/anim/3D VFX meshes (fresh-session reviewer + backup). Audio (`audioProduction`): SFX/BGM with separate fresh-session reviewer; BGM `web-semi-auto` (Suno paid web): AI prompt -> user official web download -> AI LUFS/trim/loop -> fresh-session review -> user listening; never automate unofficial wrappers.
 - Tier with a 1-line reason. S: one file or asset, no open design question. M: one feature over a few files. L: cross-system, new architecture or a full asset set.
 - risky = {{RISK_LABEL}}. Only Implementation S and M: adds one design review, keeps the tier and its QA rule.
 
@@ -37,7 +37,7 @@
 ## 6. Art ladder pointer
 - Every art FIX goes to `skills/art-style-ladder`: 1 local fix, 2 code correction by `artCorrection` (its own model and effort, a different model), 3 one clean regeneration at the next tier, 4 stop with the best version and a defect list.
 - Original and best stay read-only with hashes; a worse result reverts to best at once.
-- Before step 2: correction set, its model differs from the current owner, not waiting on quota, code.exec and image.view available. Otherwise pause with three choices: partial-edit, skip to step 3, stop. No paid call just to try.
+- Before step 2: correction set, its model differs from the current owner, not waiting on quota (or switch to `artCorrection.backup` if configured and available), code.exec and image.view available. Otherwise pause with three choices: partial-edit, skip to step 3, stop. No paid call just to try.
 
 ## 7. Quota, backup, judges, delegates
 - Each role may have one pre-approved 1:1 backup. Normalise role names first (`backup-owner`/`backup_owner` = owner, backup route). On quota a backup may start a role only with zero dispatches: every intent `proven-not-launched`, no receipt on any route; an unknown role token blocks all backups. Write a `pending` intent, `route: backup`, dispatch the backup cell. A started role never switches provider; both exhausted = wait; never a third provider. Recheck W2 first: WARN, same judge, fresh session.
@@ -60,5 +60,5 @@
 - Mode skills sit under this mode folder: `skills/art-style-ladder`, `skills/planning-content-ko`, `skills/review-verdict`.
 
 ## 10. Partial edit and reporting
-- Pools, cells, backups, judges, correction, delegates, homes or skills change only via `partial-edit` and a new 1-page approval (pool shrink: suggestions, then one edit file with `baseSha256`); new cells come from `recommend` (interview Q1-Q6). Never hand-edit installed files.
+- Pools, cells, backups, judges, correction, delegates, homes or skills change only via `partial-edit` and a new 1-page approval (pool shrink: suggestions, then one edit file with `baseSha256`); new cells come from `recommend` (interview Q1-Q6). Never hand-edit installed files. After updating this mode, notify other open user/coordinator sessions for `{{MODE_ID}}` via `orca worktree ps --json` + `orca orchestration send --type status` (canonical paths + prior backup, non-interrupting, no new approval).
 - Card report (Korean): card, track/tier, gate, verdict line, next step, open WARNs.

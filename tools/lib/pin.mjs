@@ -123,6 +123,35 @@ export function readLiveSkillCatalog(pin) {
       }
     }
   } catch { /* missing or unreadable lockfile: fall back to static pin */ }
+  const scanCustom = (officialSet) => {
+    const out = [];
+    if (!root || !fs.existsSync(root)) return out;
+    try {
+      for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
+        if (!ent.isDirectory() && !ent.isSymbolicLink()) continue;
+        const n = ent.name;
+        if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(n) || officialSet.has(n)) continue;
+        const sm = path.join(root, n, 'SKILL.md');
+        if (!fs.existsSync(sm)) continue;
+        let desc = '';
+        try {
+          const head = fs.readFileSync(sm, 'utf8').slice(0, 800);
+          const m = /^description:\s*(.*)$/m.exec(head);
+          if (m) {
+            let v = m[1].trim().replace(/^['"]|['"]$/g, '');
+            if (!v || /^[>|][-+]?$/.test(v)) {
+              const after = head.slice(m.index + m[0].length);
+              const nextLine = /^\r?\n[ \t]+(.+)$/m.exec(after);
+              v = nextLine ? nextLine[1].trim() : '';
+            }
+            desc = v.length > 30 ? v.slice(0, 29) + '…' : v;
+          }
+        } catch {}
+        out.push({ name: n, description: desc });
+      }
+    } catch {}
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  };
   liveEntries.sort((a, b) => a.name.localeCompare(b.name));
   if (liveEntries.length > 0) {
     const liveSet = new Set(liveEntries.map((s) => s.name));
@@ -133,6 +162,7 @@ export function readLiveSkillCatalog(pin) {
       skills: liveEntries,
       liveSkillNames: liveEntries.map((s) => s.name),
       installedSkills: liveEntries.map((s) => s.name),
+      customCandidates: scanCustom(liveSet),
       liveCommit,
       pinCommit: pin?.commit || '',
       addedSkills,
@@ -151,6 +181,7 @@ export function readLiveSkillCatalog(pin) {
     skills: fallbackSkills,
     liveSkillNames: [],
     installedSkills: fallbackSkills.filter((s) => s.installed).map((s) => s.name),
+    customCandidates: scanCustom(new Set(fallbackSkills.map((s) => s.name))),
     liveCommit: '',
     pinCommit: pin?.commit || '',
     addedSkills: [],

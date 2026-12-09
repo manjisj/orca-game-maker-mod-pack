@@ -110,7 +110,10 @@ function renderCells(pre, L) {
   const col = (t, r, T) => { const p = rec.cells.find((x) => x.track === t && x.role === r && x.tier === T); if (!p) return '-'; const b = rec.backupCells.find((x) => x.track === t && x.role === r && x.tier === T); return ctext(p) + (b && !p.mirror ? ' → ' + ctext(b) : ''); };
   for (const t of TRACKS) for (const T of TIERS) L.push('| ' + TRK_KO[t] + ' ' + T + ' | ' + col(t, 'owner', T) + ' | ' + col(t, 'stageReviewer', T) + ' | ' + col(t, 'finalQa', T) + ' |');
   const ac = rec.cells.find((x) => x.role === 'artCorrection');
-  L.push('- 아트 보정: ' + (ac ? ctext(ac) : '없음 (2단계 일시정지)'));
+  L.push('- 2D 아트 보정: ' + (ac ? ctext(ac) + (D.artCorrection && D.artCorrection.backup ? ' (백업: ' + D.artCorrection.backup + ')' : '') : '없음 (2단계 일시정지)'));
+  if (D.art3d) L.push('- 3D·애니: ' + D.art3d.provider + ' ' + (D.art3d.model || '자동') + (D.art3d.effort ? '/' + D.art3d.effort : '') + (D.art3d.reviewer ? ' · 검수 ' + D.art3d.reviewer : '') + (D.art3d.backup ? ' · 백업 ' + D.art3d.backup : ''));
+  if (D.audioProduction) L.push('- 오디오: ' + D.audioProduction.provider + ' ' + (D.audioProduction.model || '자동') + (D.audioProduction.effort ? '/' + D.audioProduction.effort : '') + (D.audioProduction.reviewer ? ' · 독립검수 ' + D.audioProduction.reviewer : '') + (D.audioProduction.backup ? ' · 백업 ' + D.audioProduction.backup : '') + ' [BGM:' + (D.audioProduction.bgmMode === 'api-auto' ? 'API자동' : '웹반자동') + ', SFX:' + (D.audioProduction.sfxMode === 'web-semi-auto' ? '웹반자동' : 'API자동') + ']');
+  for (const ct of D.customTracks || []) L.push('- 추가 트랙 ' + ct.nameKo + '(' + ct.id + ', ' + (ct.scale === 'tiered' ? '난이도별 3단계' : '단일 모델') + '): ' + ct.provider + (ct.model ? ' ' + ct.model + (ct.effort ? '/' + ct.effort : '') : '') + (ct.reviewer ? ' · 검수 ' + ct.reviewer : '') + (ct.backup ? ' · 백업 ' + ct.backup : ''));
   (D.toolDelegates || []).forEach((g, i) => {
     const c = rec.delegateCells.find((x) => x.delegateIndex === i);
     L.push('- 위임#' + i + ' ' + g.track + '/' + g.capability + ': ' + (g.route.kind === 'provider' ? ctext(c) : g.route.kind === 'mcp' ? 'mcp ' + g.route.mcpServer + '/' + g.route.tool + ' (' + g.route.developer + ')' : 'manual'));
@@ -146,7 +149,7 @@ export function renderSummary(pre, ch, planHash = '') {
   if (D.mode) L.push('- 표시 이름: ' + D.mode.displayName + '; 트리거: ' + D.mode.triggers.join(', '));
   renderCells(pre, L);
   if (D.homes) { L.push('## 홈 ' + D.homes.allowlist.length + '개'); for (const hm of D.homes.allowlist) L.push('- home ' + hm.id + ': ' + hm.skillsDir + ' [' + hm.links.join(', ') + ']' + (hm.provider ? ' ' + hm.provider + '/' + hm.accountId : '')); }
-  if (D.externalSkills) L.push('- 외부 스킬: ' + (Array.isArray(D.externalSkills.selected) ? D.externalSkills.selected.join(', ') : D.externalSkills.selected) + ', pin ' + D.externalSkills.pinSha256.slice(0, 12));
+  if (D.externalSkills) L.push('- 외부 스킬: ' + (Array.isArray(D.externalSkills.selected) ? D.externalSkills.selected.join(', ') : D.externalSkills.selected) + (Array.isArray(D.externalSkills.custom) && D.externalSkills.custom.length ? ' + 개인 스킬(' + D.externalSkills.custom.join(', ') + ')' : '') + ', pin ' + D.externalSkills.pinSha256.slice(0, 12));
   const sets = renderLinks(pre, L, over);
   const other = pre.operations.filter((o) => o.op !== 'link' && o.op !== 'unlink');
   L.push('## 작업 ' + pre.operations.length + '건 (링크 ' + (pre.operations.length - other.length) + '건은 위 링크 절에 포함)');
@@ -177,7 +180,20 @@ export function backupMapEqual(installedCfg, rec) { return canonical(installedCf
 // ---------------- payload templates ----------------
 const fill = (tpl, vars) => tpl.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => { if (!(k in vars)) throw new Error('unknown placeholder ' + m); return vars[k]; });
 export function renderPlaybook(tpl, cfg) {
-  return fill(tpl, { MODE_ID: cfg.mode.id, GATE_TABLE: renderGateTable(), RISK_LABEL, NEW_PROJECT_ENGINE: cfg.routing.newProjectEngine, VENDOR_TOOLS: cfg.routing.vendorTools });
+  let out = fill(tpl, { MODE_ID: cfg.mode.id, GATE_TABLE: renderGateTable(), RISK_LABEL, NEW_PROJECT_ENGINE: cfg.routing.newProjectEngine, VENDOR_TOOLS: cfg.routing.vendorTools });
+  const extra = [];
+  if (cfg.trackMeta && Object.keys(cfg.trackMeta).length) {
+    extra.push('## 11. Custom track definitions (auto-generated)');
+    for (const [id, m] of Object.entries(cfg.trackMeta)) extra.push('- ' + id + ' (' + (m.nameKo || id) + ', ' + (m.scale === 'single' ? 'single-slot' : 'tiered S/M/L') + '): ' + (m.scope || 'default scope'));
+  }
+  if (Array.isArray(cfg.customTracks) && cfg.customTracks.length) {
+    if (!extra.length) extra.push('## 11. Custom track definitions (auto-generated)');
+    for (const ct of cfg.customTracks) extra.push('- ' + ct.id + ' (' + ct.nameKo + ', ' + ct.kind + ', ' + (ct.scale === 'tiered' ? 'tiered S/M/L' : 'single-slot') + ', QA: ' + (ct.finalQaMode || 'review-only') + '): ' + (ct.scope || ct.nameKo) + ' [owner ' + ct.provider + (ct.reviewer ? ', reviewer ' + ct.reviewer : '') + (ct.backup ? ', backup ' + ct.backup : '') + ']');
+  }
+  if (cfg.externalSkills && Array.isArray(cfg.externalSkills.custom) && cfg.externalSkills.custom.length) {
+    extra.push('- Custom user skills (router-untouched, check right after router when relevant): ' + cfg.externalSkills.custom.join(', '));
+  }
+  return extra.length ? out.trimEnd() + '\n\n' + extra.join('\n') + '\n' : out;
 }
 export function renderEntry(tpl, cfg, modeDir) {
   return fill(tpl, { MODE_ID: cfg.mode.id, DISPLAY_NAME: cfg.mode.displayName, TRIGGERS: cfg.mode.triggers.join(', '), PLAYBOOK_PATH: modeDir + '/PLAYBOOK.md', CONFIG_PATH: modeDir + '/config.json', MODE_DIR: modeDir });

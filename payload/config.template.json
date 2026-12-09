@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "packVersion": "3.4.0",
+  "packVersion": "3.6.0",
   "mode": {
     "id": "gm31",
     "displayName": "게임메이커 3.1",
@@ -298,8 +298,11 @@
   "artCorrection": {
     "provider": "claude",
     "model": "claude-sonnet-5-5",
-    "effort": "high"
+    "effort": "high",
+    "backup": "codex"
   },
+  "art3d": null,
+  "audioProduction": null,
   "recommendationPolicy": {
     "mode": "hybrid-offline-first",
     "onlineLookupPermission": "ask-unregistered",
