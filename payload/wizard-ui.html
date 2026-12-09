@@ -22,7 +22,7 @@
 ]},{id:'ship',name:'기획 · 프로토타입 · 배포',items:[
 ['game-docs','기획 문서(GDD)'],['prototype-fast','빠른 프로토타입'],['game-jam','게임잼'],['steam-publish','Steam 배포'],['itch-publish','itch.io 배포']
 ]}
-];const HOME_KO={id:'계정 ID',kind:'폴더 유형',skillsDir:'스킬 폴더 경로',provider:'회사',accountId:'계정 식별자'};let sn,q1,trkEdit=!1,trkSnap=N,ntB=!1,ntM='',ntDone=!1,iDr=N,iEv=N,acP='',prN='',pin=!1,bulk='',picker=N,msg='',bkS,svA,sv3d,svAu,svP={},homes=[],pAr=N,p3d=!1,pAu=!1,pSk='전체',sPr=[],skQ='',skB=!1,skN='',inv=!1,pln=!1,fbk=N;function mkAux(c,k){const ps=OK(c.providers),p0=ps[0],p1=ps.find(x=>x!==p0)||N,p2=ps.find(x=>x!==p0&&x!==p1)||p1,dc=tCf(c,p0,'L')||{};return k==='audio'?{provider:p0,...dc,reviewer:p1,backup:p2,bgmMode:'web-semi-auto',sfxMode:'api-auto'}:{provider:p0,...dc,reviewer:p1,backup:p2};}const clone=v=>JSON.parse(JS(v));const DV=(p,t,i,c)=>el('div',p,t,i,c),DC=(p,c)=>el('div',p,U,N,c),SP=(p,t,i,c)=>el('span',p,t,i,c),SC=(p,t,c)=>el('span',p,t,N,c),ST=(p,t,i,c)=>el('strong',p,t,i,c),LB=(p,t,i,c)=>el('label',p,t,i,c);
+];const HOME_KO={id:'계정 ID',kind:'폴더 유형',skillsDir:'스킬 폴더 경로',provider:'회사',accountId:'계정 식별자'};let sn,q1,trkEdit=!1,trkSnap=N,idleMs=600000,idleAt=Date.now()+600000,lp=Date.now(),ntB=!1,ntM='',ntDone=!1,iDr=N,iEv=N,acP='',prN='',pin=!1,bulk='',picker=N,msg='',bkS,svA,sv3d,svAu,svP={},homes=[],pAr=N,p3d=!1,pAu=!1,pSk='전체',sPr=[],skQ='',skB=!1,skN='',inv=!1,pln=!1,fbk=N;function mkAux(c,k){const ps=OK(c.providers),p0=ps[0],p1=ps.find(x=>x!==p0)||N,p2=ps.find(x=>x!==p0&&x!==p1)||p1,dc=tCf(c,p0,'L')||{};return k==='audio'?{provider:p0,...dc,reviewer:p1,backup:p2,bgmMode:'web-semi-auto',sfxMode:'api-auto'}:{provider:p0,...dc,reviewer:p1,backup:p2};}const clone=v=>JSON.parse(JS(v));const DV=(p,t,i,c)=>el('div',p,t,i,c),DC=(p,c)=>el('div',p,U,N,c),SP=(p,t,i,c)=>el('span',p,t,i,c),SC=(p,t,c)=>el('span',p,t,N,c),ST=(p,t,i,c)=>el('strong',p,t,i,c),LB=(p,t,i,c)=>el('label',p,t,i,c);
 let lang=(typeof navigator!=='undefined'&&/^ko\b/i.test(navigator.language||''))?'ko':'en';
 const EM={
 '낮음':'low','중간':'medium','높음':'high','매우 높음':'xhigh','최대':'max',
@@ -135,7 +135,7 @@ const EM={
 '설치할 준비가 되었습니다':'Ready to Install','변경 계획을 계산하고 있습니다...':'Computing install plan...','설치 가능한 계획이 아직 준비되지 않았습니다':'Install plan is not ready yet',
 '버튼 한 번으로 안전 백업 · 파일 적용 · 검증까지 자동으로 진행됩니다.':'One click runs safe backup, file apply, and integrity verification.',
 '오류를 해결하거나 상단의 미리보기 새로고침을 눌러 주세요.':'Resolve errors or click Refresh Preview above.',
-'설치 시작':'Start Install','v3.6.1 적용됨':'v3.6.1 Applied','✔ 열린 세션 업데이트 전체 알림 발송 완료':'✔ Broadcast update notice sent to open sessions',
+'설치 시작':'Start Install','v3.6.2 적용됨':'v3.6.2 Applied','✔ 열린 세션 업데이트 전체 알림 발송 완료':'✔ Broadcast update notice sent to open sessions',
 '열린 세션 업데이트 알림':'Notify Open Sessions','알림 발송 중...':'Sending notices...','전체 알림 완료':'All Notified','열린 세션 다시 확인 · 알림 보내기':'Re-check & Notify Open Sessions',
 '이전 상태로 되돌리기(롤백) 명령 보기':'Show Rollback Command','마법사 닫기':'Close Wizard','설치 마법사를 안전하게 종료했습니다.':'Setup wizard closed safely.',
 '모드 · 대상':'Mode & Target','확인 · 설치':'Review & Install','프리셋 · 모델':'Presets & Models','기본 배정':'Primary','백업 설정':'Backups','스킬 · 폴더':'Skills & Folders',
@@ -215,7 +215,7 @@ e.value=value??'';AE(e,options?'change':'input',()=>PR(fn(e.value)).catch(shE));
 function ivd(){if(S.plan)inv=!0;S.draftRev++;S.plan=N;S.installResult=N;ntB=!1;ntM='';ntDone=!1;msg='';pln=!1;}
 function shE(e){const m=String(e?.message||e||'');msg=/failed to fetch|networkerror|load failed/i.test(m)?'마법사 서버와 연결이 끊어졌습니다. 최신 마법사 주소로 다시 열어 주세요.':m;rnd();}
 async function api(route,body){const rev=S.draftRev,headers={'X-GMMP-Token':token},opts={method:body?'POST':'GET',headers};if(body){headers['Content-Type']='application/json';opts.body=JS(body);}
-const res=await fetch('/api/'+route,opts),r=await res.json();if(rev!==S.draftRev)return N;if(r.status==='REFUSED')throw Error(r.findings.map(f=>f.code).join(', '));return r;}
+const res=await fetch('/api/'+route,opts),r=await res.json();if(route!=='shutdown'&&idleMs){idleAt=Date.now()+idleMs;uTmr();}if(rev!==S.draftRev)return N;if(r.status==='REFUSED')throw Error(r.findings.map(f=>f.code).join(', '));return r;}
 function adopt(r){if(!r)return !1;if(!r.data?.draft){msg=(r.findings||[]).map(f=>f.code+' '+f.message).join('\n');rnd();return !1;}
 S.d=r.data.draft;S.e=r.data.evaluation;if(!iDr){iDr=clone(S.d);iEv=clone(S.e);}
 return !0;}
@@ -295,6 +295,8 @@ const errTip=cEt(cell),ovTip=!back?oTp(cell):N,mod=iCm(cell,back);const cls='g-c
 if(mod)SP(meta,'수정됨',N,'g-tg md');if(ovTip){const wt=SP(meta,'겹침 안내',N,'g-tg w2 g-tip');wt.dataset.tip=ovTip;}
 AE(b,'click',()=>{picker={track:t.id,role,tier,back};rnd();});if(back&&Number.isInteger(cell.overrideIndex)){const clr=btn(td,'clear-'+key,'자동으로',()=>backup({clearOverrides:[{track:t.id,role,tier}]}),BS);clr.style.marginTop='4px';}}}}}
 
+function fmtTmr(){const left=Math.max(0,Math.ceil((idleAt-Date.now())/1000)),mm=Math.floor(left/60),ss=String(left%60).padStart(2,'0');return left===0?(lang==='en'?'Auto-closed':'자동 종료됨'):(lang==='en'?'Auto-close ':'자동 종료 ')+mm+':'+ss;}
+function uTmr(){const e=document.getElementById('gm-tmr');if(!e)return;const left=Math.max(0,Math.ceil((idleAt-Date.now())/1000));e.textContent=fmtTmr();e.className='g-bdg'+(left===0?' er':left<=60?' w2':' nt');}
 function cancelTrkEdit(){const sp=trkSnap;trkSnap=N;trkEdit=!1;if(sp)rcm(cfg=>{if(sp.trackMeta)cfg.trackMeta=clone(sp.trackMeta);else delete cfg.trackMeta;if(sp.customTracks)cfg.customTracks=clone(sp.customTracks);else delete cfg.customTracks;});else rnd();}
 function rTrkEd(){
   const d=S.d,cts=d.customTracks||[],tot=6+cts.length;
@@ -404,7 +406,7 @@ const ab=DC(c,'g-ab');if(!S.installResult){const ready=S.plan?.status==='READY'&
   const ir=S.installResult.data||{};
   const hRow=DC(ab,'g-cct');
   ST(hRow,'✔ 설치가 완료되었습니다! ('+(ir.txId||'')+')','result');
-  SC(hRow,'v3.6.1 적용됨','g-bdg ok');
+  SC(hRow,'v3.6.2 적용됨','g-bdg ok');
   if(ir.modeDir)DV(ab,'설치 위치: '+ir.modeDir+(ir.backupDir?' · 이전 백업: '+ir.backupDir:''),N,'g-ds');
   const provNames=OK(S.d.providers).map(x=>PROV_KO[x]||x).join(', ');
   const extParts=['기본 3트랙'];
@@ -442,14 +444,14 @@ const actBar=DC(c,CH);actBar.style.marginTop='12px';btn(actBar,'shutdown','마�
 function stI(){return S.mode==='quick'
 ?[{n:1,t:'모드 · 대상'},{n:6,t:'확인 · 설치'}]
 :[{n:1,t:'모드 · 대상'},{n:2,t:'프리셋 · 모델'},{n:3,t:'기본 배정'},{n:4,t:'백업 설정'},{n:5,t:'스킬 · 폴더'},{n:6,t:'확인 · 설치'}];}
-function rnd(){if(window.__tp)window.__tp.style.display='none';app.className='g-shell '+S.viewWidth;app.replaceChildren();const hd=DC(app,'g-hd');const br=DC(hd,'g-br');DV(br,'GM',N,'g-lg');const tt=DV(br);el('h1',tt,'GMMP v3.6 설치 마법사',N,'g-h1');DV(tt,(sn?.mode?.id||q1?.modeId||'gm3')+' · '+(S.mode==='quick'?'빠른 설치':'세부 설정'),N,'g-sub');const hr=DC(hd,CH);const lseg=DC(hr,'g-seg');for(const [lc,ll] of [['en','EN'],['ko','KR']]){btn(lseg,'lang-'+lc,ll,()=>{lang=lc;document.title=tr('GMMP v3.6 설치 마법사');rnd();},lang===lc?'on':'');}const seg=DC(hr,'g-seg');for(const [vw,lbl] of [['wide','넓게'],['medium',lang==='en'?'Medium':'중간'],['portrait','세로형']]){btn(seg,'vw-'+vw,lbl,()=>{S.viewWidth=vw;rnd();},S.viewWidth===vw?'on':'');}
+function rnd(){if(window.__tp)window.__tp.style.display='none';app.className='g-shell '+S.viewWidth;app.replaceChildren();const hd=DC(app,'g-hd');const br=DC(hd,'g-br');DV(br,'GM',N,'g-lg');const tt=DV(br);el('h1',tt,'GMMP v3.6 설치 마법사',N,'g-h1');DV(tt,(sn?.mode?.id||q1?.modeId||'gm3')+' · '+(S.mode==='quick'?'빠른 설치':'세부 설정'),N,'g-sub');const hr=DC(hd,CH);if(idleMs){const tbox=DC(hr,'g-seg');tbox.style.alignItems='center';tbox.style.gap='4px';tbox.style.padding='2px 4px';const tm=SP(tbox,fmtTmr(),'idle-timer','g-bdg nt');tm.id='gm-tmr';tm.style.border='0';tm.style.background='transparent';tm.style.padding='2px 6px';btn(tbox,'idle-reset',lang==='en'?'↺ Reset':'↺ 리셋',()=>{lp=Date.now();api('ping',{}).then(()=>{idleAt=Date.now()+idleMs;uTmr();}).catch(()=>{});},'g-bt sm');}const lseg=DC(hr,'g-seg');for(const [lc,ll] of [['en','EN'],['ko','KR']]){btn(lseg,'lang-'+lc,ll,()=>{lang=lc;document.title=tr('GMMP v3.6 설치 마법사');rnd();},lang===lc?'on':'');}const seg=DC(hr,'g-seg');for(const [vw,lbl] of [['wide','넓게'],['medium',lang==='en'?'Medium':'중간'],['portrait','세로형']]){btn(seg,'vw-'+vw,lbl,()=>{S.viewWidth=vw;rnd();},S.viewWidth===vw?'on':'');}
 SP(hr,(sn?.upgrade?'업그레이드':'새 설치')+' · '+(S.mode==='quick'?'2단계':'6단계'),N,'g-bdg');const steps=stI(),curIdx=steps.findIndex(s=>s.n===S.step);const stBar=DC(app,'g-st');for(let i=0;i<steps.length;i++){const s=steps[i],b=el('button',stBar,U,'step-tab-'+s.n,'g-sb'+(s.n===S.step?' on':(i<curIdx?' dn':'')));b.type='button';SP(b,String(i+1),N,'g-sn');SP(b,s.t);AE(b,'click',()=>PR(goStep(s.n)).catch(shE));}
 [step1,step2,step3,step4,step5,step6][S.step-1]();if(msg)fbk=el('pre',app,msg,'feedback','g-bn err');else fbk=el('pre',app,'','feedback');const ft=el('nav',app,U,N,'g-ft');const lft=DV(ft);if(S.step===3&&trkEdit){SP(lft,'트랙 편집 중 · 완료 또는 취소 후 다음 단계로 이동합니다.',N,'g-sub');const rgt=DV(ft,U,N,'g-hd');rgt.style.gap='8px';btn(rgt,'done-track-edit-bt','✔ 편집 완료',()=>{trkSnap=N;trkEdit=!1;rnd();},'g-bt pr sm');btn(rgt,'cancel-track-edit-bt','편집 취소',cancelTrkEdit,'g-bt dg sm');}else{if(curIdx>0)btn(lft,'prev','← 이전',()=>{S.step=steps[curIdx-1].n;picker=N;rnd();},'g-bt');else SP(lft,'1단계 / 총 '+steps.length+'단계',N,'g-sub');const rgt=DV(ft);if(curIdx<steps.length-1)btn(rgt,'next','다음 단계 →',next,'g-bt pr');}rMd();}
 if(!token){el('p',app,'세션 토큰이 없습니다. 터미널에 출력된 주소로 다시 여세요.');return;}
 if(typeof window!=='undefined'&&document.body&&typeof document.body.getBoundingClientRect==='function'){const pop=document.createElement('div');pop.id='gm-tip-pop';window.__tp=pop;document.body.appendChild(pop);const hide=()=>{pop.style.display='none';};const show=ev=>{const t=ev.target?.closest?.('[data-tip]');if(!t){hide();return;}
 pop.textContent=tr(t.dataset.tip||'');if(!pop.textContent){hide();return;}
-pop.style.display='block';const r=t.getBoundingClientRect(),pr=pop.getBoundingClientRect();let l=r.left+r.width/2-pr.width/2,top=r.top-pr.height-8;l=Math.max(8,Math.min(l,window.innerWidth-pr.width-8));if(top<8)top=r.bottom+8;pop.style.left=l+'px';pop.style.top=top+'px';};AE(document,'mouseover',show);AE(document,'focusin',show);AE(document,'mouseout',ev=>{if(!ev.relatedTarget?.closest?.('[data-tip]'))hide();});AE(document,'focusout',hide);AE(window,'scroll',hide,!0);let lp=Date.now();const ping=()=>{const now=Date.now();if(now-lp<30000)return;lp=now;api('ping',{}).catch(()=>{});};AE(document,'click',ping,!0);AE(document,'keydown',ping,!0);AE(document,'input',ping,!0);}
-api('state').then(r=>{sn=r.data;const mode=sn.mode;q1={modeId:mode.id,displayName:mode.displayName,triggers:mode.triggers};sPr=(sn.observations?.providers||[]).slice();S.d=sn.draft;S.e=sn.evaluation;if(S.d){iDr=clone(S.d);iEv=clone(S.e);}
+pop.style.display='block';const r=t.getBoundingClientRect(),pr=pop.getBoundingClientRect();let l=r.left+r.width/2-pr.width/2,top=r.top-pr.height-8;l=Math.max(8,Math.min(l,window.innerWidth-pr.width-8));if(top<8)top=r.bottom+8;pop.style.left=l+'px';pop.style.top=top+'px';};AE(document,'mouseover',show);AE(document,'focusin',show);AE(document,'mouseout',ev=>{if(!ev.relatedTarget?.closest?.('[data-tip]'))hide();});AE(document,'focusout',hide);AE(window,'scroll',hide,!0);const ping=()=>{const now=Date.now();if(now-lp<30000)return;lp=now;api('ping',{}).catch(()=>{});};AE(document,'click',ping,!0);AE(document,'keydown',ping,!0);AE(document,'input',ping,!0);setInterval(uTmr,1000);}
+api('state').then(r=>{sn=r.data;idleMs=sn.session?.timeoutMs??600000;idleAt=Date.now()+idleMs;const mode=sn.mode;q1={modeId:mode.id,displayName:mode.displayName,triggers:mode.triggers};sPr=(sn.observations?.providers||[]).slice();S.d=sn.draft;S.e=sn.evaluation;if(S.d){iDr=clone(S.d);iEv=clone(S.e);}
 document.title=tr('GMMP v3.6 설치 마법사');sHm();rnd();}).catch(shE);})();
 </script>
 </body>
