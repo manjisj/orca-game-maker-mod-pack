@@ -5,6 +5,11 @@ export function resolveDeveloper(modelId, overrides = {}) {
   if (/^claude-|^(opus|sonnet|haiku|fable)\b/.test(modelId)) return 'anthropic';
   if (/^gpt-|^o[0-9]|^codex-/.test(modelId)) return 'openai';
   if (/^gemini-/.test(modelId)) return 'google';
+  if (/deepseek/i.test(modelId)) return 'deepseek';
+  if (/^grok\b|grok-/i.test(modelId)) return 'xai';
+  if (/^qwen/i.test(modelId)) return 'qwen';
+  if (/^llama/i.test(modelId)) return 'meta';
+  if (/^mistral/i.test(modelId)) return 'mistral';
   return 'unknown';
 }
 /** Developer of one effective cell ({model}); a cell without a model is unknown (overlaps every judge). */

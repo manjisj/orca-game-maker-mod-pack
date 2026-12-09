@@ -15,7 +15,11 @@ const byEffort = (a) => EFFORTS.filter((e) => a.includes(e));
 const TIERS = ['observed', 'declared'];
 
 /** 5.2 groups for provider p: distinct anchors of the preset levels in baseline ladder order; economy adds the rung model right before them. */
-function groupsOf(bl, p, ps) {
+function groupsOf(bl, p, ps, O) {
+  if (!bl.ladders || !bl.ladders[p]) {
+    const ms = O ? obsModels(O, bl, p).map((m) => m.id) : [];
+    return ms.length ? [{ name: 'anchors', models: ms.slice(0, 4) }] : [{ name: 'anchors', models: [] }];
+  }
   const ladder = bl.ladders[p].map((x) => x.model), ix = (m) => ladder.indexOf(m);
   const anchors = [...new Set(ps.levels.map((lv) => bl.anchors[lv][p].model))].sort((a, b) => ix(a) - ix(b));
   const out = [];
@@ -39,13 +43,18 @@ function modelReason(O, bl, p, m) {
 /** 5.2 pools per provider slot of C (PROVIDERS order). Returns {providers, findings}; a used slot with an empty pool is one B2.pool-empty. */
 export function selectPresetPools(C, O, bl, preset) {
   const ps = presetOf(preset), used = usedProviders(C), providers = {}, findings = [];
-  for (const p of PROVIDERS.filter((x) => own(C.providers, x))) {
+  const allProvs = [...PROVIDERS.filter((x) => own(C.providers, x)), ...Object.keys(C.providers).filter((x) => !PROVIDERS.includes(x)).sort()];
+  for (const p of allProvs) {
     const slotPresent = own(O.providers, p), sel = slotPresent ? obsModels(O, bl, p) : [];
-    const rungEfforts = (m) => { const r = bl.ladders[p].find((x) => x.model === m); return r ? r.efforts : []; };
-    const groups = groupsOf(bl, p, ps), info = new Map();
+    const rungEfforts = (m) => {
+      if (bl.ladders && bl.ladders[p]) { const r = bl.ladders[p].find((x) => x.model === m); return r ? r.efforts : []; }
+      const om = sel.find((x) => x.id === m); return om ? om.efforts : [];
+    };
+    const groups = groupsOf(bl, p, ps, O), info = new Map();
     for (const g of groups) for (const m of g.models) {
       const reason = modelReason(O, bl, p, m), tiers = {}, effortOmit = {};
-      if (!reason) for (const e of byEffort(ps.efforts)) {
+      const targetEfforts = (bl.ladders && bl.ladders[p]) ? byEffort(ps.efforts) : (byEffort(ps.efforts).some((e) => rungEfforts(m).includes(e)) ? byEffort(ps.efforts) : byEffort(rungEfforts(m)));
+      if (!reason) for (const e of targetEfforts) {
         if (!rungEfforts(m).includes(e)) { effortOmit[e] = 'effort-not-in-ladder'; continue; }
         const ents = sel.filter((x) => x.id === m);
         if (ents.some((x) => x.evidence.state === 'observed' && x.efforts.includes(e))) tiers[e] = 'observed';
@@ -267,7 +276,7 @@ export function q1Error(q1) {
   const ks = Object.keys(q1).sort().filter((k) => k !== 'providers');
   if (ks.join(',') !== 'displayName,modeId,triggers') return 'Q1 needs exactly modeId, displayName and triggers';
   if (typeof q1.modeId !== 'string' || typeof q1.displayName !== 'string' || !Array.isArray(q1.triggers) || !q1.triggers.length || !q1.triggers.every((t) => typeof t === 'string')) return 'Q1 modeId and displayName are strings, triggers a non-empty string array';
-  if ('providers' in q1 && (!Array.isArray(q1.providers) || !q1.providers.length || !q1.providers.every((p) => PROVIDERS.includes(p)) || new Set(q1.providers).size !== q1.providers.length)) return 'Q1 providers must be a non-empty unique list of claude, codex or antigravity';
+  if ('providers' in q1 && (!Array.isArray(q1.providers) || !q1.providers.length || !q1.providers.every((p) => typeof p === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(p)) || new Set(q1.providers).size !== q1.providers.length)) return 'Q1 providers must be a non-empty unique list of valid agent IDs';
   return null;
 }
 function defaultHomeFor(p, acct, homeDir) {
@@ -279,20 +288,24 @@ function defaultHomeFor(p, acct, homeDir) {
     return { id: 'claude-global', kind: 'global-claude', skillsDir: hd + '/.claude/skills', links: ['entry', 'external'] };
   }
   if (p === 'codex') return { id: 'codex-global', kind: 'global-agents', skillsDir: hd + '/.codex/skills', links: ['entry', 'external'] };
-  return { id: 'antigravity-global', kind: 'global-antigravity', skillsDir: hd + '/.gemini/config/skills', links: ['entry', 'external'] };
+  if (p === 'antigravity') return { id: 'antigravity-global', kind: 'global-antigravity', skillsDir: hd + '/.gemini/config/skills', links: ['entry', 'external'] };
+  return { id: p + '-global', kind: 'global-orca', skillsDir: hd + '/.orca/agent-skills/' + p, links: ['entry', 'external'] };
 }
 /** 2.4 K0: the payload template with mode.id/displayName/triggers replaced, adapted dynamically to 1, 2, or 3 active providers and observed accounts. */
 export function materializeQ1(template, q1, O = null, homeDir = null) {
   const K = JSON.parse(JSON.stringify(template));
   K.mode = { ...K.mode, id: q1.modeId, displayName: q1.displayName, triggers: q1.triggers.slice() };
-  const obsProvs = O && O.providers ? PROVIDERS.filter((p) => own(O.providers, p)) : [];
-  const tplProvs = PROVIDERS.filter((p) => own(K.providers, p));
-  const active = q1.providers ? q1.providers.filter((p) => own(K.providers, p)) : (obsProvs.length ? obsProvs.filter((p) => own(K.providers, p)) : tplProvs);
+  const obsProvs = O && O.providers ? Object.keys(O.providers) : [];
+  const tplProvs = Object.keys(K.providers);
+  const active = q1.providers ? q1.providers.filter((p) => own(K.providers, p) || obsProvs.includes(p)) : (obsProvs.length ? obsProvs : tplProvs);
   if (active.length) {
     for (const p of Object.keys(K.providers)) if (!active.includes(p)) delete K.providers[p];
     for (const p of active) {
       const selAcct = O && O.providers && O.providers[p] && O.providers[p].account && O.providers[p].account.selected;
-      if (selAcct && typeof selAcct === 'object') K.providers[p].account = JSON.parse(JSON.stringify(selAcct));
+      if (!K.providers[p]) {
+        const oms = (O && O.providers && O.providers[p] && O.providers[p].models || []).filter((m) => ['observed', 'declared'].includes(m.evidence.state) && m.efforts.length > 0);
+        K.providers[p] = { agent: p, account: selAcct && typeof selAcct === 'object' ? JSON.parse(JSON.stringify(selAcct)) : { kind: 'global' }, allowedPool: oms.slice(0, 4).map((m) => ({ model: m.id, efforts: m.efforts.slice() })) };
+      } else if (selAcct && typeof selAcct === 'object') K.providers[p].account = JSON.parse(JSON.stringify(selAcct));
     }
     const isTestHomes = Array.isArray(K.homes && K.homes.allowlist) && K.homes.allowlist.some((h) => typeof h.skillsDir === 'string' && h.skillsDir.includes('/qa/tmp/'));
     if (!isTestHomes) {

@@ -97,13 +97,14 @@ const MARK = { clamped: '*', 'derived-clamped': '*', manual: ' (직접)', 'manua
   'derived-capped': '*상한', override: ' (지정)', 'override-unranked': ' (지정·미등록)' };
 const EFF_KO = { low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
 const LINE_MAX = 120;
-const ctext = (x) => (x.mirror ? '=SR 새 창' : ABBR[x.provider] + ' ' + (x.model ? x.model + '/' + x.effort : '미정') + (MARK[x.origin] || ''));
+const ctext = (x) => (x.mirror ? '=SR 새 창' : (ABBR[x.provider] || String(x.provider).slice(0, 2)) + ' ' + (x.model ? x.model + '/' + x.effort : '미정') + (MARK[x.origin] || ''));
 const clabel = (x) => (x.role === 'artCorrection' ? '아트 보정' : x.role === 'delegate' ? '위임#' + x.delegateIndex : TRK_KO[x.track] + ' ' + x.tier + ' ' + ROLE_KO[x.role] + (x.route === 'backup' ? ' 예비' : ''));
 const BOUND_KO = { lower: '허용 하한', upper: '허용 상한', nearest: '가장 가까운 허용값' };
 function renderCells(pre, L) {
   const D = pre.decisions, rec = pre.recommendation;
   L.push('## 허용 범위 (기준 ' + rec.baselineVersion + ')');
-  for (const p of PROVIDERS) { const P = D.providers[p]; if (!P) continue; L.push('- ' + p + ' [' + (P.account.kind === 'global' ? 'global' : P.account.kind + ' ' + P.account.id + ' ' + P.account.home) + ']: ' + (P.allowedPool || []).map((e) => e.model + ' ' + EFFORTS.filter((x) => e.efforts.includes(x)).join(',')).join('; ')); }
+  const provOrder = [...PROVIDERS, ...Object.keys(D.providers).filter((p) => !PROVIDERS.includes(p)).sort()];
+  for (const p of provOrder) { const P = D.providers[p]; if (!P) continue; L.push('- ' + p + ' [' + (P.account.kind === 'global' ? 'global' : P.account.kind + ' ' + P.account.id + ' ' + P.account.home) + ']: ' + (P.allowedPool || []).map((e) => e.model + ' ' + EFFORTS.filter((x) => e.efforts.includes(x)).join(',')).join('; ')); }
   const BP = D.backupPolicy;
   L.push('## 배정 ' + rec.cells.length + '칸 (기본 → 1:1 예비, *=범위 조정' + (BP ? ', *상한=백업 상한, (지정)=칸별 지정' : '') + ')', '| 팀 | 담당 | 단계 검수 | 최종 QA |', '|---|---|---|---|');
   const col = (t, r, T) => { const p = rec.cells.find((x) => x.track === t && x.role === r && x.tier === T); if (!p) return '-'; const b = rec.backupCells.find((x) => x.track === t && x.role === r && x.tier === T); return ctext(p) + (b && !p.mirror ? ' → ' + ctext(b) : ''); };

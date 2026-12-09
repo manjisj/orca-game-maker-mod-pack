@@ -115,6 +115,12 @@ function snapshot(opts){
   const LEGACY_CODEX=/^gpt-(6\.1-(sol|astra)|6-(sol|astra)|[0-5]\.)/,SKIP_CODEX=/^(gpt-reserve|codex-auto-review)$/;
   const catalogModels=Object.fromEntries(Object.keys(base.O.providers).map(p=>{
     const list=(pl.bl.ladders[p]||[]).map(r=>({model:r.model,efforts:r.efforts}));
+    if(!list.length){
+      for(const m of base.O.providers[p]?.models||[]){
+        if(!m?.id||list.some(x=>x.model===m.id))continue;
+        list.push({model:m.id,efforts:m.efforts?.length?m.efforts:['medium']});
+      }
+    }
     if(p==='codex'){
       const seen=new Set(list.map(x=>x.model)),extra=[];
       for(const m of base.O.providers[p]?.models||[]){

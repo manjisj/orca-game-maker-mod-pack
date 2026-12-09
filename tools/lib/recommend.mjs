@@ -19,9 +19,21 @@ export const cellTxt = (c) => c.model + '/' + c.effort;
 export const rungsOf = (entries) => entries.flatMap((e) => EFFORTS.filter((x) => e.efforts.includes(x)).map((effort) => ({ model: e.model, effort })));
 export const sortU = (a) => [...new Set(a)].sort();
 
+export const providerLadderEntries = (bl, obs, p) => {
+  if (bl && bl.ladders && bl.ladders[p]) return bl.ladders[p];
+  const o = obs && obs.providers && obs.providers[p];
+  return o ? o.models.filter((m) => ['observed', 'declared'].includes(m.evidence.state) && m.efforts.length > 0).map((m) => ({ model: m.id, efforts: m.efforts, developer: m.developer })) : [];
+};
+export const anchorFor = (bl, level, p, rungs) => {
+  if (bl && bl.anchors && bl.anchors[level] && bl.anchors[level][p]) return bl.anchors[level][p];
+  if (!rungs || !rungs.length) return null;
+  const n = rungs.length;
+  const idx = level === 'light' ? 0 : level === 'balanced' ? Math.floor((n - 1) / 3) : level === 'strong' ? Math.floor((2 * (n - 1)) / 3) : n - 1;
+  return rungs[Math.max(0, Math.min(n - 1, idx))];
+};
 /** 2.2 effective ladder: baseline rungs (model-major, canonical effort order), then the placements of p in array order, each block after its anchor. */
-export function ladderOf(bl, cfg, p) {
-  let rungs = rungsOf(bl.ladders[p]);
+export function ladderOf(bl, cfg, p, obs = null) {
+  let rungs = rungsOf(providerLadderEntries(bl, obs, p));
   const err = [];
   for (const pl of ((cfg.recommendationPolicy || {}).placements || []).filter((x) => x.provider === p)) {
     if (rungs.some((r) => r.model === pl.model) || (pl.source === 'official-doc') !== (typeof pl.ref === 'string')) { err.push('E14.placement'); continue; }
@@ -34,8 +46,8 @@ export function ladderOf(bl, cfg, p) {
 export const isLegacy = (bl, p, m) => (bl.legacy[p] || []).some((rx) => new RegExp(rx, 'u').test(m));
 /** An effort-suffixed alias of a baseline rung (gemini-4-neon-high next to gemini-4-neon) is the same rung: never unregistered, never pooled. */
 export function aliasOf(bl, p, m) {
-  const a = bl.aliases[p];
-  if (!a) return null;
+  const a = bl.aliases && bl.aliases[p];
+  if (!a || !bl.ladders || !bl.ladders[p]) return null;
   const x = new RegExp(a, 'u').exec(m);
   if (!x) return null;
   const r = { model: x[1], effort: x[2] };
@@ -47,7 +59,7 @@ export const obsOK = (obs, bl, p, m, e) => obsModels(obs, bl, p).some((x) => x.i
 /** 2.3 (carry-over #1): elig over allowedPool(p); with no pool (recommend draft only) over the whole selectable observed set. */
 export const poolBase = (cfg, obs, bl, p) => { const P = cfg.providers[p]; return P && P.allowedPool ? P.allowedPool : obsModels(obs, bl, p).map((m) => ({ model: m.id, efforts: m.efforts })); };
 export const elig = (cfg, obs, bl, p) => poolBase(cfg, obs, bl, p).flatMap((e) => EFFORTS.filter((x) => e.efforts.includes(x) && obsOK(obs, bl, p, e.model, x)).map((effort) => ({ model: e.model, effort })));
-export const cand = (cfg, obs, bl, p) => { const E = elig(cfg, obs, bl, p); return ladderOf(bl, cfg, p).rungs.filter((r) => E.some((x) => cellEq(x, r))); };
+export const cand = (cfg, obs, bl, p) => { const E = elig(cfg, obs, bl, p); return ladderOf(bl, cfg, p, obs).rungs.filter((r) => E.some((x) => cellEq(x, r))); };
 /** config.schema allowedPool maxItems (providers.<p>.allowedPool): a generated default pool never exceeds it (Gate 3 r2 #2). */
 export const POOL_MAX = 8;
 /** Models a draft already stores for provider p (role cells in iteration order, then artCorrection, then provider delegates). */
@@ -74,9 +86,9 @@ export function defaultPool(cfg, obs, bl, p) {
   if (out.length <= POOL_MAX) return out;
   const keep = [], add = (m) => { if (keep.length < POOL_MAX && !keep.includes(m) && out.some((e) => e.model === m)) keep.push(m); };
   storedModels(cfg, p).forEach(add);
-  const L = ladderOf(bl, cfg, p).rungs;
-  for (const lv of bl.levels) { const d = pick(L, C, bl.anchors[lv][p]); if (d) add(d.cell.model); }
-  const ix = (c) => L.findIndex((r) => cellEq(r, c)), A = bl.levels.map((lv) => ix(bl.anchors[lv][p]));
+  const L = ladderOf(bl, cfg, p, obs).rungs;
+  for (const lv of bl.levels) { const a = anchorFor(bl, lv, p, L); const d = a ? pick(L, C, a) : null; if (d) add(d.cell.model); }
+  const ix = (c) => L.findIndex((r) => cellEq(r, c)), A = bl.levels.map((lv) => ix(anchorFor(bl, lv, p, L))).filter((i) => i >= 0);
   const dist = (m) => Math.min(...C.filter((r) => r.model === m).map((r) => Math.min(...A.map((a) => Math.abs(ix(r) - a)))));
   const first = (m) => L.findIndex((r) => r.model === m);
   out.map((e) => e.model).sort((a, b) => dist(a) - dist(b) || first(a) - first(b)).forEach(add);
@@ -109,7 +121,7 @@ export const patchesOf = (target, v) => (target.startsWith('/tracks/') ? [{ poin
 
 /** One pass in the fixed iteration order of 2.4. draft=true is recommend (missing cells filled); draft=false is validate/plan. */
 export function resolveCells(cfg, obs, bl, { draft = false } = {}) {
-  const memo = {}, S = (p) => memo[p] || (memo[p] = { E: elig(cfg, obs, bl, p), C: cand(cfg, obs, bl, p), L: ladderOf(bl, cfg, p).rungs });
+  const memo = {}, S = (p) => memo[p] || (memo[p] = { E: elig(cfg, obs, bl, p), C: cand(cfg, obs, bl, p), L: ladderOf(bl, cfg, p, obs).rungs });
   const cells = [], backupCells = [], delegateCells = [], clamps = [], suggestions = [], need = {}, capBlocked = [];
   const needAuto = (p, where) => { (need[p] || (need[p] = [])).push(where); };
   const stored = (rec, c, p, anchor) => {
@@ -134,12 +146,12 @@ export function resolveCells(cfg, obs, bl, { draft = false } = {}) {
     for (const T of ACTIVE[t][r]) {
       const base = { track: t, role: r, tier: T, route: 'primary', provider: R.provider };
       if (R.mirror) { const sr = cells.find((x) => x.track === t && x.role === 'stageReviewer' && x.tier === T); cells.push({ ...base, model: sr.model, effort: sr.effort, origin: 'mirror', mirror: true }); continue; }
-      cells.push(stored({ ...base, mirror: false }, R.cells && R.cells[T], R.provider, bl.anchors[profOf(bl, t, r, T).level][R.provider]));
+      cells.push(stored({ ...base, mirror: false }, R.cells && R.cells[T], R.provider, anchorFor(bl, profOf(bl, t, r, T).level, R.provider, S(R.provider).L)));
     }
   }
   if (cfg.artCorrection) {
     const A = cfg.artCorrection, base = { track: null, role: 'artCorrection', tier: null, route: 'primary', provider: A.provider, mirror: false };
-    cells.push(stored(base, A.model && A.effort ? { model: A.model, effort: A.effort } : null, A.provider, bl.anchors[profOf(bl, null, 'artCorrection').level][A.provider]));
+    cells.push(stored(base, A.model && A.effort ? { model: A.model, effort: A.effort } : null, A.provider, anchorFor(bl, profOf(bl, null, 'artCorrection').level, A.provider, S(A.provider).L)));
   }
   // 2.7 1:1 backups: pick(q, anchor of the same (profile, level)); only cand(q); finalQa null inherits the stage reviewer's backup cells (mirror entries).
   // v3.2 2.7b (V32_ENGINE_PLAN 3.4): override first (checked against elig(q), never cand(q) alone), else derived with the role-group cap.
@@ -152,7 +164,7 @@ export function resolveCells(cfg, obs, bl, { draft = false } = {}) {
     for (const T of ACTIVE[t][r]) {
       const base = { track: t, role: r, tier: T, route: 'backup', provider: R.backup };
       if (R.mirror) { const sb = backupCells.find((x) => x.track === t && x.role === 'stageReviewer' && x.tier === T); backupCells.push({ ...base, model: sb.model, effort: sb.effort, origin: 'mirror', mirror: true }); continue; }
-      const q = R.backup, s = S(q), a = bl.anchors[profOf(bl, t, r, T).level][q], rec = { ...base, mirror: false }, g = ROLE_GROUP[r], c = caps[g];
+      const q = R.backup, s = S(q), a = anchorFor(bl, profOf(bl, t, r, T).level, q, s.L), rec = { ...base, mirror: false }, g = ROLE_GROUP[r], c = caps[g];
       const Ccap = c ? s.C.filter((x) => rank(x.effort) <= rank(c)) : s.C, oi = ovs.findIndex((o) => o.track === t && o.role === r && o.tier === T);
       if (oi >= 0) {
         const o = ovs[oi], v = { model: o.model, effort: o.effort }, origin = s.C.some((x) => cellEq(x, v)) ? 'override' : s.E.some((x) => cellEq(x, v)) ? 'override-unranked' : 'out-of-range';
@@ -183,7 +195,7 @@ export function resolveCells(cfg, obs, bl, { draft = false } = {}) {
   cfg.toolDelegates.forEach((g, i) => {
     if (g.route.kind !== 'provider') return;
     const p = g.route.provider;
-    delegateCells.push(stored({ track: g.track, role: 'delegate', tier: null, route: 'primary', provider: p, mirror: false, delegateIndex: i }, g.route.model && g.route.effort ? { model: g.route.model, effort: g.route.effort } : null, p, bl.anchors[profOf(bl, null, 'delegate', null, g.capability).level][p]));
+    delegateCells.push(stored({ track: g.track, role: 'delegate', tier: null, route: 'primary', provider: p, mirror: false, delegateIndex: i }, g.route.model && g.route.effort ? { model: g.route.model, effort: g.route.effort } : null, p, anchorFor(bl, profOf(bl, null, 'delegate', null, g.capability).level, p, S(p).L)));
   });
   for (const x of [...cells, ...backupCells, ...delegateCells]) if (x.clamp && !x.mirror) {
     const c = { track: x.track, role: x.role, tier: x.tier, route: x.route };
@@ -207,8 +219,8 @@ export function listMsg(head, items, tail = '') {
 /** 2.6 disclosure set and states (one table). */
 export function unregisteredOf(cfg, obs, bl) {
   const out = [], pol = cfg.recommendationPolicy;
-  for (const p of PROVIDERS) {
-    if (!cfg.providers[p] || !obs.providers[p]) continue;
+  for (const p of Object.keys(cfg.providers)) {
+    if (!cfg.providers[p] || !obs.providers[p] || !bl.ladders[p]) continue;
     const base = rungsOf(bl.ladders[p]), pool = cfg.providers[p].allowedPool;
     for (const m of obsModels(obs, bl, p).filter((m) => !base.some((r) => r.model === m.id)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       const pl = pol.placements.find((x) => x.provider === p && x.model === m.id), dc = pol.declined.some((x) => x.provider === p && x.model === m.id), legacy = isLegacy(bl, p, m.id);

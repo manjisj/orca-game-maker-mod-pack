@@ -53,7 +53,7 @@ export const isEmptyDir = (p) => { try { return fs.readdirSync(p).length === 0; 
 export function mkdirOne(p) { note('mkdir', p); fs.mkdirSync(p); }
 export function mkdirs(p) { note('mkdirs', p); fs.mkdirSync(p, { recursive: true }); }
 export function hardLink(src, dest) { note('link', dest, src); fs.linkSync(src, dest); }
-export function makeDirLink(target, dest) { note('symlink', dest, target); fs.symlinkSync(target, dest, PLATFORM === 'win32' ? 'junction' : 'dir'); }
+export function makeDirLink(target, dest) { note('symlink', dest, target); fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.symlinkSync(target, dest, PLATFORM === 'win32' ? 'junction' : 'dir'); }
 export function removeLink(p) {
   note('unlink-link', p);
   const st = fs.lstatSync(p);

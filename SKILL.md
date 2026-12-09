@@ -1,8 +1,8 @@
 ---
 name: gmmp-v3-installer
-description: GMMP v3.3 installer and operator. Use when the user explicitly asks to set up, change or roll back the v3.3 game-maker mode with this CLI. Explaining the tool is not a start approval; real installs need explicit approval.
+description: GMMP v3.4 installer and operator. Use when the user explicitly asks to set up, change or roll back the v3.3 game-maker mode with this CLI. Explaining the tool is not a start approval; real installs need explicit approval.
 ---
-# GMMP v3.3 installer
+# GMMP v3.4 installer
 
 `<cand>` = the absolute path of this folder. Run `node tools/cli.mjs <subcommand>` from it. Every `--out` is absolute and inside `<cand>/out/` or `<cand>/qa/`; every Orca home and skills dir lies under `<cand>/qa/tmp/`. Each command prints one JSON envelope: show Korean summaries, keep the JSON as evidence. The CLI never uses the network.
 

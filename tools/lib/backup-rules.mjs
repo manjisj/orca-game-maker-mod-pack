@@ -9,6 +9,7 @@ const R18 = (code, message) => ({ ok: false, findings: [{ code, class: 'ERROR', 
 const LEX_L = { backup: ['BACKUP'], '백업': ['BACKUP'], max: ['CAP'], cap: ['CAP'], '상한': ['CAP'],
   claude: ['provider', 'claude'], cl: ['provider', 'claude'], '클로드': ['provider', 'claude'], codex: ['provider', 'codex'], cx: ['provider', 'codex'], '코덱스': ['provider', 'codex'],
   antigravity: ['provider', 'antigravity'], ag: ['provider', 'antigravity'], '안티': ['provider', 'antigravity'], '안티그래비티': ['provider', 'antigravity'],
+  dsh: ['provider', 'dsh'], deepseek: ['provider', 'dsh'], '딥시크': ['provider', 'dsh'], pi: ['provider', 'pi'], omp: ['provider', 'omp'], grok: ['provider', 'grok'], '그록': ['provider', 'grok'],
   implementation: ['track', 'implementation'], impl: ['track', 'implementation'], '구현': ['track', 'implementation'], planning: ['track', 'planning'], '기획': ['track', 'planning'], art: ['track', 'art'], '아트': ['track', 'art'],
   owner: ['role', 'owner'], '담당': ['role', 'owner'], stagereviewer: ['role', 'stageReviewer'], reviewer: ['role', 'stageReviewer'], '검수': ['role', 'stageReviewer'], finalqa: ['role', 'finalQa'], qa: ['role', 'finalQa'],
   reviewqa: ['group', 'reviewQa'], s: ['tier', 'S'], m: ['tier', 'M'], l: ['tier', 'L'] };

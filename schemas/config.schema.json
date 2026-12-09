@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://local.invalid/gmmp/v3/config.schema.json",
-  "title": "GMMP v3.2 mode config.json (schemaVersion 3)",
+  "title": "GMMP v3.4 mode config.json (schemaVersion 3)",
   "description": "Installed config bytes never contain planHash or cell provenance (origin) outside derived.backupCells. install is null in the template and in a recommend draft. derived is output-only (written by renderConfig from the sealed preimage.recommendation.backupCells; ignored on input). Cross-object rules (pool completeness and uniqueness, placements, eligibility) are rules (SCHEMAS.md 12-13), not schema. v3.2: optional backupPolicy (absent = v3.1 resolution); packVersion 3.1.x or 3.2.x; an installed derived backup cell may carry origin derived-capped, override or override-unranked (derivedCell).",
   "type": "object",
   "additionalProperties": false,
@@ -27,7 +27,7 @@
     },
     "packVersion": {
       "type": "string",
-      "pattern": "^3\\.[123]\\.\\d+(-[0-9A-Za-z.-]+)?$"
+      "pattern": "^3\\.[1234]\\.\\d+(-[0-9A-Za-z.-]+)?$"
     },
     "mode": {
       "type": "object",
@@ -66,13 +66,10 @@
     "providers": {
       "type": "object",
       "minProperties": 1,
-      "maxProperties": 3,
+      "maxProperties": 12,
       "propertyNames": {
-        "enum": [
-          "claude",
-          "codex",
-          "antigravity"
-        ]
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,31}$"
       },
       "additionalProperties": {
         "$ref": "#/$defs/provider"
@@ -180,11 +177,7 @@
           "properties": {
             "provider": {
               "type": "string",
-              "enum": [
-                "claude",
-                "codex",
-                "antigravity"
-              ]
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             },
             "model": {
               "$ref": "#/$defs/model"
@@ -243,11 +236,7 @@
             "properties": {
               "provider": {
                 "type": "string",
-                "enum": [
-                  "claude",
-                  "codex",
-                  "antigravity"
-                ]
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
               },
               "model": {
                 "$ref": "#/$defs/model"
@@ -424,11 +413,8 @@
       "type": "object",
       "maxProperties": 16,
       "additionalProperties": {
-        "enum": [
-          "openai",
-          "anthropic",
-          "google"
-        ]
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,31}$"
       }
     },
     "backupPolicy": {
@@ -533,11 +519,7 @@
       "oneOf": [
         {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         {
           "type": "null"
@@ -585,11 +567,7 @@
       "properties": {
         "provider": {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "backup": {
           "$ref": "#/$defs/provOrNull"
@@ -622,11 +600,7 @@
       "properties": {
         "provider": {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "backup": {
           "$ref": "#/$defs/provOrNull"
@@ -656,11 +630,7 @@
       "properties": {
         "provider": {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "backup": {
           "$ref": "#/$defs/provOrNull"
@@ -711,11 +681,7 @@
       "properties": {
         "provider": {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "model": {
           "$ref": "#/$defs/model"
@@ -766,11 +732,7 @@
           "properties": {
             "provider": {
               "type": "string",
-              "enum": [
-                "claude",
-                "codex",
-                "antigravity"
-              ]
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             },
             "cells": {
               "type": "object",
@@ -800,11 +762,7 @@
           "properties": {
             "provider": {
               "type": "string",
-              "enum": [
-                "claude",
-                "codex",
-                "antigravity"
-              ]
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             },
             "cells": {
               "type": "object",
@@ -834,11 +792,7 @@
           "properties": {
             "provider": {
               "type": "string",
-              "enum": [
-                "claude",
-                "codex",
-                "antigravity"
-              ]
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             },
             "cells": {
               "type": "object",
@@ -870,11 +824,7 @@
       "properties": {
         "agent": {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "account": {
           "oneOf": [
@@ -968,11 +918,7 @@
                 },
                 "provider": {
                   "type": "string",
-                  "enum": [
-                    "claude",
-                    "codex",
-                    "antigravity"
-                  ]
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
                 },
                 "model": {
                   "$ref": "#/$defs/model"
@@ -1006,12 +952,8 @@
                   "maxLength": 64
                 },
                 "developer": {
-                  "enum": [
-                    "openai",
-                    "anthropic",
-                    "google",
-                    "unknown"
-                  ]
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
                 }
               }
             },
@@ -1057,7 +999,8 @@
               "enum": [
                 "global-agents",
                 "global-claude",
-                "global-antigravity"
+                "global-antigravity",
+                "global-orca"
               ]
             },
             "skillsDir": {
@@ -1113,11 +1056,7 @@
             },
             "provider": {
               "type": "string",
-              "enum": [
-                "claude",
-                "codex",
-                "antigravity"
-              ]
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             },
             "accountId": {
               "type": "string",
@@ -1163,11 +1102,8 @@
           ]
         },
         "provider": {
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "model": {
           "$ref": "#/$defs/model"

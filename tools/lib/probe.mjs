@@ -371,6 +371,39 @@ export function probe(opts) {
       account: { selected: acct.kind === 'orca-managed' ? { kind: 'orca-managed', id: acct.id, home: acct.home } : { kind: 'global' }, login: loginEv },
       roleHome, launchMode: { value: 'orca-worker', evidence: launchEv }, models, capabilities: caps };
   }
+  // v3.4: dynamically discover any additional Orca-installed agents (e.g. dsh, pi, omp, grok) via `orca agent models --agent <id> --json`
+  try {
+    const agRes = orca('agents'), parsed = agRes.kind === 'exit' && agRes.exitCode === 0 ? JSON.parse(agRes.stdout) : null;
+    const extraAgents = (parsed && parsed.result && Array.isArray(parsed.result.agents) ? parsed.result.agents : [])
+      .map((a) => a && a.id).filter((id) => typeof id === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(id) && !PROVIDERS.includes(id));
+    for (const id of extraAgents) {
+      const mCmd = ['agent', 'models', '--agent', id, '--json'];
+      const mRes = exec('orcaModels_' + id, mCmd, 'orca');
+      const mEv = evidence(mRes, 'orca ' + mCmd.join(' '));
+      const models = [];
+      if (mEv.state === 'observed') {
+        try {
+          const mj = JSON.parse(mRes.stdout);
+          const list = mj && mj.result && Array.isArray(mj.result.models) ? mj.result.models : [];
+          for (const m of list.slice(0, MAX_MODELS)) {
+            if (!m || typeof m.id !== 'string' || !m.id.length) continue;
+            const rawEf = Array.isArray(m.efforts) ? m.efforts.map((e) => (typeof e === 'string' ? e : e && e.value)).filter((e) => EFFORT_SET.includes(e)) : [];
+            const efforts = rawEf.length ? rawEf : ['medium'];
+            models.push({ id: m.id, efforts, developer: resolveDeveloper(m.id, cfg && cfg.developerOverrides), evidence: mEv });
+          }
+        } catch { /* ignore malformed model JSON */ }
+      }
+      const roleHome = os.homedir().split('\\').join('/');
+      const launchEv = { state: 'observed', source: 'local-probe', at: iso(), command: orcaCmd('agents'), exitCode: 0, durationMs: clampMs(agRes.durationMs), outputSha256: sha256(agRes.stdout), detail: 'Orca lists agent ' + id + '; orca orchestration worker-start --agent ' + id };
+      const caps = {};
+      for (const c of CAPS) caps[c] = c === 'code.exec' ? { state: 'declared', source: 'builtin-list', at: iso(), detail: 'orca-managed agent ' + id } : { state: 'inconclusive', source: 'local-probe', at: iso(), reason: 'not-run', durationMs: 0, detail: 'no adapter evidence path' };
+      out.providers[id] = {
+        cli: { installed: launchEv },
+        account: { selected: { kind: 'global' }, login: { ...launchEv, detail: 'Orca-managed agent ' + id + ' installed & ready' } },
+        roleHome, launchMode: { value: 'orca-worker', evidence: launchEv }, models, capabilities: caps,
+      };
+    }
+  } catch { /* keep base providers if dynamic discovery unavailable */ }
   if (cfg) {
     const names = opts.pin.skills.map((s) => s.name), sel = cfg.externalSkills.selected === 'all-pinned' ? names : cfg.externalSkills.selected;
     let canon;

@@ -1351,11 +1351,7 @@
         },
         "provider": {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "model": {
           "oneOf": [
@@ -1537,11 +1533,7 @@
       "properties": {
         "provider": {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "model": {
           "type": "string",
@@ -1862,11 +1854,7 @@
                 },
                 {
                   "type": "string",
-                  "enum": [
-                    "claude",
-                    "codex",
-                    "antigravity"
-                  ]
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
                 }
               ]
             },
@@ -1883,12 +1871,8 @@
               ]
             },
             "dev": {
-              "enum": [
-                "openai",
-                "anthropic",
-                "google",
-                "unknown"
-              ]
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             },
             "label": {
               "type": "string",
@@ -1928,11 +1912,7 @@
             },
             "provider": {
               "type": "string",
-              "enum": [
-                "claude",
-                "codex",
-                "antigravity"
-              ]
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             },
             "model": {
               "type": "string",
@@ -1940,12 +1920,8 @@
               "maxLength": 64
             },
             "dev": {
-              "enum": [
-                "openai",
-                "anthropic",
-                "google",
-                "unknown"
-              ]
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             },
             "fallback": {
               "type": "boolean"

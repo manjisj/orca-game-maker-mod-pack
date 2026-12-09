@@ -597,11 +597,7 @@
         },
         "provider": {
           "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "antigravity"
-          ]
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "model": {
           "type": "string"
@@ -610,12 +606,8 @@
           "type": "string"
         },
         "developer": {
-          "enum": [
-            "openai",
-            "anthropic",
-            "google",
-            "unknown"
-          ]
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
         },
         "account": {
           "type": "string"
@@ -1146,11 +1138,7 @@
                 },
                 "provider": {
                   "type": "string",
-                  "enum": [
-                    "claude",
-                    "codex",
-                    "antigravity"
-                  ]
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
                 },
                 "model": {
                   "type": "string"
@@ -1159,12 +1147,8 @@
                   "type": "string"
                 },
                 "developer": {
-                  "enum": [
-                    "openai",
-                    "anthropic",
-                    "google",
-                    "unknown"
-                  ]
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
                 },
                 "taskId": {
                   "type": "string"
@@ -1197,12 +1181,8 @@
                   "type": "string"
                 },
                 "developer": {
-                  "enum": [
-                    "openai",
-                    "anthropic",
-                    "google",
-                    "unknown"
-                  ]
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
                 },
                 "callId": {
                   "type": "string"
@@ -1529,12 +1509,8 @@
               "type": "string"
             },
             "developer": {
-              "enum": [
-                "openai",
-                "anthropic",
-                "google",
-                "unknown"
-              ]
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
             }
           }
         }
