@@ -135,7 +135,7 @@ const EM={
 '설치할 준비가 되었습니다':'Ready to Install','변경 계획을 계산하고 있습니다...':'Computing install plan...','설치 가능한 계획이 아직 준비되지 않았습니다':'Install plan is not ready yet',
 '버튼 한 번으로 안전 백업 · 파일 적용 · 검증까지 자동으로 진행됩니다.':'One click runs safe backup, file apply, and integrity verification.',
 '오류를 해결하거나 상단의 미리보기 새로고침을 눌러 주세요.':'Resolve errors or click Refresh Preview above.',
-'설치 시작':'Start Install','v3.6.2 적용됨':'v3.6.2 Applied','✔ 열린 세션 업데이트 전체 알림 발송 완료':'✔ Broadcast update notice sent to open sessions',
+'설치 시작':'Start Install','v3.6.3 적용됨':'v3.6.3 Applied','✔ 열린 세션 업데이트 전체 알림 발송 완료':'✔ Broadcast update notice sent to open sessions',
 '열린 세션 업데이트 알림':'Notify Open Sessions','알림 발송 중...':'Sending notices...','전체 알림 완료':'All Notified','열린 세션 다시 확인 · 알림 보내기':'Re-check & Notify Open Sessions',
 '이전 상태로 되돌리기(롤백) 명령 보기':'Show Rollback Command','마법사 닫기':'Close Wizard','설치 마법사를 안전하게 종료했습니다.':'Setup wizard closed safely.',
 '모드 · 대상':'Mode & Target','확인 · 설치':'Review & Install','프리셋 · 모델':'Presets & Models','기본 배정':'Primary','백업 설정':'Backups','스킬 · 폴더':'Skills & Folders',
@@ -406,7 +406,7 @@ const ab=DC(c,'g-ab');if(!S.installResult){const ready=S.plan?.status==='READY'&
   const ir=S.installResult.data||{};
   const hRow=DC(ab,'g-cct');
   ST(hRow,'✔ 설치가 완료되었습니다! ('+(ir.txId||'')+')','result');
-  SC(hRow,'v3.6.2 적용됨','g-bdg ok');
+  SC(hRow,'v3.6.3 적용됨','g-bdg ok');
   if(ir.modeDir)DV(ab,'설치 위치: '+ir.modeDir+(ir.backupDir?' · 이전 백업: '+ir.backupDir:''),N,'g-ds');
   const provNames=OK(S.d.providers).map(x=>PROV_KO[x]||x).join(', ');
   const extParts=['기본 3트랙'];

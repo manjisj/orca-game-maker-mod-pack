@@ -8,7 +8,7 @@
 
 > 비공식 개인용 도구입니다. Anthropic, OpenAI, Google, Orca 및 각 제품과 무관합니다.
 
-## 주요 기능 (v3.6.2)
+## 주요 기능 (v3.6.3)
 
 - **무의존 로컬 HTML 설치 마법사**: 별도 npm 패키지 설치 없이 Node.js 20 이상만으로 로컬 브라우저(`127.0.0.1` + 1회용 세션 토큰)에서 마법사를 실행합니다.
 - **1 · 2 · 3개 AI 제공자 유연 지원**: `Claude`, `Codex`, `Antigravity` 중 보유한 1개만 선택해도 단독 모드로, 2-3개를 선택하면 교차 검수·1:1 쿼터 백업 모드로 자동 구성됩니다.
@@ -59,10 +59,14 @@ node tools/cli.mjs wizard `
 
 ## 로드맵
 
-- **v3.6.2 (현재)**: 외부 스킬 팩 최신 업데이트·동적 동기화, 1-3개 제공자 통합 토글, 3·4단계 부분 되돌리기, 난이도별 자동 배정, 플로팅 툴팁
+- **v3.6.3 (현재)**: 외부 스킬 팩 최신 업데이트·동적 동기화, 1-3개 제공자 통합 토글, 3·4단계 부분 되돌리기, 난이도별 자동 배정, 플로팅 툴팁
 - **v3.6 (예정)**: 오르카가 정식 지원하는 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등)로 제공업체 확장
 
 ## 라이선스 및 출처
 
 - 본 모드 팩 코드: **MIT License** ([LICENSE](./LICENSE))
 - 외부 게임개발 스킬 팩(링크 연동): [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0, 본 저장소에 스킬 본문을 복사하지 않습니다)
+
+## Third-Party Skill Pack Attribution
+
+- Optional game-development skills are installed separately by the user directly from the official [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) repository (**Apache-2.0**) and linked without modification. No files from that repository are bundled or redistributed in this repository.

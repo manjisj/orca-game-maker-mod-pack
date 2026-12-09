@@ -225,7 +225,7 @@ export async function createWizardServer(opts){
             const npxCli=process.platform==='win32'?path.join(path.dirname(process.execPath),'node_modules','npm','bin','npx-cli.js'):null;
             const useNode=Boolean(npxCli&&fs.existsSync(npxCli));
             const cmd=useNode?process.execPath:'npx';
-            const args=useNode?[npxCli,'--yes','skills','add',src,'--all','--yes']:['--yes','skills','add',src,'--all','--yes'];
+            const args=useNode?[npxCli,'--yes','skills','add',src,'-g','--all','--yes']:['--yes','skills','add',src,'-g','--all','--yes'];
             const r=spawnSync(cmd,args,{shell:false,encoding:'utf8',timeout:120000,windowsHide:true});
             return {ok:r.status===0&&!r.error,message:(r.error?.message||r.stderr||r.stdout||'').trim().slice(0,300)};
           });
@@ -251,7 +251,7 @@ export async function createWizardServer(opts){
       const modeDir=path.join(opts.orcaHome,b.modeId).replace(/\\/g,'/');
       const bkDir=b.txId?path.join(opts.orcaHome,'.backups',b.modeId,b.txId,b.modeId).replace(/\\/g,'/'):'';
       const body=[
-        b.modeId+' mode configuration and PLAYBOOK were updated to GMMP v3.6.2.',
+        b.modeId+' mode configuration and PLAYBOOK were updated to GMMP v3.6.3.',
         'Re-read '+b.modeId+' config.json and PLAYBOOK.md on your next '+b.modeId+' action.',
         'Canonical files: '+modeDir+'/PLAYBOOK.md, '+modeDir+'/config.json',
         ...(bkDir?['Prior backup: '+bkDir]:[]),
@@ -259,7 +259,7 @@ export async function createWizardServer(opts){
       ].join('\n');
       const sent=[],failed=[];
       for(const t of targets){
-        const r=spawnSync(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v3.6.2','--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
+        const r=spawnSync(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v3.6.3','--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
         let midOut='';
         try{midOut=JSON.parse(r.stdout).result?.messageId||'';}catch{}
         if(!r.error&&r.status===0)sent.push({...t,messageId:midOut});
