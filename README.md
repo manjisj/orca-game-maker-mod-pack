@@ -1,29 +1,36 @@
-# Game Maker Mod Pack (GMMP) v3.6 for Orca
+# Game Maker Mod Pack (GMMP) v3.6.3 for Orca
 
-**English summary.** An unofficial, dependency-free Node.js 20+ coordinator mode pack and local HTML installation wizard for **Orca**, built for multi-agent game development workflows (Implementation, Planning, and Art tracks) with cross-review, optional 1:1 quota backups, atomic backup/rollback installs, and dynamic symlink integration with [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0, linked read-only without copying external skill bodies). Supports 1, 2, or 3 providers (**Claude**, **Codex**, **Antigravity**). **The wizard UI and this documentation are primarily in Korean.** This is an unofficial personal-use tool and is not affiliated with Anthropic, OpenAI, Google, or Orca.
+**English summary.** An unofficial, dependency-free Node.js 20+ coordinator mode pack and local HTML setup wizard for **Orca**, built for multi-agent game development workflows. Supports **dynamic Orca-supported AI agents** (Claude, Codex, Antigravity, DeepSeek Harness `dsh`, Pi, OMP, and more), a **built-in EN / KR language switcher** (Korean system language defaults to KR; all other languages default to EN), **Track Editor Mode** (6 built-in tracks + up to 3 custom tracks), **2D/3D Art separation & Audio slot** (Suno ToS-compliant web semi-auto ready), **router-safe personal local skills**, **1-click open-session update notices**, **10-minute idle auto-close with live countdown**, atomic backup/rollback installs, and read-only symlink integration with [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0, installed globally via `-g` and not bundled in this repo).
+
+> Unofficial personal-use tool. Not affiliated with Anthropic, OpenAI, Google, DeepSeek, or Orca.
 
 ---
 
-**게임메이커 모드 팩(GMMP) v3.6**은 오르카(Orca)에서 **구현 · 기획 · 아트** 3개 분야의 게임 개발 작업을 여러 AI 에이전트로 나눠 진행하고, 교차 검수·1:1 백업·게임개발 전문 스킬 연결을 한 번에 구성해 주는 비공식 모드 팩 및 로컬 설치 마법사입니다.
+**게임메이커 모드 팩(GMMP) v3.6.3**은 오르카(Orca)에서 게임 개발 작업을 여러 AI 에이전트 트랙으로 나눠 진행하고, 교차 검수 · 1:1 쿼터 백업 · 트랙 커스텀 편집 · 게임개발 전문 스킬 및 개인 스킬 연결을 한 번에 구성해 주는 비공식 모드 팩 및 로컬 HTML 설치 마법사입니다.
 
-> 비공식 개인용 도구입니다. Anthropic, OpenAI, Google, Orca 및 각 제품과 무관합니다.
+> 비공식 개인용 도구입니다. Anthropic, OpenAI, Google, DeepSeek, Orca 및 각 제품과 무관합니다.
 
 ## 주요 기능 (v3.6.3)
 
-- **무의존 로컬 HTML 설치 마법사**: 별도 npm 패키지 설치 없이 Node.js 20 이상만으로 로컬 브라우저(`127.0.0.1` + 1회용 세션 토큰)에서 마법사를 실행합니다.
-- **1 · 2 · 3개 AI 제공자 유연 지원**: `Claude`, `Codex`, `Antigravity` 중 보유한 1개만 선택해도 단독 모드로, 2-3개를 선택하면 교차 검수·1:1 쿼터 백업 모드로 자동 구성됩니다.
-- **빠른 설치(2단계) & 세부 설정(6단계)**:
-  - **1단계**: 모드 이름·호출어, 사용할 AI 회사 선택(끄면 제공자·역할·스킬 폴더에서 함께 제외)
-  - **2단계**: `균형형` · `절약형` · `최대 성능형` 프리셋 즉시 적용 및 현세대 모델·추론 강도 선택
-  - **3단계**: 구현·기획·아트 분야별 담당·단계 검수·최종 QA 회사 및 난이도(S/M/L)별 개별 배정, `기존 배정으로 되돌리기` 지원
-  - **4단계**: 1:1 백업 회사, 백업 추론 강도 상한, 한 줄 일괄 규칙, 칸별 백업 수동 지정
-  - **5단계**: 외부 게임개발 스킬 팩 원클릭 설치·최신 버전 확인/업데이트 및 분야별 온/오프 연결 (`.skill-lock.json` 동적 인식으로 신규 스킬·분야 자동 대응)
-  - **6단계**: 변경 요약 확인 후 자동 백업·원자적 적용·1명령 롤백 제공
+- **무의존 로컬 HTML 설치 마법사 & 상단 `EN / KR` 전환**: 별도 npm 패키지 없이 Node.js 20 이상만으로 로컬 브라우저(`127.0.0.1` + 1회용 세션 토큰)에서 실행됩니다. 시스템 언어가 한국어일 때만 `KR`, 그 외 언어는 `EN`으로 자동 시작하며 상단에서 즉시 전환할 수 있습니다.
+- **미조작 10분 자동 종료 & 상단 실시간 카운트다운**: 화면 상단에 남은 자동 종료 시간과 `↺ 리셋` 버튼이 표시되며, 클릭·키 입력 시 자동 연장되고 10분간 미조작 시 백그라운드 서버가 깔끔하게 자동 종료됩니다.
+- **오르카 정식 지원 AI 제공업체 동적 지원 (v3.4+)**: `Claude`, `Codex`, `Antigravity`는 물론 오르카가 지원하는 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등)를 환경 관측(`probe`)으로 자동 인식합니다. 1개만 켜면 단독 모드, 2개 이상이면 교차 검수 · 1:1 백업 모드로 구성됩니다.
+- **2D / 3D 아트 분리 · 2D 코드 보정 백업 · 독립 검수 오디오 슬롯 (v3.5+)**:
+  - 2D 아트와 3D 모델링·애니메이션 슬롯을 분리하고, 2D 코드 보정에도 1:1 백업을 제공합니다.
+  - 오디오(효과음 · BGM)는 제작·검수 세션을 분리하며, 수노(Suno) 등 유료 웹 구독을 약관 준수 반자동 흐름으로 협업할 수 있습니다.
+- **전용 트랙 편집 모드 (v3.6+)**:
+  - 기본 6개 트랙(난이도별 3단계: 구현 · 기획 · 2D 아트 / 단일 모델: 2D 아트 코드 보정 · 3D 모델링·애니메이션 · 오디오 제작)의 표시명과 담당 범위를 확인·수정할 수 있습니다.
+  - 4개 유형 템플릿(코드·엔진형, 문서·기획형, 시각·아트형, 오디오·미디어형)에서 **사용자 추가 트랙을 최대 3개**까지 추가할 수 있으며, **단일 모델(간단) ↔ 난이도별 3단계(단순 S · 보통 M · 복잡 L)** 전환과 `PLAYBOOK.md` 자동 반영을 지원합니다.
+- **외부 게임개발 스킬팩 전역 설치(`-g`) & 개인 보유 스킬 무개조 연결**:
+  - 공식 스킬팩(`gamedev-skills/awesome-gamedev-agent-skills`)을 전역(`-g`)으로 원클릭 설치·업데이트하고 분야별로 온/오프합니다.
+  - `~/.agents/skills/`에 직접 넣어 둔 개인 스킬도 공식 `router` 원본을 건드리지 않고 자동 감지·연결합니다.
+- **설치 완료 요약 & 열린 세션 원클릭 알림**:
+  - 설치 완료 화면에서 적용 경로, 백업 경로, 연결된 트랙·스킬 요약을 확인하고, 현재 열려 있는 동일 모드 세션들에 작업 중단 없는 상태 알림(`--type status`)을 버튼 한 번으로 발송할 수 있습니다.
 
 ## 요구 사항
 
 - **Node.js 20 이상** (외부 npm 패키지 의존성 없음)
-- **Orca** 및 사용할 AI CLI (`claude`, `codex`, `agy` 중 1개 이상)
+- **Orca** 및 사용할 AI CLI 1개 이상 (`claude`, `codex`, `agy`, `dsh` 등)
 
 ## 빠른 시작
 
@@ -34,10 +41,6 @@ cd orca-game-maker-mod-pack
 ```
 
 ### 2. 현재 PC 환경 관측 (`probe`)
-```bash
-node tools/cli.mjs probe --out "<절대경로>/observations.json"
-```
-(예: Windows PowerShell)
 ```powershell
 node tools/cli.mjs probe --out "$env:USERPROFILE\.orca\gm3-observations.json"
 ```
@@ -53,20 +56,22 @@ node tools/cli.mjs wizard `
 
 ## 안전 장치 및 원복(롤백)
 
-- 설치 버튼을 누르기 전까지 실제 `~/.orca` 폴더나 AI 스킬 폴더는 전혀 수정되지 않습니다.
+- 마지막 설치 버튼을 누르기 전까지 실제 `~/.orca` 폴더나 AI 스킬 폴더는 전혀 수정되지 않습니다.
 - 설치 시 기존 파일은 `~/.orca/.backups/<모드ID>/<트랜잭션ID>/`에 자동 백업되며, 완료 화면에 표시되는 롤백 명령 1줄로 이전 상태로 복원할 수 있습니다.
 - 외부 게임개발 스킬 원본(`~/.agents/skills`)은 읽기 전용으로 취급하며, AI 도구 폴더에는 바로가기(링크)만 연결·정리합니다.
 
-## 로드맵
+## 버전 이력
 
-- **v3.6.3 (현재)**: 외부 스킬 팩 최신 업데이트·동적 동기화, 1-3개 제공자 통합 토글, 3·4단계 부분 되돌리기, 난이도별 자동 배정, 플로팅 툴팁
-- **v3.6 (예정)**: 오르카가 정식 지원하는 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등)로 제공업체 확장
+- **v3.6.3 (현재)**: 외부 스킬팩 전역 설치(`-g`) 적용, 공개 README 출처·문서 정비
+- **v3.6.2**: 화면 상단 미조작 자동 종료 실시간 카운트다운 및 `↺ 리셋` 버튼 추가
+- **v3.6.1**: 미조작 10분 자동 종료, 상단 `EN / KR` 언어 전환(시스템 언어 자동 감지), 트랙 편집 모드 기본 단일 트랙 3종 표시 및 상하단 완료/취소 버튼 보강
+- **v3.6.0**: 전용 트랙 편집 모드(단일 ↔ 난이도별 3단계 전환), 한글 난이도 표기(`단순 S · 보통 M · 복잡 L`), `router` 무개조 개인 로컬 스킬 연결, 설치 완료 상세 요약 및 열린 세션 원클릭 업데이트 알림
+- **v3.5.0**: 2D / 3D 아트 분리, 2D 코드 보정 1:1 백업, 독립 검수 오디오 슬롯(웹 반자동 지원)
+- **v3.4.0**: 오르카 정식 지원 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등) 동적 확장
+- **v3.3.0**: 외부 스킬팩 최신 업데이트·동적 동기화, 1-3개 제공자 통합 토글, 3·4단계 부분 되돌리기, 플로팅 툴팁
 
-## 라이선스 및 출처
+## 라이선스 및 출처 (License & Attribution)
 
 - 본 모드 팩 코드: **MIT License** ([LICENSE](./LICENSE))
-- 외부 게임개발 스킬 팩(링크 연동): [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0, 본 저장소에 스킬 본문을 복사하지 않습니다)
-
-## Third-Party Skill Pack Attribution
-
-- Optional game-development skills are installed separately by the user directly from the official [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) repository (**Apache-2.0**) and linked without modification. No files from that repository are bundled or redistributed in this repository.
+- 외부 게임개발 스킬 팩 (별도 설치 · 링크 연동): [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (**Apache-2.0**)
+  - Optional game-development skills are installed separately by the user directly from the official repository and linked read-only without modification. No files from that repository are bundled or redistributed in this repository.
