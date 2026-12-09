@@ -104,9 +104,12 @@ function snapshot(opts){
     if(!x.schemas){const result=failure(x);if(opts.config)throw Object.assign(Error(),{result});findings=result.findings;}
     else{
       draft=x.C;
-      if(!opts.config&&draft.externalSkills&&draft.externalSkills.pinSha256!==meta.pinCanonicalSha256){
+      const needPin=!opts.config&&draft.externalSkills&&draft.externalSkills.pinSha256!==meta.pinCanonicalSha256;
+      const needVer=!opts.config&&draft.packVersion!==io.TOOL.version;
+      if(needPin||needVer){
         draft=structuredClone(draft);
-        draft.externalSkills.pinSha256=meta.pinCanonicalSha256;
+        if(needPin)draft.externalSkills.pinSha256=meta.pinCanonicalSha256;
+        if(needVer)draft.packVersion=io.TOOL.version;
       }
     }
   }
@@ -152,7 +155,7 @@ export async function createWizardServer(opts){
   const residue=io.sweepStagingResidue(sel.parent);
   snap.findings.push(...residue);
   if(residue.length)(opts.stderr??(s=>process.stderr.write(s)))('I61.staging-residue-kept '+residue.length+'\n');
-  const timeoutMs=opts.idleMs??opts.timeoutMs??1800000;
+  const timeoutMs=opts.idleMs??opts.timeoutMs??600000;
   let staging,active,installBusy=false,closing=false,timer,port,resolveClosed,closeReason;
   const closed=new Promise(resolve=>{resolveClosed=resolve;});
   const previous=new Map();
@@ -197,6 +200,7 @@ export async function createWizardServer(opts){
   }
   function dispatch(name,b){
     if(name==='state')return state();
+    if(name==='ping'){requireShape(keys(b,[]));return ok('PONG',{timeoutMs});}
     if(name==='probe'){
       requireShape(keys(b,[]));
       try{const next=snapshot(opts);snap=next;return state();}
@@ -247,7 +251,7 @@ export async function createWizardServer(opts){
       const modeDir=path.join(opts.orcaHome,b.modeId).replace(/\\/g,'/');
       const bkDir=b.txId?path.join(opts.orcaHome,'.backups',b.modeId,b.txId,b.modeId).replace(/\\/g,'/'):'';
       const body=[
-        b.modeId+' mode configuration and PLAYBOOK were updated to GMMP v3.6.0.',
+        b.modeId+' mode configuration and PLAYBOOK were updated to GMMP v3.6.1.',
         'Re-read '+b.modeId+' config.json and PLAYBOOK.md on your next '+b.modeId+' action.',
         'Canonical files: '+modeDir+'/PLAYBOOK.md, '+modeDir+'/config.json',
         ...(bkDir?['Prior backup: '+bkDir]:[]),
@@ -255,7 +259,7 @@ export async function createWizardServer(opts){
       ].join('\n');
       const sent=[],failed=[];
       for(const t of targets){
-        const r=spawnSync(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v3.6.0','--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
+        const r=spawnSync(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v3.6.1','--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
         let midOut='';
         try{midOut=JSON.parse(r.stdout).result?.messageId||'';}catch{}
         if(!r.error&&r.status===0)sent.push({...t,messageId:midOut});
@@ -338,7 +342,7 @@ export async function createWizardServer(opts){
       if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
       touch();
       const name=target.slice(5);
-      if(!['state','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','notify-sessions','shutdown'].includes(name))refuse(404,'E60.not-found');
+      if(!['state','ping','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','notify-sessions','shutdown'].includes(name))refuse(404,'E60.not-found');
       const allowed=name==='state'?'GET':'POST';
       if(method!==allowed)refuse(405,'E60.method',allowed);
       let b;

@@ -1,9 +1,9 @@
 {
   "tool": "gmmp-v3",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "status": "ACCEPTED release",
   "fileCount": 48,
-  "treeSha256": "d30ba381e08cc672c108dbc71a662c88a1613b59bbaf64e8d2c8bd2422c7941d",
+  "treeSha256": "7929169b0fb87c224b4093070d61d1aa028c23c3a2cf076144169c51e298271d",
   "files": [
     {
       "path": "README.md",
@@ -27,7 +27,7 @@
     },
     {
       "path": "payload/config.template.json",
-      "sha256": "72b91887b771f45835df572bb5cd73271516dd8f7a747b31430ff444dba6e015",
+      "sha256": "b5c93f72a0b1413e961f0e073f91ae309fb73ced8971c5934372d1f6ac2bf7e6",
       "bytes": 7009
     },
     {
@@ -52,8 +52,8 @@
     },
     {
       "path": "payload/wizard-ui.html",
-      "sha256": "4615d5526ad2d0f8edb2e1b18d2f22604e4837bec0b345165078312a0b8ae1a7",
-      "bytes": 77663
+      "sha256": "2862b18087d276c902d695339b684eef808faf67d3ac39c56a7084d9147e6d6d",
+      "bytes": 108396
     },
     {
       "path": "schemas/card-checkpoint.schema.json",
@@ -112,8 +112,8 @@
     },
     {
       "path": "tools/cli.mjs",
-      "sha256": "ac4a5f2bcca87bd2eb326b42b86057b0a058b6d493164707316c6e40893c4a16",
-      "bytes": 25746
+      "sha256": "9dbf272a398fc19ca3e2855d9b8527a90e0a5d2dd70c46c649bad46e21fbb910",
+      "bytes": 25745
     },
     {
       "path": "tools/lib/art-metrics.mjs",
@@ -197,7 +197,7 @@
     },
     {
       "path": "tools/lib/plan.mjs",
-      "sha256": "7800758799a9cee192d59d3b278e3b5d32e7f40976faca296e3195b99cf1431b",
+      "sha256": "a89b5feca82920c2835eeef48292711df02313eab4e0e541e4f6fde5f885aaa1",
       "bytes": 34979
     },
     {
@@ -242,8 +242,8 @@
     },
     {
       "path": "tools/lib/wizard-server.mjs",
-      "sha256": "5a691bbe22e286730be8730ac668fe471c088a2c43acca04619e51c1d24b2b30",
-      "bytes": 27394
+      "sha256": "16da29e70bf61dea2aa635f7134bf011a03c458f63835741d27e8adc79ac48d4",
+      "bytes": 27653
     }
   ]
 }

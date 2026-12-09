@@ -18,7 +18,7 @@ import { applyEdits, reach, CHANGED_NODES } from './edit-graph.mjs';
 import { listJournals } from './journal.mjs';
 
 // v3.2 (D10, D11): tool version and render recipe change together; a plan sealed by another version or recipe is B5.plan-version.
-export const TOOL_VERSION = '3.6.0';
+export const TOOL_VERSION = '3.6.1';
 export const TOOL = { name: 'gmmp-v3', version: TOOL_VERSION };
 export { RENDER_RECIPE };
 export const DEFAULT_PAYLOAD = path.join(TOOL_ROOT, 'payload');

@@ -305,7 +305,7 @@ function cmdWizard(f) {
     try{const config=readJson(f['--config']);if(modeId&&config.mode?.id!==modeId)return usage('mode ID differs from config');}
     catch(e){return usage('config unreadable');}
   }
-  return {status:'READY',exitCode:0,data:{orcaHome,observations,config:f['--config'],payload:f['--payload'],modeId,port:Number(f['--port']??0),timeoutMs:Number(f['--timeout-ms']??1800000),open:!f['--no-open']}};
+  return {status:'READY',exitCode:0,data:{orcaHome,observations,config:f['--config'],payload:f['--payload'],modeId,port:Number(f['--port']??0),timeoutMs:Number(f['--timeout-ms']??600000),open:!f['--no-open']}};
 }
 export function main(argv, deps) {
   if(argv[0]==='wizard')return env('wizard',parseWizard(argv.slice(1)));
