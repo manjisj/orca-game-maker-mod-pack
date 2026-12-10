@@ -8,7 +8,10 @@ import * as io from './engine-io.mjs';
 import * as engine from './engine.mjs';
 import { readLiveSkillCatalog } from './pin.mjs';
 import * as upd from './update-check.mjs';
+import { spawnCliSync, driveAbs } from './winexec.mjs';
 
+// Orca CLI launch: on Windows resolved by winexec.mjs (PATH x PATHEXT, no current directory, npm wrappers run directly, other wrappers skipped)
+const cliSpawn=(cmd,args,o)=>process.platform==='win32'?spawnCliSync(cmd,args,o):spawnSync(cmd,args,o);
 const presets={balanced:'균형형',economy:'절약형','max-performance':'최대 성능형'};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const ok=(status,data,findings=[])=>({status,exitCode:0,findings,data});
@@ -165,7 +168,7 @@ export async function createWizardServer(opts){
   function updateCheck(){
     if(!updOn)return Promise.resolve(ok('UPDATE',updLast));
     updFlight??=upd.checkLatest({current:io.TOOL.version,transport:updT.transport,timeoutMs:updT.timeoutMs,signal:updCtl.signal})
-      .then(r=>{updLast={...r,git:r.state==='available'&&hasGit()};return updLast;},()=>(updLast={state:'failed',reason:'network',git:false}))
+      .then(r=>{updLast={...r,git:(r.state==='available'||r.state==='major')&&hasGit()};return updLast;},()=>(updLast={state:'failed',reason:'network',git:false}))
       .finally(()=>{updFlight=null;});
     return updFlight.then(d=>ok('UPDATE',d));
   }
@@ -192,11 +195,11 @@ export async function createWizardServer(opts){
     const orcaBin=(()=>{
       if(process.platform==='win32'){
         const p=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'Programs','orca','resources','bin','orca.exe');
-        if(fs.existsSync(p))return p;
+        if(driveAbs(p)&&fs.existsSync(p))return p;
       }
       return 'orca';
     })();
-    const ps=spawnSync(orcaBin,['worktree','ps','--json'],{encoding:'utf8',shell:false,timeout:10000,windowsHide:true});
+    const ps=cliSpawn(orcaBin,['worktree','ps','--json'],{encoding:'utf8',shell:false,timeout:10000,windowsHide:true});
     if(ps.error||ps.status!==0)return {orcaBin,sessions:[],error:ps.error?.message||(ps.stderr||'orca worktree ps failed').trim()};
     let wts=[];
     try{wts=JSON.parse(ps.stdout).result?.worktrees||[];}catch{return {orcaBin,sessions:[],error:'invalid worktree ps json'};}
@@ -271,7 +274,7 @@ export async function createWizardServer(opts){
       ].join('\n');
       const sent=[],failed=[];
       for(const t of targets){
-        const r=spawnSync(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v'+io.TOOL.version,'--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
+        const r=cliSpawn(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v'+io.TOOL.version,'--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
         let midOut='';
         try{midOut=JSON.parse(r.stdout).result?.messageId||'';}catch{}
         if(!r.error&&r.status===0)sent.push({...t,messageId:midOut});
@@ -372,7 +375,7 @@ export async function createWizardServer(opts){
       if(name==='update-request'){
         requireShape(keys(b,['version'])&&typeof b.version==='string');
         if(installBusy)refuse(409,'E61.install-busy');
-        if(updLast?.state!=='available'||updLast.latest!==b.version||!/^\d{1,16}\.\d{1,16}\.\d{1,16}$/.test(b.version))refuse(409,'E63.update-stale');
+        if((updLast?.state!=='available'&&updLast?.state!=='major')||updLast.latest!==b.version||!/^\d{1,16}\.\d{1,16}\.\d{1,16}$/.test(b.version))refuse(409,'E63.update-stale');
         if(!updLast.git||!hasGit())refuse(409,'E63.update-no-git'); // re-checked at request time: the folder may have changed since the check
         closeReason='update-requested '+b.version;closing=true;clearTimeout(timer);res.once('finish',drain);res.setHeader('Connection','close');return send(200,{status:'CLOSING'});
       }

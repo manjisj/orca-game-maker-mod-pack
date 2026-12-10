@@ -1,18 +1,18 @@
-# Game Maker Mod Pack (GMMP) v3.7.0 for Orca
+# Game Maker Mod Pack (GMMP) v3.7.1 for Orca
 
-**English summary.** An unofficial, dependency-free Node.js 20+ coordinator mode pack and local HTML setup wizard for **Orca**, built for multi-agent game development workflows. Supports **dynamic Orca-supported AI agents** (Claude, Codex, Antigravity, DeepSeek Harness `dsh`, Pi, OMP, and more), a **built-in EN / KR language switcher** (Korean system language defaults to KR; all other languages default to EN), **Track Editor Mode** (6 built-in tracks + up to 3 custom tracks), **2D/3D Art separation & Audio slot** (Suno ToS-compliant web semi-auto ready), **router-safe personal local skills**, **1-click open-session update notices**, **10-minute idle auto-close with live countdown**, a **read-only update check with a one-click hand-off to a git update run by your agent session** (git clones; ZIP installs get the release link and unpack steps), atomic backup/rollback installs, and read-only symlink integration with [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0, installed globally via `-g` and not bundled in this repo).
+**English summary.** An unofficial, dependency-free Node.js 20+ coordinator mode pack and local HTML setup wizard for **Orca**, built for multi-agent game development workflows. Supports **dynamic Orca-supported AI agents** (Claude, Codex, Antigravity, DeepSeek Harness `dsh`, Pi, OMP, and more), a **built-in EN / KR language switcher** (Korean system language defaults to KR; all other languages default to EN), **Track Editor Mode** (6 built-in tracks + up to 3 custom tracks), **2D/3D Art separation & Audio slot** (Suno ToS-compliant web semi-auto ready), **router-safe personal local skills**, **1-click open-session update notices**, **10-minute idle auto-close with live countdown**, a **read-only update check with a one-click hand-off to a git update run by your agent session** (git clones, new major versions too after a warning and the release link; ZIP installs get the release link and unpack steps), atomic backup/rollback installs, and read-only symlink integration with [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0, installed globally via `-g` and not bundled in this repo).
 
 > Unofficial personal-use tool. Not affiliated with Anthropic, OpenAI, Google, DeepSeek, or Orca.
 
 ---
 
-**게임메이커 모드 팩(GMMP) v3.7.0**은 오르카(Orca)에서 게임 개발 작업을 여러 AI 에이전트 트랙으로 나눠 진행하고, 교차 검수 · 1:1 쿼터 백업 · 트랙 커스텀 편집 · 게임개발 전문 스킬 및 개인 스킬 연결을 한 번에 구성해 주는 비공식 모드 팩 및 로컬 HTML 설치 마법사입니다.
+**게임메이커 모드 팩(GMMP) v3.7.1**은 오르카(Orca)에서 게임 개발 작업을 여러 AI 에이전트 트랙으로 나눠 진행하고, 교차 검수 · 1:1 쿼터 백업 · 트랙 커스텀 편집 · 게임개발 전문 스킬 및 개인 스킬 연결을 한 번에 구성해 주는 비공식 모드 팩 및 로컬 HTML 설치 마법사입니다.
 
 > 비공식 개인용 도구입니다. Anthropic, OpenAI, Google, DeepSeek, Orca 및 각 제품과 무관합니다.
 
-## 주요 기능 (v3.7.0)
+## 주요 기능 (v3.7.1)
 
-- **업데이트 확인 & 세션 업데이트 (v3.7+)**: 설치 마법사 상단에 현재 버전과 최신 공개 릴리스를 표시하고, 새 버전이 있으면 `업데이트` 버튼으로 에이전트 세션에 git 업데이트를 맡깁니다(아래 '업데이트' 참고).
+- **업데이트 확인 & 세션 업데이트 (v3.7+)**: 설치 마법사 상단에 현재 버전과 최신 공개 릴리스를 표시하고, 새 버전이 있으면 `업데이트` 버튼으로 에이전트 세션에 git 업데이트를 맡깁니다. v3.7.1부터는 새 주 버전(예: v4)도 경고와 릴리스 링크를 보여 준 뒤 같은 버튼으로 맡길 수 있습니다(아래 '업데이트' 참고).
 - **무의존 로컬 HTML 설치 마법사 & 상단 `EN / KR` 전환**: 별도 npm 패키지 없이 Node.js 20 이상만으로 로컬 브라우저(`127.0.0.1` + 1회용 세션 토큰)에서 실행됩니다. 시스템 언어가 한국어일 때만 `KR`, 그 외 언어는 `EN`으로 자동 시작하며 상단에서 즉시 전환할 수 있습니다.
 - **미조작 10분 자동 종료 & 상단 실시간 카운트다운**: 화면 상단에 남은 자동 종료 시간과 `↺ 리셋` 버튼이 표시되며, 클릭·키 입력 시 자동 연장되고 10분간 미조작 시 백그라운드 서버가 깔끔하게 자동 종료됩니다.
 - **오르카 정식 지원 AI 제공업체 동적 지원 (v3.4+)**: `Claude`, `Codex`, `Antigravity`는 물론 오르카가 지원하는 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등)를 환경 관측(`probe`)으로 자동 인식합니다. 1개만 켜면 단독 모드, 2개 이상이면 교차 검수 · 1:1 백업 모드로 구성됩니다.
@@ -64,11 +64,16 @@ node tools/cli.mjs wizard `
 ## 업데이트
 
 - **확인만 합니다**: 설치 마법사가 열릴 때 공개 릴리스 정보를 한 번 읽기 전용으로 확인합니다(GitHub 공개 API, 5초 제한). 아무것도 내려받거나 바꾸지 않으며, `--no-update-check`로 끌 수 있습니다.
-- **업데이트 버튼**: 같은 주 버전(예: v3.x)의 새 버전이 있으면 `업데이트` 버튼이 보입니다. 누르면 마법사가 닫히고 닫힌 화면에 요청 문장이 표시됩니다. 에이전트 세션이 마법사를 실행했다면 그 세션이 이어받고, 터미널에서 직접 실행했다면 이 문장을 복사해 에이전트 세션에 붙여 넣으세요. 에이전트 세션은 먼저 폴더 경로와 버전을 확인받은 뒤 저장소의 `UPDATE.md` 절차대로 **같은 폴더**를 git으로 새 릴리스 태그로 전환합니다. 문제가 있으면 이전 커밋으로 되돌립니다. 새 폴더·백업 폴더를 만들지 않고, 사용자가 만든 파일(설정 초안, 관측 파일, 무시된 출력 등)은 지우거나 덮어쓰지 않습니다. 다만 새 릴리스에서 빠진 팩 파일은 버전 전환 과정에서 git이 지울 수 있습니다.
+- **업데이트 버튼**: 새 버전이 있으면 `업데이트` 버튼이 보입니다. v3.7.1부터는 새 주 버전(예: v4)도 마찬가지입니다.
+- **새 주 버전(예: v4)**: 버튼 옆에 `릴리스 보기` 링크(https://github.com/manjisj/orca-game-maker-mod-pack/releases)가 함께 보이고, 확인 창에 '새 주 버전은 설정과 동작이 바뀔 수 있습니다. 먼저 릴리스 노트를 읽어 주세요.' 경고와 `릴리스 노트 보기` 링크가 나옵니다. 에이전트 세션도 폴더와 버전을 확인받을 때 같은 경고와 릴리스 링크를 보여 주고, 주 버전이 바뀌는 데 대한 명확한 동의를 따로 받습니다.
+- **버튼을 누른 뒤**: 누르면 마법사가 닫히고 닫힌 화면에 요청 문장이 표시됩니다. 에이전트 세션이 마법사를 실행했다면 그 세션이 이어받고, 터미널에서 직접 실행했다면 이 문장을 복사해 에이전트 세션에 붙여 넣으세요. 에이전트 세션은 먼저 폴더 경로와 버전을 확인받은 뒤 저장소의 `UPDATE.md` 절차대로 **같은 폴더**를 git으로 새 릴리스 태그로 전환합니다. 문제가 있으면 이전 커밋으로 되돌립니다. 새 폴더·백업 폴더를 만들지 않고, 사용자가 만든 파일(설정 초안, 관측 파일, 무시된 출력 등)은 지우거나 덮어쓰지 않습니다. 다만 새 릴리스에서 빠진 팩 파일은 버전 전환 과정에서 git이 지울 수 있습니다.
 - **지원 설치 방식**: `업데이트` 버튼은 `.git` 폴더가 있는 폴더(위 `git clone`)에서만 보입니다. 세션은 이어서 원격 주소가 공식 저장소인지 확인하고, 아니면 멈춥니다. 저장소 파일을 직접 고친 경우에도 세션이 멈추고 알려 줍니다.
-- **ZIP으로 받은 경우**: 마법사는 릴리스 링크와 함께 '새 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행하세요' 안내를 보여 줍니다. 릴리스 페이지에서 새 버전 ZIP을 받아 **새 폴더**에 풀고, 그 폴더에서 위 빠른 시작 2·3단계를 실행합니다. 지금 폴더는 그대로 두며, 필요 없으면 나중에 직접 지웁니다.
-- **처음 한 번은 직접**: 이 버튼은 v3.7.0 **다음** 버전부터 도움이 됩니다. v3.6.3 이하를 `git clone`으로 받았다면 저장소 폴더에서 한 번만 `git pull`을 실행해 v3.7.0으로 올려 주세요. ZIP으로 받았다면 위 'ZIP으로 받은 경우'처럼 새 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행합니다.
-- **그 밖의 안내(`git clone` 폴더)**: 업데이트 뒤 폴더는 해당 릴리스에 고정(분리된 HEAD)됩니다. 다음 업데이트도 버튼으로 하면 되고, `git pull`을 쓰려면 먼저 업데이트 때 세션이 기록한 원래 브랜치로 `git checkout --no-overwrite-ignore "<기록된 브랜치>"`를 실행합니다(무시된 로컬 파일을 덮어쓰지 않음). 처음부터 분리된 HEAD였다면 기록된 이전 커밋(OLD)으로만 되돌릴 수 있습니다. 새 주 버전(예: v4)은 안내와 링크만 보여 줍니다. 설치된 모드 설정은 바뀌지 않으므로, 필요하면 새 마법사를 다시 실행해 적용합니다.
+- **ZIP으로 받은 경우**: 마법사는 릴리스 링크와 함께(새 주 버전도 같습니다) '새 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행하세요' 안내를 보여 줍니다. 릴리스 페이지에서 새 버전 ZIP을 받아 **새 폴더**에 풀고, 그 폴더에서 위 빠른 시작 2·3단계를 실행합니다. 지금 폴더는 그대로 두며, 필요 없으면 나중에 직접 지웁니다.
+- **설치된 버전별 안내**: 버튼은 지금 설치된 마법사의 버전에 따라 다르게 동작합니다.
+  - v3.6.3 이하를 `git clone`으로 받았다면 버튼이 없으므로, 저장소 폴더에서 한 번만 `git pull`을 실행해 최신 버전으로 올려 주세요.
+  - v3.7.0이 설치된 `git clone` 폴더에서는 마법사의 `업데이트` 버튼으로 v3.7.1(같은 주 버전)로 올릴 수 있습니다. 다만 이미 설치된 v3.7.0은 새 주 버전(예: v4)에는 버튼 없이 링크만 보여 줍니다. 이때는 릴리스 페이지를 읽은 뒤 에이전트 세션에 직접 업데이트를 요청하거나, ZIP 방식처럼 새 폴더에 받아 설치합니다.
+  - ZIP으로 받았다면 위 'ZIP으로 받은 경우'처럼 새 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행합니다.
+- **그 밖의 안내(`git clone` 폴더)**: 업데이트 뒤 폴더는 해당 릴리스에 고정(분리된 HEAD)됩니다. 다음 업데이트도 버튼으로 하면 되고, `git pull`을 쓰려면 먼저 업데이트 때 세션이 기록한 원래 브랜치로 `git checkout --no-overwrite-ignore "<기록된 브랜치>"`를 실행합니다(무시된 로컬 파일을 덮어쓰지 않음). 처음부터 분리된 HEAD였다면 기록된 이전 커밋(OLD)으로만 되돌릴 수 있습니다. 설치된 모드 설정은 바뀌지 않으므로, 필요하면 새 마법사를 다시 실행해 적용합니다.
 
 ## 안전 장치 및 원복(롤백)
 
@@ -78,7 +83,8 @@ node tools/cli.mjs wizard `
 
 ## 버전 이력
 
-- **v3.7.0 (현재)**: 설치 마법사 업데이트 확인과 `업데이트` 버튼(세션이 확인 후 git으로 같은 폴더 전환, `UPDATE.md`), 작성자·단계 검수자 세션 재사용 규칙(같은 디스패치로 다음 게이트 전달)
+- **v3.7.1 (현재)**: 새 주 버전(예: v4)도 `업데이트` 버튼으로 맡김(릴리스 링크 유지, 확인 창과 세션 확인에 주 버전 경고 추가), Windows에서 npm으로 설치한 Claude·Codex 감지와 Antigravity 로그인 확인 수정
+- **v3.7.0**: 설치 마법사 업데이트 확인과 `업데이트` 버튼(세션이 확인 후 git으로 같은 폴더 전환, `UPDATE.md`), 작성자·단계 검수자 세션 재사용 규칙(같은 디스패치로 다음 게이트 전달)
 - **v3.6.3**: 외부 스킬팩 전역 설치(`-g`) 적용, 공개 README 출처·문서 정비
 - **v3.6.2**: 화면 상단 미조작 자동 종료 실시간 카운트다운 및 `↺ 리셋` 버튼 추가
 - **v3.6.1**: 미조작 10분 자동 종료, 상단 `EN / KR` 언어 전환(시스템 언어 자동 감지), 트랙 편집 모드 기본 단일 트랙 3종 표시 및 상하단 완료/취소 버튼 보강

@@ -67,8 +67,8 @@ export function validatePayload(opts = {}) {
   for (const u of UNIQUE_SKILLS) F.push(...budgetFindings(u, rd('skills/' + u + '/SKILL.md'), 'skills/' + u + '/SKILL.md'));
   if (rd('README.md').length > 4096) F.push({ code: 'E10.readme-bytes', class: 'ERROR', message: 'README.md over 4,096 bytes' });
   if (rd('SKILL.md').length > 6144) F.push({ code: 'E10.skill-bytes', class: 'ERROR', message: 'SKILL.md over 6,144 bytes' });
-  // v3.7 (PLAN-r6 3): the session update procedure is shipped at the pack root and stays small
-  if (rd('UPDATE.md').length > 3072) F.push({ code: 'E10.update-bytes', class: 'ERROR', message: 'UPDATE.md over 3,072 bytes' });
+  // v3.7 (PLAN-r6 3): the session update procedure is shipped at the pack root and stays small; v3.7.1 adds the major-version rule (3,300)
+  if (rd('UPDATE.md').length > 3300) F.push({ code: 'E10.update-bytes', class: 'ERROR', message: 'UPDATE.md over 3,300 bytes' });
   // v3.1 (V31_PLAN 2.1, 4.5): the payload recommendation baseline must be schema-valid and pass the cross-checks (E15.baseline)
   F.push(...baselineFindings(opts.baselineBuf || rd('payload/recommendation-baseline.json')));
   if (tpl.schemaVersion !== 3) F.push({ code: 'E00.config-version', class: 'ERROR', message: 'config.template.json must be schemaVersion 3' });

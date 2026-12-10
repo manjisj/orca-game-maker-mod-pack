@@ -1,13 +1,13 @@
 {
   "tool": "gmmp-v3",
-  "version": "3.7.0",
+  "version": "3.7.1",
   "status": "ACCEPTED release",
-  "fileCount": 50,
-  "treeSha256": "35297c85a25e7dc8e6243249a089378241e142762ee756beeae941631af4297c",
+  "fileCount": 51,
+  "treeSha256": "ea98cf682a37f9454a636ef476f1562d61055ee0880f25b4e6fc1a6e43ea3d34",
   "files": [
     {
       "path": "README.md",
-      "sha256": "abbe572a8e2dbe6716d37d0fb2473f175f2ec6ba613b39e92fdf73b54583ab49",
+      "sha256": "951300448041eb5ff0faa9926107c9969da94dac6057151a3bae3c6e6a1a0584",
       "bytes": 4055
     },
     {
@@ -17,13 +17,13 @@
     },
     {
       "path": "UPDATE.md",
-      "sha256": "62f4761c6f8340887c338a60e91f42c9e8e5b6e17282df09d9b14068f62b74e3",
-      "bytes": 2967
+      "sha256": "fd4d5bfd6f9e8bbbf9640917d52981a28dff4160b9a5ae4e6e46e8674244dded",
+      "bytes": 3296
     },
     {
       "path": "build-pack.mjs",
-      "sha256": "6a6674a68c52e49e102dcfded87bd022b5b466d44871853a348895f5bb01075a",
-      "bytes": 18968
+      "sha256": "92c4f3427374145db2257e8407a999841294c5abec8cec86d3020b5e064f999b",
+      "bytes": 19012
     },
     {
       "path": "payload/PLAYBOOK.md",
@@ -32,7 +32,7 @@
     },
     {
       "path": "payload/config.template.json",
-      "sha256": "0650422d2038288ae7b2794431481a4f8c811d6ee9a85e6b6fa7d3d56d2c44ac",
+      "sha256": "17bebd38e52c58975d5303d176833cfff7df92cf9f4576be9f6fb29b46eab980",
       "bytes": 7009
     },
     {
@@ -57,8 +57,8 @@
     },
     {
       "path": "payload/wizard-ui.html",
-      "sha256": "153090097ff2a469903e60a7f8cb4c645ee08d48b37b5d41413dfadff486da1d",
-      "bytes": 115186
+      "sha256": "fe914ede96f97dcfdb9e49802f4e1cfbd20bbac2c87c0abb6df2fcbf05e00027",
+      "bytes": 115865
     },
     {
       "path": "schemas/card-checkpoint.schema.json",
@@ -202,7 +202,7 @@
     },
     {
       "path": "tools/lib/plan.mjs",
-      "sha256": "dd975f55b4692c59ec8dd55f53f5430a9e4285ab4a4cc688c842892753b86340",
+      "sha256": "5c15883d366913ef07ac762a2b7cd7bf8f6ef5fec0fde00c41d4dd5ed734c44f",
       "bytes": 34979
     },
     {
@@ -212,8 +212,8 @@
     },
     {
       "path": "tools/lib/probe.mjs",
-      "sha256": "49babbb390f954335558c6c298bd5b169918afe20902cfa1f5f2e0241d795397",
-      "bytes": 39255
+      "sha256": "df72c623f563adb54d719379e322fecde6195c5ff1217360e0fb8dbdc906268a",
+      "bytes": 40726
     },
     {
       "path": "tools/lib/recommend.mjs",
@@ -251,9 +251,14 @@
       "bytes": 5180
     },
     {
+      "path": "tools/lib/winexec.mjs",
+      "sha256": "7306831d2bb7b5e6ea6d7969c4d0efea8de87358bca5e998b39483d4a79b5351",
+      "bytes": 9748
+    },
+    {
       "path": "tools/lib/wizard-server.mjs",
-      "sha256": "916e43c0128f66423e547c596427b4180b5fc0845725f91fb5116002c5573724",
-      "bytes": 29594
+      "sha256": "56ff8d63ffcef703ca63f72757b152517aea99739bae1c9209c3e2dc7636373a",
+      "bytes": 29959
     }
   ]
 }

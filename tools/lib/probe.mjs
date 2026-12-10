@@ -11,6 +11,7 @@ import { pathState } from './fsx.mjs';
 import { drift as pinDrift } from './pin.mjs';
 import { check } from './schema-lite.mjs';
 import { TOOL } from './plan.mjs';
+import { runCli } from './winexec.mjs';
 export const MAX_MODELS = 64, MAX_MODEL_ID = 64;
 const EFFORT_SET = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** Models a schema-3 config names for provider p (allowedPool, the stored role cells of that provider, artCorrection, provider delegates), each with the efforts it names. */
@@ -100,8 +101,10 @@ export function probeInputError({ providers, accounts = {} }) {
   }
   return null;
 }
-/** Default runner: only adapter argv, no shell. */
+/** Default runner: only adapter argv, no shell. On Windows the executable is resolved by winexec.mjs (PATH x PATHEXT, no current
+ *  directory; npm .cmd wrappers run their bin target directly); elsewhere the name goes to spawnSync unchanged. */
 export function realRunner(argv, { timeoutMs, env }) {
+  if (process.platform === 'win32') return runCli(argv, { timeoutMs, env: { ...process.env, ...env } });
   const t0 = Date.now(), r = spawnSync(argv[0], argv.slice(1), { timeout: timeoutMs, env: { ...process.env, ...env }, encoding: 'utf8', windowsHide: true, shell: false });
   const durationMs = Date.now() - t0;
   if (r.error && r.error.code === 'ETIMEDOUT') return { kind: 'timeout', durationMs };
@@ -139,7 +142,7 @@ function evidence(res, command, { auth = false, text = null } = {}) {
   const at = iso();
   if (res.kind === 'not-run') return { state: 'inconclusive', source: 'local-probe', at, reason: 'not-run', durationMs: 0, command };
   if (res.kind === 'timeout') return { state: 'inconclusive', source: 'local-probe', at, reason: 'timeout', durationMs: Math.min(16000, res.durationMs), command };
-  if (res.kind === 'spawn-error') return { state: 'inconclusive', source: 'local-probe', at, reason: 'spawn-error', durationMs: clampMs(res.durationMs), command };
+  if (res.kind === 'spawn-error') return { state: 'inconclusive', source: 'local-probe', at, reason: 'spawn-error', durationMs: clampMs(res.durationMs), command, ...(res.detail ? { detail: String(res.detail).slice(0, 500) } : {}) };
   if (res.kind === 'not-found') return { state: 'missing', source: 'local-probe', at, command, reason: 'not-found', exitCode: null, durationMs: clampMs(res.durationMs) };
   if (res.exitCode !== 0) return { state: 'missing', source: 'local-probe', at, command, reason: auth ? 'auth-required' : 'nonzero-exit', exitCode: res.exitCode, durationMs: clampMs(res.durationMs) };
   if (auth) {
@@ -202,7 +205,7 @@ export function parseClaudeSettingsModels(text) {
 /** Orca `account list --json`: the antigravity sign-in state. agy has no auth subcommand, so this is its only login evidence. */
 export function antigravityLoginFromOrca(res, command, acct = { kind: 'global' }) {
   const at = iso(), dur = clampMs(res.durationMs || 0), tag = 'no-native-auth-cli: agy has no auth subcommand; ';
-  if (res.kind !== 'exit') return { state: 'inconclusive', source: 'local-probe', at, reason: res.kind === 'timeout' ? 'timeout' : res.kind === 'spawn-error' ? 'spawn-error' : 'not-run', durationMs: res.kind === 'timeout' ? Math.min(16000, res.durationMs) : dur, command, detail: tag + 'Orca CLI unavailable (' + res.kind + ')' };
+  if (res.kind !== 'exit') return { state: 'inconclusive', source: 'local-probe', at, reason: res.kind === 'timeout' ? 'timeout' : res.kind === 'spawn-error' ? 'spawn-error' : 'not-run', durationMs: res.kind === 'timeout' ? Math.min(16000, res.durationMs) : dur, command, detail: (tag + 'Orca CLI unavailable (' + res.kind + ')' + (res.detail ? '; ' + res.detail : '')).slice(0, 500) };
   if (res.exitCode !== 0) return { state: 'inconclusive', source: 'local-probe', at, reason: 'spawn-error', durationMs: dur, command, detail: tag + 'Orca CLI exited ' + res.exitCode };
   let ag;
   try { const j = JSON.parse(res.stdout); ag = isMap(j) && isMap(j.result) ? j.result.antigravity : undefined; } catch { ag = undefined; }
@@ -217,10 +220,14 @@ export function antigravityLoginFromOrca(res, command, acct = { kind: 'global' }
     if (!bound) return { state: 'inconclusive', source: 'local-probe', at, reason: 'parse-error', durationMs: dur, command, detail: tag + 'managed account ' + String(acct.id).slice(0, 128) + ' is not bound to the current Antigravity account' };
     if (ag.chatAgySignedOut === false) return { state: 'observed', source: 'local-probe', at, command, exitCode: 0, durationMs: dur, outputSha256: sha256(res.stdout), detail: 'Orca account list: managed antigravity account ' + String(acct.id).slice(0, 128) + ' is the active, signed-in current account' };
     if (ag.chatAgySignedOut === true) return { state: 'missing', source: 'local-probe', at, command, reason: 'auth-required', exitCode: 0, durationMs: dur, detail: 'Orca account list: managed antigravity account is active but signed out' };
+    // card-v371-wincli-02 addendum: some Orca builds omit chatAgySignedOut; an installed agy with this bound current account then counts as signed in
+    if (ag.chatAgySignedOut === undefined || ag.chatAgySignedOut === null) return { state: 'observed', source: 'local-probe', at, command, exitCode: 0, durationMs: dur, outputSha256: sha256(res.stdout), detail: 'Orca account list: managed antigravity account ' + String(acct.id).slice(0, 128) + ' is the active current account; chatAgySignedOut was not reported by this Orca' };
     return { state: 'inconclusive', source: 'local-probe', at, reason: 'parse-error', durationMs: dur, command, detail: tag + 'sign-in state not reported' };
   }
   const signedIn = ag.chatAgySignedOut === false && Boolean(isMap(ag.currentAccount) && ag.currentAccount.email);
   if (signedIn) return { state: 'observed', source: 'local-probe', at, command, exitCode: 0, durationMs: dur, outputSha256: sha256(res.stdout), detail: 'Orca account list: antigravity agyInstalled, chatAgySignedOut false, current account present' };
+  const flagAbsent = ag.chatAgySignedOut === undefined || ag.chatAgySignedOut === null;
+  if (flagAbsent && isMap(ag.currentAccount) && typeof ag.currentAccount.email === 'string' && ag.currentAccount.email.length > 0) return { state: 'observed', source: 'local-probe', at, command, exitCode: 0, durationMs: dur, outputSha256: sha256(res.stdout), detail: 'Orca account list: antigravity agyInstalled, current account present; chatAgySignedOut was not reported by this Orca' };
   if (ag.chatAgySignedOut === true || !isMap(ag.currentAccount) || !ag.currentAccount.email) return { state: 'missing', source: 'local-probe', at, command, reason: 'auth-required', exitCode: 0, durationMs: dur, detail: 'Orca account list: antigravity is signed out or has no current account' };
   return { state: 'inconclusive', source: 'local-probe', at, reason: 'parse-error', durationMs: dur, command, detail: tag + 'sign-in state not reported' };
 }
