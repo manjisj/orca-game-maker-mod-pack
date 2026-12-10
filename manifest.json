@@ -1,33 +1,38 @@
 {
   "tool": "gmmp-v3",
-  "version": "3.6.3",
+  "version": "3.7.0",
   "status": "ACCEPTED release",
-  "fileCount": 48,
-  "treeSha256": "31b98a6fc31f423dfb1f3ef7c07c001a22210c3e9d78e429cbda956f0eaeb02c",
+  "fileCount": 50,
+  "treeSha256": "35297c85a25e7dc8e6243249a089378241e142762ee756beeae941631af4297c",
   "files": [
     {
       "path": "README.md",
-      "sha256": "a4962d1b941784b876fbd630085eef910948809f1fdf50a5ac7603ee2c32224b",
-      "bytes": 3645
+      "sha256": "abbe572a8e2dbe6716d37d0fb2473f175f2ec6ba613b39e92fdf73b54583ab49",
+      "bytes": 4055
     },
     {
       "path": "SKILL.md",
-      "sha256": "8106dad3044abf07f351731e4b3110af95fa6c14f5d33231e6e2d89d29cf8af6",
-      "bytes": 5966
+      "sha256": "ef7ff8094620df7f7840a0fd7408f5626f9f33b063a9b9a6693eeddd76f3e886",
+      "bytes": 6122
+    },
+    {
+      "path": "UPDATE.md",
+      "sha256": "62f4761c6f8340887c338a60e91f42c9e8e5b6e17282df09d9b14068f62b74e3",
+      "bytes": 2967
     },
     {
       "path": "build-pack.mjs",
-      "sha256": "c7259a0ebf7b65bd33c2941084a6415d5f52df5186aa2c0769b97095f57eae5a",
-      "bytes": 18714
+      "sha256": "6a6674a68c52e49e102dcfded87bd022b5b466d44871853a348895f5bb01075a",
+      "bytes": 18968
     },
     {
       "path": "payload/PLAYBOOK.md",
-      "sha256": "2b1f53af62ab960fca9bff10b3b2eace3d7d216416006903520e66fbb54291f7",
-      "bytes": 8901
+      "sha256": "b4a2e698241c8a198f78a8709512cdec2fe1982e49a12f6d85f1af507b8a3e10",
+      "bytes": 9273
     },
     {
       "path": "payload/config.template.json",
-      "sha256": "bac14ded288856d5c37773e10233bd25cbc7322237098e457dea1cdcf80c7a23",
+      "sha256": "0650422d2038288ae7b2794431481a4f8c811d6ee9a85e6b6fa7d3d56d2c44ac",
       "bytes": 7009
     },
     {
@@ -52,8 +57,8 @@
     },
     {
       "path": "payload/wizard-ui.html",
-      "sha256": "18008e5008166fc384c47efb24832b2ff647b6e6b476341b182c0e71498e0fc5",
-      "bytes": 109479
+      "sha256": "153090097ff2a469903e60a7f8cb4c645ee08d48b37b5d41413dfadff486da1d",
+      "bytes": 115186
     },
     {
       "path": "schemas/card-checkpoint.schema.json",
@@ -62,8 +67,8 @@
     },
     {
       "path": "schemas/config.schema.json",
-      "sha256": "2f1e847c677c4fb2d2ed0b28812a4f6c09725c712310c14c4939fdd5632608fe",
-      "bytes": 36273
+      "sha256": "bbcff5ff9ea8f5d04e095dc5a81be2f1e982702f72a4ad5235e8a15ae099ee3c",
+      "bytes": 36274
     },
     {
       "path": "schemas/config.v2.schema.json",
@@ -112,8 +117,8 @@
     },
     {
       "path": "tools/cli.mjs",
-      "sha256": "9dbf272a398fc19ca3e2855d9b8527a90e0a5d2dd70c46c649bad46e21fbb910",
-      "bytes": 25745
+      "sha256": "8e7eb6faa6c04da3b0bff20c516b733c4c140b8eea7782f2dc25fb5ef0c78223",
+      "bytes": 25830
     },
     {
       "path": "tools/lib/art-metrics.mjs",
@@ -197,7 +202,7 @@
     },
     {
       "path": "tools/lib/plan.mjs",
-      "sha256": "be677cd0dadc22ac4d2141a669ce9cee6b669e491105eb16dcdafc7c932a51ad",
+      "sha256": "dd975f55b4692c59ec8dd55f53f5430a9e4285ab4a4cc688c842892753b86340",
       "bytes": 34979
     },
     {
@@ -241,9 +246,14 @@
       "bytes": 32811
     },
     {
+      "path": "tools/lib/update-check.mjs",
+      "sha256": "b049e26ecd61518daffd2d2903a6e1d7450fc8954853bd909e07a40892493bf8",
+      "bytes": 5180
+    },
+    {
       "path": "tools/lib/wizard-server.mjs",
-      "sha256": "4ddb6f9ef61ba48660c2741b23eef2e0a00234318d264285b3a490d23a2f1c82",
-      "bytes": 27663
+      "sha256": "916e43c0128f66423e547c596427b4180b5fc0845725f91fb5116002c5573724",
+      "bytes": 29594
     }
   ]
 }

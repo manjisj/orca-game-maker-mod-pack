@@ -7,6 +7,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import * as io from './engine-io.mjs';
 import * as engine from './engine.mjs';
 import { readLiveSkillCatalog } from './pin.mjs';
+import * as upd from './update-check.mjs';
 
 const presets={balanced:'균형형',economy:'절약형','max-performance':'최대 성능형'};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -157,6 +158,17 @@ export async function createWizardServer(opts){
   if(residue.length)(opts.stderr??(s=>process.stderr.write(s)))('I61.staging-residue-kept '+residue.length+'\n');
   const timeoutMs=opts.idleMs??opts.timeoutMs??600000;
   let staging,active,installBusy=false,closing=false,timer,port,resolveClosed,closeReason;
+  // v3.7 update check (PLAN-r6 1-2): on only when the CLI passes updateCheck:true (embedded tests may pass {transport,hasGit,timeoutMs}); read-only
+  const updOn=opts.updateCheck===true||object(opts.updateCheck),updT=object(opts.updateCheck)?opts.updateCheck:{},updCtl=new AbortController();
+  const hasGit=()=>typeof updT.hasGit==='function'?updT.hasGit()===true:typeof updT.hasGit==='boolean'?updT.hasGit:fs.existsSync(path.join(io.TOOL_ROOT,'.git'));
+  let updLast=updOn?null:{state:'off'},updFlight=null;
+  function updateCheck(){
+    if(!updOn)return Promise.resolve(ok('UPDATE',updLast));
+    updFlight??=upd.checkLatest({current:io.TOOL.version,transport:updT.transport,timeoutMs:updT.timeoutMs,signal:updCtl.signal})
+      .then(r=>{updLast={...r,git:r.state==='available'&&hasGit()};return updLast;},()=>(updLast={state:'failed',reason:'network',git:false}))
+      .finally(()=>{updFlight=null;});
+    return updFlight.then(d=>ok('UPDATE',d));
+  }
   const closed=new Promise(resolve=>{resolveClosed=resolve;});
   const previous=new Map();
   function detach(why){
@@ -168,14 +180,14 @@ export async function createWizardServer(opts){
   }
   function retire(why){if(active)io.removeChild(staging,detach(why).seq);}
   function drain(){
-    clearTimeout(timer);
+    clearTimeout(timer);updCtl.abort();
     const force=setTimeout(()=>server.closeAllConnections(),2000);
     server.close(()=>{clearTimeout(force);try{io.closeStaging(staging);}finally{resolveClosed(closeReason);}});
     server.closeIdleConnections();
   }
   function close(reason='shutdown'){if(!closing){closeReason=reason;closing=true;drain();}return closed;}
   function touch(){clearTimeout(timer);if(timeoutMs)timer=setTimeout(()=>close('idle'),timeoutMs);}
-  function state(){return ok('OK',{...snap.data,session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},snap.findings);}
+  function state(){return ok('OK',{...snap.data,version:io.TOOL.version,toolRoot:io.TOOL_ROOT.replace(/\\/g,'/'),update:{enabled:updOn,releasesUrl:upd.RELEASES_URL},session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},snap.findings);}
   function discoverModeSessions(modeId){
     const orcaBin=(()=>{
       if(process.platform==='win32'){
@@ -251,7 +263,7 @@ export async function createWizardServer(opts){
       const modeDir=path.join(opts.orcaHome,b.modeId).replace(/\\/g,'/');
       const bkDir=b.txId?path.join(opts.orcaHome,'.backups',b.modeId,b.txId,b.modeId).replace(/\\/g,'/'):'';
       const body=[
-        b.modeId+' mode configuration and PLAYBOOK were updated to GMMP v3.6.3.',
+        b.modeId+' mode configuration and PLAYBOOK were updated to GMMP v'+io.TOOL.version+'.',
         'Re-read '+b.modeId+' config.json and PLAYBOOK.md on your next '+b.modeId+' action.',
         'Canonical files: '+modeDir+'/PLAYBOOK.md, '+modeDir+'/config.json',
         ...(bkDir?['Prior backup: '+bkDir]:[]),
@@ -259,7 +271,7 @@ export async function createWizardServer(opts){
       ].join('\n');
       const sent=[],failed=[];
       for(const t of targets){
-        const r=spawnSync(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v3.6.3','--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
+        const r=spawnSync(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v'+io.TOOL.version,'--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
         let midOut='';
         try{midOut=JSON.parse(r.stdout).result?.messageId||'';}catch{}
         if(!r.error&&r.status===0)sent.push({...t,messageId:midOut});
@@ -342,7 +354,7 @@ export async function createWizardServer(opts){
       if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
       touch();
       const name=target.slice(5);
-      if(!['state','ping','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','notify-sessions','shutdown'].includes(name))refuse(404,'E60.not-found');
+      if(!['state','ping','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','notify-sessions','update-check','update-request','shutdown'].includes(name))refuse(404,'E60.not-found');
       const allowed=name==='state'?'GET':'POST';
       if(method!==allowed)refuse(405,'E60.method',allowed);
       let b;
@@ -355,6 +367,14 @@ export async function createWizardServer(opts){
         if(closing)refuse(503,'E60.closing');
         try{b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}catch{refuse(400,'E60.body-json');}
         if(!object(b))refuse(400,'E60.body-json');
+      }
+      if(name==='update-check'){requireShape(keys(b,[]));return send(200,await updateCheck());}
+      if(name==='update-request'){
+        requireShape(keys(b,['version'])&&typeof b.version==='string');
+        if(installBusy)refuse(409,'E61.install-busy');
+        if(updLast?.state!=='available'||updLast.latest!==b.version||!/^\d{1,16}\.\d{1,16}\.\d{1,16}$/.test(b.version))refuse(409,'E63.update-stale');
+        if(!updLast.git||!hasGit())refuse(409,'E63.update-no-git'); // re-checked at request time: the folder may have changed since the check
+        closeReason='update-requested '+b.version;closing=true;clearTimeout(timer);res.once('finish',drain);res.setHeader('Connection','close');return send(200,{status:'CLOSING'});
       }
       if(name==='shutdown'){requireShape(keys(b,[]));closeReason='shutdown';closing=true;clearTimeout(timer);res.once('finish',drain);res.setHeader('Connection','close');return send(200,{status:'CLOSING'});}
       send(200,dispatch(name,b));

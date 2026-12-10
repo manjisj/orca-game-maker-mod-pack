@@ -30,7 +30,7 @@ function listFiles(dir, base = '') {
 }
 /** Release file set: [packPath, sourcePath]. */
 export function releaseFiles() {
-  const f = [['README.md', 'README.md'], ['SKILL.md', 'SKILL.md'], ['build-pack.mjs', 'build-pack.mjs']];
+  const f = [['README.md', 'README.md'], ['SKILL.md', 'SKILL.md'], ['UPDATE.md', 'UPDATE.md'], ['build-pack.mjs', 'build-pack.mjs']];
   for (const r of listFiles('payload')) f.push(['payload/' + r, 'payload/' + r]);
   for (const r of listFiles('skills')) f.push(['skills/' + r, 'skills/' + r]);
   for (const r of listFiles('tools')) f.push(['tools/' + r, 'tools/' + r]);
@@ -67,11 +67,13 @@ export function validatePayload(opts = {}) {
   for (const u of UNIQUE_SKILLS) F.push(...budgetFindings(u, rd('skills/' + u + '/SKILL.md'), 'skills/' + u + '/SKILL.md'));
   if (rd('README.md').length > 4096) F.push({ code: 'E10.readme-bytes', class: 'ERROR', message: 'README.md over 4,096 bytes' });
   if (rd('SKILL.md').length > 6144) F.push({ code: 'E10.skill-bytes', class: 'ERROR', message: 'SKILL.md over 6,144 bytes' });
+  // v3.7 (PLAN-r6 3): the session update procedure is shipped at the pack root and stays small
+  if (rd('UPDATE.md').length > 3072) F.push({ code: 'E10.update-bytes', class: 'ERROR', message: 'UPDATE.md over 3,072 bytes' });
   // v3.1 (V31_PLAN 2.1, 4.5): the payload recommendation baseline must be schema-valid and pass the cross-checks (E15.baseline)
   F.push(...baselineFindings(opts.baselineBuf || rd('payload/recommendation-baseline.json')));
   if (tpl.schemaVersion !== 3) F.push({ code: 'E00.config-version', class: 'ERROR', message: 'config.template.json must be schemaVersion 3' });
   // v3.3: the template packVersion is a 3.3.x version equal to the tool version, and the template carries no backupPolicy
-  if (typeof tpl.packVersion !== 'string' || !/^3\.6\.\d+(-[0-9A-Za-z.-]+)?$/.test(tpl.packVersion) || tpl.packVersion !== TOOL.version) F.push({ code: 'E00.pack-version', class: 'ERROR', message: 'config.template.json packVersion ' + tpl.packVersion + ' is not the tool version ' + TOOL.version });
+  if (typeof tpl.packVersion !== 'string' || !/^3\.7\.\d+(-[0-9A-Za-z.-]+)?$/.test(tpl.packVersion) || tpl.packVersion !== TOOL.version) F.push({ code: 'E00.pack-version', class: 'ERROR', message: 'config.template.json packVersion ' + tpl.packVersion + ' is not the tool version ' + TOOL.version });
   if (tpl.backupPolicy !== undefined) F.push({ code: 'E00.config-schema', class: 'ERROR', message: 'config.template.json must not carry a backupPolicy (engine default: no cap)' });
   // RO-01 non-duplication: no 160-byte window of a pinned external SKILL.md body (read-only canonical root) appears in any shipped text file
   const nd = nonDuplication(pin, releaseFiles().filter(([p]) => TEXT.test(p)).map(([p, s]) => [p, rd(s)]));

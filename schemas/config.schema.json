@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://local.invalid/gmmp/v3/config.schema.json",
-  "title": "GMMP v3.6 mode config.json (schemaVersion 3)",
+  "title": "GMMP v3.7 mode config.json (schemaVersion 3)",
   "description": "Installed config bytes never contain planHash or cell provenance (origin) outside derived.backupCells. install is null in the template and in a recommend draft. derived is output-only (written by renderConfig from the sealed preimage.recommendation.backupCells; ignored on input). Cross-object rules (pool completeness and uniqueness, placements, eligibility) are rules (SCHEMAS.md 12-13), not schema. v3.2: optional backupPolicy (absent = v3.1 resolution); packVersion 3.1.x or 3.2.x; an installed derived backup cell may carry origin derived-capped, override or override-unranked (derivedCell).",
   "type": "object",
   "additionalProperties": false,
@@ -27,7 +27,7 @@
     },
     "packVersion": {
       "type": "string",
-      "pattern": "^3\\.[123456]\\.\\d+(-[0-9A-Za-z.-]+)?$"
+      "pattern": "^3\\.[1234567]\\.\\d+(-[0-9A-Za-z.-]+)?$"
     },
     "mode": {
       "type": "object",

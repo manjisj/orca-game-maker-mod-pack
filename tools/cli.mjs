@@ -287,6 +287,7 @@ function cmdBuildPack(f) {
 function parseWizard(args) {
   const options = Object.fromEntries(['orca-home','config','observations','mode-id','port','timeout-ms','payload'].map(k => [k, {type:'string'}]));
   options['no-open'] = {type:'boolean'};
+  options['no-update-check'] = {type:'boolean'};
   try {
     const {values,tokens} = parseOptions({options,args,tokens:true});
     if (tokens.length !== Object.keys(values).length) return usage('duplicate wizard flag');
@@ -305,7 +306,7 @@ function cmdWizard(f) {
     try{const config=readJson(f['--config']);if(modeId&&config.mode?.id!==modeId)return usage('mode ID differs from config');}
     catch(e){return usage('config unreadable');}
   }
-  return {status:'READY',exitCode:0,data:{orcaHome,observations,config:f['--config'],payload:f['--payload'],modeId,port:Number(f['--port']??0),timeoutMs:Number(f['--timeout-ms']??600000),open:!f['--no-open']}};
+  return {status:'READY',exitCode:0,data:{orcaHome,observations,config:f['--config'],payload:f['--payload'],modeId,port:Number(f['--port']??0),timeoutMs:Number(f['--timeout-ms']??600000),open:!f['--no-open'],updateCheck:!f['--no-update-check']}};
 }
 export function main(argv, deps) {
   if(argv[0]==='wizard')return env('wizard',parseWizard(argv.slice(1)));

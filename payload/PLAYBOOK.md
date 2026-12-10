@@ -1,4 +1,4 @@
-# {{MODE_ID}} coordinator PLAYBOOK (GMMP v3.6)
+# {{MODE_ID}} coordinator PLAYBOOK (GMMP v3.7)
 
 ## 1. Activation and boundaries
 - Act only when the user types a trigger listed in `config.json` next to this file. An explanation request is not a start approval.
@@ -26,7 +26,7 @@
 3. Before `worker-start` durably record: a start intent (intentId, role, specSha256, outcome pending), the role in status `intent`, `started: true`. Then `orca orchestration worker-start --spec-file <specPath> --worktree current --agent <provider> --task-title "gmmp <cardId> <intentId>" --model <cell.model> --effort <cell.effort>`; keep the request ID. Cell: primary `tracks.<t>.<role>.cells.<T>`, backup `derived.backupCells.<t>.<role>.cells.<T>`; `finalQa: null` = stage reviewer cell, fresh session; promoted art = L cells. Record `roles[].route`.
 4. `ready`: receipt model and effort equal the cell = running; different = `worker-stop`, pause, ask the user. Concise exit 0: confirm with `worker-show --full`; no model evidence = unverified, pause, its output never counts. `failed`: proven-not-launched only without residue. `outcome_unknown`: reconcile by `--retry-request` or the title marker; no new start, backup or paid call meanwhile.
 5. The spec names track, tier, goal, acceptance criteria and the mode-skill path. Never paste skill bodies.
-6. Keep one stage reviewer per card: send the next gate with `worker-start --spec-file <gatePath> --worktree current --terminal <handle>` before `autoReleaseAt`. A cell change starts a fresh reviewer from the judge record (criteria, open defects, revision).
+6. One writer and one stage reviewer per card, from the first gate to the last. After a verdict (fix or re-review) and for the next gate, send to the same dispatch: `orca orchestration send --to dispatch:<latest dispatch id> --subject <topic> --body-file <specPath>`; a closed session reopens with its context (record the new dispatch id and confirm the model on `worker-show --full`). Start a fresh session only for final QA, a cell change (tier escalation or backup), or a worker that is lost, stopped or out of quota; that successor follows the fencing rule and starts from the judge record (criteria, open defects, revision).
 7. Settled only on `released`, `already_released` or a settled `worker-stop`. `auto_scheduled`, `retained`, `release_pending`, `release_unknown`, `stop_unknown` and `fenced_only` are not settlement.
 
 ## 5. Verdicts, FIX and escalation
