@@ -7,6 +7,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import * as io from './engine-io.mjs';
 import * as engine from './engine.mjs';
 import { readLiveSkillCatalog } from './pin.mjs';
+import { renumberTrackIds } from './tracks.mjs';
 import * as upd from './update-check.mjs';
 import { spawnCliSync, driveAbs } from './winexec.mjs';
 
@@ -95,7 +96,8 @@ function installedSkillsOf(pin){
   const root=expandHome(pin?.canonicalRoot||'');
   return (pin?.skills||[]).filter(s=>fs.existsSync(path.join(root,s.name,'SKILL.md'))).map(s=>s.name);
 }
-function snapshot(opts){
+// v3.7.2: scanRoots = the extra skill roots the page asked for last (scan-skills); undefined = the roots of the loaded config
+function snapshot(opts,scanRoots){
   const base=io.readBase(opts);
   if(!base.pl)throw Object.assign(Error(),{result:failure(base)});
   const {pl}=base;
@@ -117,6 +119,10 @@ function snapshot(opts){
       }
     }
   }
+  // v3.7.2: v3.7.1 accepted a repeated customTracks id (its wizard made one after a delete). The draft the page opens gets the later use renumbered,
+  // so such a config can be upgraded; the page says which ids changed (data.renumberedTracks).
+  let renumberedTracks=[];
+  if(draft&&Array.isArray(draft.customTracks)&&new Set(draft.customTracks.map(t=>t&&t.id)).size!==draft.customTracks.length){draft=structuredClone(draft);renumberedTracks=renumberTrackIds(draft);}
   if(opts.config&&modeId&&draft.mode.id!==modeId)throw Object.assign(Error(),{result:failure({usage:'mode ID differs from config'})});
   const mode=draft?.mode??{id:modeId,displayName:'',triggers:[]};
   const LEGACY_CODEX=/^gpt-(6\.1-(sol|astra)|6-(sol|astra)|[0-5]\.)/,SKIP_CODEX=/^(gpt-reserve|codex-auto-review)$/;
@@ -139,11 +145,11 @@ function snapshot(opts){
     }
     return [p,list];
   }));
-  const cat=readLiveSkillCatalog(pl.pin);
+  const cat=readLiveSkillCatalog(pl.pin,{orcaHome:opts.orcaHome,extraRoots:scanRoots??draft?.externalSkills?.extraRoots});
   const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
-  const data={draft,existingConfig:draft,mode:{...mode,source:draft?(opts.config?'config':'installed'):'none'},upgrade:!!draft&&fs.existsSync(path.join(opts.orcaHome,mode.id,'config.json')),
+  const data={draft,existingConfig:draft,renumberedTracks,mode:{...mode,source:draft?(opts.config?'config':'installed'):'none'},upgrade:!!draft&&fs.existsSync(path.join(opts.orcaHome,mode.id,'config.json')),
     observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
-    pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
+    pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
     presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft})).evaluation:null};
   return {base,configPath,data,findings};
 }
@@ -160,7 +166,10 @@ export async function createWizardServer(opts){
   snap.findings.push(...residue);
   if(residue.length)(opts.stderr??(s=>process.stderr.write(s)))('I61.staging-residue-kept '+residue.length+'\n');
   const timeoutMs=opts.idleMs??opts.timeoutMs??600000;
-  let staging,active,installBusy=false,closing=false,timer,port,resolveClosed,closeReason;
+  let staging,active,installBusy=false,closing=false,timer,port,resolveClosed,closeReason,scanRoots;
+  // v3.7.2: system and personal skill candidates of the current scan roots, as the page shows them (read-only scan, skillsets.mjs)
+  const skillScan=()=>{const cat=readLiveSkillCatalog(snap.base.pl.pin,{orcaHome:opts.orcaHome,extraRoots:scanRoots??snap.data.draft?.externalSkills?.extraRoots});
+    return {customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[]};};
   // v3.7 update check (PLAN-r6 1-2): on only when the CLI passes updateCheck:true (embedded tests may pass {transport,hasGit,timeoutMs}); read-only
   const updOn=opts.updateCheck===true||object(opts.updateCheck),updT=object(opts.updateCheck)?opts.updateCheck:{},updCtl=new AbortController();
   const hasGit=()=>typeof updT.hasGit==='function'?updT.hasGit()===true:typeof updT.hasGit==='boolean'?updT.hasGit:fs.existsSync(path.join(io.TOOL_ROOT,'.git'));
@@ -218,8 +227,15 @@ export async function createWizardServer(opts){
     if(name==='ping'){requireShape(keys(b,[]));return ok('PONG',{timeoutMs});}
     if(name==='probe'){
       requireShape(keys(b,[]));
-      try{const next=snapshot(opts);snap=next;return state();}
+      try{const next=snapshot(opts,scanRoots);snap=next;return state();}
       catch(e){if(e.result)return {...e.result,data:{draft:null}};throw e;}
+    }
+    if(name==='scan-skills'){
+      requireShape(keys(b,['extraRoots'])&&Array.isArray(b.extraRoots)&&b.extraRoots.length<=4&&new Set(b.extraRoots).size===b.extraRoots.length
+        &&b.extraRoots.every(r=>typeof r==='string'&&r.length>=2&&r.length<=260&&/^(~\/|[A-Za-z]:\/|\/)./.test(r)));
+      scanRoots=b.extraRoots.slice();
+      const data=skillScan();Object.assign(snap.data,data);
+      return ok('SCANNED',data);
     }
     if(name==='install-skill-pack'){
       if(installBusy)refuse(409,'E61.install-busy');
@@ -253,6 +269,7 @@ export async function createWizardServer(opts){
         snap.data.skillCatalog=cat.skills;
         snap.data.installedSkills=cat.installedSkills;
         snap.data.liveSkillMeta=liveSkillMeta;
+        Object.assign(snap.data,skillScan()); // a freshly installed pack skill is no longer a personal candidate
         const missingCount=cat.skills.length-cat.installedSkills.length;
         if(!res.ok)return {status:'ERROR',exitCode:70,findings:[{code:'E62.skill-pack-install',class:'ERROR',message:res.message||'skill pack installation failed'}],data:{installedSkills:cat.installedSkills,pinSkills:snap.data.pinSkills,skillCatalog:cat.skills,liveSkillMeta,alreadyLatest:false,total:cat.skills.length,missingCount,source}};
         return ok('INSTALLED',{installedSkills:cat.installedSkills,pinSkills:snap.data.pinSkills,skillCatalog:cat.skills,liveSkillMeta,alreadyLatest,total:cat.skills.length,missingCount,source});
@@ -357,7 +374,7 @@ export async function createWizardServer(opts){
       if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
       touch();
       const name=target.slice(5);
-      if(!['state','ping','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','notify-sessions','update-check','update-request','shutdown'].includes(name))refuse(404,'E60.not-found');
+      if(!['state','ping','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','notify-sessions','update-check','update-request','shutdown'].includes(name))refuse(404,'E60.not-found');
       const allowed=name==='state'?'GET':'POST';
       if(method!==allowed)refuse(405,'E60.method',allowed);
       let b;

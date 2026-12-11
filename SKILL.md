@@ -22,7 +22,7 @@ Each step shows one recommended table and exactly two answers: `그대로 확정
 Unregistered models (Q2): if any `unregisteredModels[]` entry has `permissionRequired`, ask ONE question for all: `(보류)` keeps `lookupConsent: not-asked`; `공식 문서 조회 허용` sets `granted`, then you (not the CLI) read the vendor's official model page and write `placements[]` with `source: official-doc` and `ref`; `직접 순서 지정` writes `source: user` placements; `순위에서 제외` writes `declined[]`. The last two set `lookupConsent: denied`. Never ask again once answered. An unranked model is never auto-picked, but a cell may be set to it by hand (`직접·미등록`).
 
 ## Q2 preset preview (read-only)
-Before answering Q2, `preset-preview --config-draft C --observations O --preset balanced|economy|max-performance [--payload P]` prints `data.preview.summaryKo` without writing C. Exit 0/2 shows preview; 64/70 shows finding. Then ask Q2 again (`그대로 확정` or `원하는 칸만 수정`).
+Before answering Q2, `preset-preview --config-draft C --observations O --preset balanced|economy|max-performance [--payload P]` prints `data.preview.summaryKo` without writing C. Exit 0/2 shows preview; 64/70 shows finding. Then ask Q2 again (the same two answers).
 
 ## Presets and backup rules
 `preset-apply --observations O --preset P (--config-draft C | --q1 Q) [--reset-manual] [--out F]`: show `manual` and its conflicts. `backup-rule --config-draft C --observations O (--rule "<rule>" | --clear-cap G) [--pin-all] [--out F]`: caps or per-cell backups.
@@ -37,10 +37,10 @@ Evidence: only `observed` is verified; `declared`/`inconclusive` raise W1; `miss
 - Exit 5 STALE: plan again. Exit 4 LOCKED: wait. Exit 6: `rollback --orca-home H --mode-id M --break-stale-lock <lockId>`, then plan again. Rollback of a committed install needs `--tx <txId>`; exit 3 = a changed path was preserved, ask the user.
 
 ## Changes after install
-`partial-edit --orca-home H --mode-id M --edit E.json --observations O --out <out>/edit.json`, E.json = `{"edits":[{"pointer":"/tracks/art/owner/cells/L","value":{"model":"...","effort":"high"}}]}`. Roots: mode id, name, triggers, `/providers/<p>` (account, allowedPool), `/tracks/<t>/<role>/provider|backup|cells[/<T>]`, `/tracks/<t>/finalQa`, `/artCorrection[/provider|model|effort]`, `/toolDelegates[/<i>[/route/model|effort]]`, `/recommendationPolicy`, `/backupPolicy[/overrides/<o>/model|effort]`, homes, skill selection, routing, runtime, developer overrides. Pool shrink: round 1 returns `data.suggestedEdits {baseSha256, edits}`; after the user accepts, submit that one file (round 2); a changed base is STALE. Approve the page with `install`.
+`partial-edit --orca-home H --mode-id M --edit E.json --observations O --out <out>/edit.json`, E.json = `{"edits":[{"pointer":"/tracks/art/owner/cells/L","value":{"model":"...","effort":"high"}}]}`. Roots: mode id, name, triggers, `/providers/<p>` (account, allowedPool), `/tracks/<t>/<role>/provider|backup|cells[/<T>]`, `/tracks/<t>/finalQa`, `/artCorrection[/provider|model|effort]`, `/toolDelegates[/<i>[/route/model|effort]]`, `/recommendationPolicy`, `/backupPolicy[/overrides/<o>/model|effort]`, `/art3d[/<f>]`, `/audioProduction[/<f>]`, `/customTracks[/<i>[/<f>]]`, homes, skill selection, routing, runtime, developer overrides. Pool shrink: round 1 returns `data.suggestedEdits {baseSha256, edits}`; after the user accepts, submit that one file (round 2); a changed base is STALE. Approve the page with `install`.
 
 ## Post-update open-session notice
-After installing/updating a mode, check open user/coordinator sessions via `orca worktree ps --json` (exclude workers, daily checks, current session) and send each a non-interrupting `orca orchestration send --to <addr> --type status` with summary, canonical `PLAYBOOK.md`/`config.json`, prior backup path, and no-new-approval notice.
+After a mode install/update, list open user/coordinator sessions via `orca worktree ps --json` (not workers, daily checks or this session) and send each a non-interrupting `orca orchestration send --to <addr> --type status`: summary, canonical `PLAYBOOK.md`/`config.json`, prior backup path, no new approval.
 
 ## Never
 Run `orca account select`, write outside the candidate scope, look up model docs without `granted`, migrate a v2.x mode, copy external skill bodies, or commit and push without a separate user instruction.

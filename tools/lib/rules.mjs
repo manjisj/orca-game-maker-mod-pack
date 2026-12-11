@@ -7,6 +7,7 @@ import { canonical, eq, hashCanonical, sha256 } from './canonical-json.mjs';
 import { resolveDeveloper } from './developer.mjs';
 import { UNIQUE_SKILLS } from './bytes.mjs';
 import { TOOL_ROOT } from './paths.mjs';
+import { extraTrackFindings } from './tracks.mjs';
 import { TRACKS, TIERS, QA_TIERS, sortU, listMsg, resolveCells, unregisteredOf, unregisteredFindings, capFindings, b1Findings, configErrors, placementErrors,
   poolFindings, w3Findings, sortF, e05, usedProviders, loadBaseline, normPath, accountFindings, linkedOf } from './recommend.mjs';
 let shippedBaseline = null;
@@ -93,7 +94,9 @@ export function evaluate31(cfg, obs, bl) {
   const early = [...configErrors(cfg).F, ...placementErrors(cfg, bl)];
   if (early.length) return { early: true, findings: sortF(early), rec: null };
   const res = resolveCells(cfg, obs, bl), U = unregisteredOf(cfg, obs, bl), ov = overlapsOf(cfg, res);
-  const F = [...b1Findings(cfg, obs), ...poolFindings(cfg, obs, bl, res), ...capFindings(cfg, obs), ...unregisteredFindings(U), ...ov.F, ...artChecks(cfg, res), ...delegateChecks(cfg), ...w3Findings(cfg), ...policyInfo(cfg, res)];
+  const F = [...b1Findings(cfg, obs), ...poolFindings(cfg, obs, bl, res), ...capFindings(cfg, obs), ...unregisteredFindings(U), ...ov.F, ...artChecks(cfg, res), ...delegateChecks(cfg), ...w3Findings(cfg), ...policyInfo(cfg, res),
+    // v3.7.2: extra tracks (art3d, audio, customTracks): ids, provider references, resolvable cells; [] for a config without one
+    ...extraTrackFindings(cfg)];
   const strip = (a) => a.map(({ filled, ...x }) => x);
   return { early: false, findings: sortF(F), res, rec: { baselineVersion: bl.baselineVersion, baselineSha256: sha256(canonical(bl)), cells: strip(res.cells), backupCells: strip(res.backupCells), delegateCells: strip(res.delegateCells),
     clamps: res.clamps, unregistered: U, suggestions: res.suggestions, overlaps: ov.recs } };

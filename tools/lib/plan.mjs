@@ -7,18 +7,20 @@ import path from 'node:path';
 import { canonical, sha256Buf, hashCanonical, eq, clone, byUtf8, sha256 } from './canonical-json.mjs';
 import { check } from './schema-lite.mjs';
 import { baselineCheck } from './recommend.mjs';
-import { budgetFindings, toLf, UNIQUE_SKILLS, SUMMARY_MAX } from './bytes.mjs';
+import { budgetFindings, toLf, UNIQUE_SKILLS, SUMMARY_MAX, RENDERED_SKILLS, hasPackMarker } from './bytes.mjs';
 import { physical, checkWrite, joinP, parentOf, leafOf, pathKey, cmpKey, within, nfcLower, TOOL_ROOT, fwd, isCandidateMode, scopeRoot, expandHome } from './paths.mjs';
 import { pathState, tryFsId, LINK_KIND } from './fsx.mjs';
 import { evaluate31, evaluateFull, sortFindings, dedupe } from './rules.mjs';
-import { MSG_MAX } from './recommend.mjs';
-import { renderSummary, renderPlaybook, renderEntry, renderQuick, renderConfig, overLimitMessage, E12, RENDER_RECIPE } from './render.mjs';
+import { MSG_MAX, listMsg } from './recommend.mjs';
+import { renderSummary, renderPlaybook, playbookFit, renderEntry, renderQuick, renderModeSkill, renderConfig, overLimitMessage, E12, RENDER_RECIPE } from './render.mjs';
 import { drift as pinDrift, readLiveSkillCatalog } from './pin.mjs';
-import { applyEdits, reach, CHANGED_NODES } from './edit-graph.mjs';
+import { skillSetsOf, skillNames, skillLines, MAX_PER_ROOT } from './skillsets.mjs';
+import { extraTracks } from './gates.mjs';
+import { applyEdits, reachFor, CHANGED_NODES } from './edit-graph.mjs';
 import { listJournals } from './journal.mjs';
 
 // v3.2 (D10, D11): tool version and render recipe change together; a plan sealed by another version or recipe is B5.plan-version.
-export const TOOL_VERSION = '3.7.1';
+export const TOOL_VERSION = '3.7.2';
 export const TOOL = { name: 'gmmp-v3', version: TOOL_VERSION };
 export { RENDER_RECIPE };
 export const DEFAULT_PAYLOAD = path.join(TOOL_ROOT, 'payload');
@@ -56,17 +58,28 @@ function orderedEntries(modeId) {
   out.push({ rel: 'prompts', file: false }, { rel: 'prompts/quick-command.txt', file: true });
   return out;
 }
-export function renderFiles(cfg, installId, pl, modeDir, obsBuf, rec) {
+export function renderFiles(cfg, installId, pl, modeDir, obsBuf, rec, skills = null) {
   const m = new Map();
-  m.set('PLAYBOOK.md', Buffer.from(renderPlaybook(text(pl, 'payload/PLAYBOOK.md'), cfg), 'utf8'));
+  m.set('PLAYBOOK.md', Buffer.from(renderPlaybook(text(pl, 'payload/PLAYBOOK.md'), cfg, skills), 'utf8'));
   m.set('config.json', Buffer.from(renderConfig(cfg, installId, rec), 'utf8'));
   m.set('observations.json', obsBuf);
-  for (const s of UNIQUE_SKILLS) m.set('skills/' + s + '/SKILL.md', Buffer.from(text(pl, 'skills/' + s + '/SKILL.md'), 'utf8'));
+  for (const s of UNIQUE_SKILLS) m.set('skills/' + s + '/SKILL.md', Buffer.from(RENDERED_SKILLS.includes(s) ? renderModeSkill(text(pl, 'skills/' + s + '/SKILL.md'), cfg, modeDir, skills) : text(pl, 'skills/' + s + '/SKILL.md'), 'utf8'));
   m.set('skills/' + cfg.mode.id + '/SKILL.md', Buffer.from(renderEntry(text(pl, 'payload/entry-skill.template.md'), cfg, modeDir), 'utf8'));
   m.set('prompts/quick-command.txt', Buffer.from(renderQuick(text(pl, 'payload/prompts/quick-command.txt'), cfg), 'utf8'));
   return m;
 }
 const fileState = (b) => ({ state: 'file', sha256: sha256Buf(b), bytes: b.length });
+/** v3.7.2: tells the owner when the generated extra-track section was shortened to fit the PLAYBOOK hard limit (render.mjs playbookFit, tracks.mjs
+ *  FIT_LEVELS). INFO while every track line still carries its review order and owner model; WARN at the last level, where the owner models are
+ *  on the page no longer (they stay in config.json derived.extraTracks). Nothing when the full section fits or the config has no extra track. */
+export function shortenedFindings(fit, path) {
+  if (!fit.shortened) return [];
+  const last = fit.level === fit.levels - 1, n = fit.level + '/' + (fit.levels - 1);
+  return [last
+    ? { code: 'W5.playbook-shortened', class: 'WARN', message: 'PLAYBOOK.md extra-track section shortened to fit the byte limit (level ' + n + '): the owner models are not on the page, only in config.json derived.extraTracks; ' + SHORTEN_HINT, path }
+    : { code: 'I10.playbook-shortened', class: 'INFO', message: 'PLAYBOOK.md extra-track section shortened to fit the byte limit (level ' + n + '): dropped ' + fit.dropped.join(', ') + '; the review order and owner model of every track stay on the page; ' + SHORTEN_HINT, path }];
+}
+const SHORTEN_HINT = 'fewer personal skills or extra tracks bring the full section back';
 
 /** Mode folder classification (TX-08). */
 export function inspectModeFolder(dir, modeId) {
@@ -136,29 +149,43 @@ function scopeFindings(cfg, orcaHome, linkPaths, pin) {
  *  Desired links that are absent get a link op. Previous links that are no longer desired (a removed home, a deselected skill, the old
  *  entry after a mode-id change) are retired: the entry link when it still points at this mode's stub, an external link only when this
  *  mode's committed journal created it and no other committed mode depends on it. Every retired path is in base.links, so it is locked. */
-function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = []) {
+function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState = 'ok') {
   const canonRoot = physical(expandHome(pin.canonicalRoot)), pinList = pin.skills.map((s) => s.name);
   const allNames = liveSkills.length ? liveSkills : pinList;
   const validNames = [...new Set([...pinList, ...liveSkills])];
-  const selOf = (c) => {
-    const base = c.externalSkills.selected === 'all-pinned' ? allNames : c.externalSkills.selected.filter((n) => validNames.includes(n));
-    const custom = Array.isArray(c.externalSkills.custom) ? c.externalSkills.custom.filter((n) => fs.existsSync(joinP(joinP(canonRoot, n), 'SKILL.md'))) : [];
-    return [...new Set([...base, ...custom])];
-  };
-  const sel = selOf(cfg);
+  const selOf = (c) => (c.externalSkills.selected === 'all-pinned' ? allNames : c.externalSkills.selected.filter((n) => validNames.includes(n)));
+  // v3.7.2 (skillsets.mjs): the skills outside the pack that are on. System skills are on unless listed in externalSkills.systemOff, personal skills
+  // only when picked in externalSkills.custom. Both get the same link as a pack skill; the link target is the folder in the scan root that has it.
+  const setsOf = (c) => skillSetsOf(c, { pin, official: validNames, orcaHome });
+  const extraOf = (st) => [...st.system, ...st.personal].map((x) => ({ name: x.name, target: x.target, kind: 'external', group: x.group }));
+  const samePlace = (a, b) => { try { return cmpKey(physical(a)) === cmpKey(physical(b)); } catch { return false; } };
+  const sel = selOf(cfg), sets = setsOf(cfg);
   const links = [], findings = [], linkOps = [], unlinkOps = [], deps = [], desired = new Set();
+  for (const r of sets.roots) if (!r.canonical && r.state !== 'ok') findings.push({ code: 'W4.skill-root', class: 'WARN', message: 'extra skill root ignored (' + r.state + ')', path: String(r.path).slice(0, 260) });
+  for (const r of sets.roots) if (r.truncated) findings.push({ code: 'W4.skill-root', class: 'WARN', message: 'skill root truncated: it holds more than ' + MAX_PER_ROOT + ' skills (or too many other folders); a skill after the cut, by name, is neither on nor offered', path: String(r.path).slice(0, 260) });
+  for (const n of sets.missing) findings.push({ code: 'W4.skill-missing', class: 'WARN', message: 'picked personal skill is in no scan root (not linked, not listed)', path: joinP(canonRoot, n) });
+  // a skill named like this mode (its entry link has that name in every AI folder) or like a mode skill is never switched on
+  for (const x of sets.reserved) findings.push({ code: 'W4.skill-name', class: 'WARN', message: x.group + ' skill has the name of this mode or of one of its mode skills (not linked, not listed); rename the skill folder to use it', path: x.target });
+  // a picked name that is a system skill follows the system switch; the approval page lists it apart from the personal skills (render.mjs skillChoices)
+  for (const x of sets.pickedSystem) findings.push({ code: 'I22.skill-system', class: 'INFO', message: 'picked skill is a system skill: it follows the system switch (externalSkills.systemOff), the personal priority does not apply', path: x.target });
+  const onLine = skillLines(skillNames(sets))[0];
+  if (onLine) findings.push({ code: 'I22.skill-sets', class: 'INFO', message: onLine.length - 2 > MSG_MAX ? onLine.slice(2, MSG_MAX - 1) + '...' : onLine.slice(2) });
   for (const h of cfg.homes.allowlist) {
     let dir;
     try { dir = physical(h.skillsDir); } catch { continue; }
     const want = [];
     if (h.links.includes('entry')) want.push({ name: cfg.mode.id, target: joinP(modeDir, 'skills/' + cfg.mode.id), kind: 'entry' });
-    if (h.links.includes('external')) for (const n of sel) want.push({ name: n, target: joinP(canonRoot, n), kind: 'external' });
+    if (h.links.includes('external')) { for (const n of sel) want.push({ name: n, target: joinP(canonRoot, n), kind: 'external' }); want.push(...extraOf(sets)); }
     for (const w of want) {
       const p = joinP(dir, w.name), prior = pathState(p), key = pathKey(p);
       desired.add(cmpKey(p));
       let own = 'none';
       if (prior.state === 'link') own = cmpKey(prior.target) === cmpKey(w.target) ? (w.kind === 'entry' ? 'this-mode' : 'shared-canonical') : 'foreign';
       else if (prior.state !== 'absent') own = 'foreign';
+      // v3.7.2: a system or personal skill that this path already reaches (the folder itself when the home is a scan root, or another link that
+      // resolves to it) needs nothing. A system skill path held by anything else is left as it is without a finding (owner decision 2): Orca or
+      // the agent keeps its own copy there. A personal skill keeps the W4.foreign warning.
+      if (w.group && own === 'foreign' && (samePlace(p, w.target) || w.group === 'system')) continue;
       links.push({ path: p, lockKey: key, prior, ownership: own, homeId: h.id });
       if (own === 'none') linkOps.push({ op: 'link', dest: p, lockKey: key, prior: { state: 'absent' }, expected: { state: 'link', linkKind: LINK_KIND, target: w.target } });
       if (own === 'foreign') findings.push(w.kind === 'entry' ? { code: 'B4.entry-foreign', class: 'BLOCK', message: 'the entry link path is held by a foreign item', path: p } : { code: 'W4.foreign', class: 'WARN', message: 'foreign item at an external skill path (left untouched)', path: p });
@@ -177,20 +204,36 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = []) {
         && m.lockKey === key && cmpKey(m.dest) === cmpKey(p) && m.expected && cmpKey(m.expected.target) === cmpKey(target) && m.createdId && m.createdId.dev === id.dev && m.createdId.ino === id.ino));
     };
     const othersNeed = (key) => committed.some((j) => !ours.has(j.modeId) && j.linkDeps.some((d) => d.lockKey === key));
+    // v3.7.2: links of the previous system and personal skills; a picked skill whose folder is gone had its link at the canonical root
+    const ps = setsOf(pc), hadExtra = [...extraOf(ps), ...ps.missing.map((n) => ({ name: n, target: joinP(canonRoot, n), kind: 'external', group: 'personal' }))];
+    // v3.7.2: every external link a committed journal of this mode created is a retirement candidate as well. The scan above only sees what is
+    // on disk now, so the link of a skill whose folder has disappeared since (a system skill is on without being named in the config) would
+    // otherwise stay behind for good. Such a candidate is retired only on the same evidence as any other link: still the link that journal made.
+    const made = committed.filter((j) => ours.has(j.modeId)).flatMap((j) => j.linkDeps.filter((d) => d.relation === 'created').map((d) => ({ name: leafOf(d.path), target: d.target, kind: 'external', journal: true, at: cmpKey(parentOf(d.path)) })));
+    // review V1: such a journal-only candidate is "no longer on" only as far as the skills lock can be read. Without it (missing, or not JSON for
+    // this one plan) an upstream-added pack skill and a system skill known only by its lock source look like unpicked personal skills, so their
+    // links would be retired now and made again by the next plan. While the lock is unreadable a candidate is therefore kept when its skill
+    // folder is still there and its AI folder still links external skills; one W4.skill-lock finding names what was kept.
+    const isSkill = (t) => { try { return fs.statSync(joinP(t, 'SKILL.md')).isFile(); } catch { return false; } };
+    const linkedNow = new Set(cfg.homes.allowlist.filter((h) => h.links.includes('external')).flatMap((h) => { try { return [cmpKey(physical(h.skillsDir))]; } catch { return []; } }));
+    const lockKept = [];
     for (const h of pc.homes.allowlist) {
       let dir;
       try { dir = physical(h.skillsDir); } catch { continue; }
       const had = [];
       if (h.links.includes('entry')) had.push({ name: pid, target: joinP(prev.dir, 'skills/' + pid), kind: 'entry' });
-      if (h.links.includes('external')) for (const n of selOf(pc)) had.push({ name: n, target: joinP(canonRoot, n), kind: 'external' });
+      if (h.links.includes('external')) { for (const n of selOf(pc)) had.push({ name: n, target: joinP(canonRoot, n), kind: 'external' }); had.push(...hadExtra, ...made.filter((m) => m.at === cmpKey(dir))); }
       for (const w of had) {
         const p = joinP(dir, w.name);
         if (desired.has(cmpKey(p)) || links.some((l) => cmpKey(l.path) === cmpKey(p))) continue;
-        const prior = pathState(p), key = pathKey(p), isOurs = prior.state === 'link' && cmpKey(prior.target) === cmpKey(w.target);
+        // a system or personal skill link is compared by where it leads: the scan reports the physical folder, a link may spell the same place differently
+        const prior = pathState(p), key = pathKey(p), isOurs = prior.state === 'link' && (cmpKey(prior.target) === cmpKey(w.target) || (!!w.group && samePlace(prior.target, w.target)));
+        if (w.journal && !(isOurs && createdByUs(key, p, prior.target))) continue; // gone, replaced or re-made by someone else: not this mode's link any more
+        if (w.journal && lockState !== 'ok' && linkedNow.has(cmpKey(dir)) && isSkill(w.target)) { lockKept.push(w.name); continue; }
         let own = prior.state === 'absent' ? 'none' : isOurs ? 'this-mode' : 'foreign';
         if (isOurs && w.kind === 'external') {
           if (unreadable || othersNeed(key)) { own = 'shared-canonical'; findings.push({ code: 'I21.shared-link-kept', class: 'INFO', message: 'retired link kept: another committed mode depends on it (or a journal is unreadable)', path: p }); }
-          else if (!createdByUs(key, p, w.target)) own = 'shared-canonical';
+          else if (!createdByUs(key, p, prior.target)) own = 'shared-canonical';
         }
         // review r3 #6: the approved retirement carries the link's immutable identity (for an external link this equals the creating
         // mutation's createdId, checked above); install compares it with the on-disk entry right before removal
@@ -200,10 +243,55 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = []) {
         if (own === 'this-mode') unlinkOps.push({ op: 'unlink', dest: p, lockKey: key, prior, expected: { state: 'absent' }, expectedId });
       }
     }
+    if (lockKept.length) {
+      findings.push({ code: 'W4.skill-lock', class: 'WARN', message: skillLockMessage(lockState, lockKept.length, [...new Set(lockKept)].sort(byUtf8)), path: fwd(expandHome(pin.lockFile || '')).slice(0, 260) });
+    }
   }
-  return { links, findings, linkOps, unlinkOps, deps, selected: sel, canonRoot };
+  return { links, findings, linkOps, unlinkOps, deps, selected: sel, canonRoot, skills: skillNames(sets) };
 }
 
+/** N1 (v3.7.2): the W4.skill-lock message. listMsg keeps it within MSG_MAX however long the names are, and the tail always stays. */
+export function skillLockMessage(lockState, count, names) {
+  return listMsg('skills lock ' + lockState + ': ' + count + ' link(s) this mode made are left as they are: ', names, '; without the lock it cannot be told whether these skills are still on; plan again once the lock is readable');
+}
+/** v3.7.2 (card-v372-02 DESIGN 2.3): ownership of skills/worker-routing/SKILL.md and skills/mode-settings/SKILL.md is content-based. An absent file is
+ *  free; a regular file is a pack file only when bytes.mjs hasPackMarker finds PACK_MARKER right after its front matter; any other file blocks
+ *  before any write. No journal, version or folder identity is read, so upgrades with an old config, rename rollback, copies and syncs behave alike.
+ *  A directory or link at the file path stays E13.owned-path (folderOps) on the target folder and is also B4.mode-skill-link (fix round 1, both
+ *  folders). Other files in the folder are never read. */
+function packFileFindings(f) {
+  if (!f || f.state !== 'v3-same') return [];
+  const out = [];
+  for (const n of RENDERED_SKILLS) {
+    const rel = 'skills/' + n + '/SKILL.md', st = f.entries[rel], p = joinP(f.path, rel);
+    // fix round 1 (impl review card02-01): every ancestor inside the mode folder and the leaf are checked before the marker is read and before any
+    // operation is scheduled. A link (junction or symlink) at skills, at skills/<n> or at SKILL.md, or a folder or special item at SKILL.md, blocks
+    // the plan (zero operations) for the target folder and for the old folder of a rename, so nothing is backed up, moved or removed through a link.
+    const shape = linkShape(f, n);
+    if (shape) { out.push({ code: 'B4.mode-skill-link', class: 'BLOCK', message: shape.what + ' in the mode folder: ' + (shape.link ? LINK_HINT : LEAF_HINT), path: shape.path }); continue; }
+    if (!st || st.state !== 'file') continue;
+    let ok = false;
+    try { ok = hasPackMarker(fs.readFileSync(p)); } catch { ok = false; }
+    if (!ok) out.push({ code: 'B4.mode-skill-foreign', class: 'BLOCK', message: rel + ' in the mode folder is not a GMMP pack file (no pack marker after its front matter); move it intact to a folder outside the mode folder, then plan again / 이 파일은 GMMP가 쓴 파일이 아닙니다. 내용을 바꾸지 말고 모드 폴더 밖으로 옮긴 뒤 다시 계획하세요.', path: p });
+  }
+  return out;
+}
+const LINK_HINT = 'This plan stopped before changing the linked path; keep the shared folder as it is, take the link out of the mode folder (or put an ordinary folder there), then plan again / 이 계획은 링크로 이어진 경로를 바꾸기 전에 멈췄습니다. 공유 폴더는 그대로 두고 모드 폴더 안의 링크를 빼거나 일반 폴더로 바꾼 뒤 다시 계획하세요.';
+const LEAF_HINT = 'it is not a file. This plan stopped before changing it; move it intact to a folder outside the mode folder, then plan again / 파일 자리에 다른 항목이 있어 이 계획은 그것을 바꾸기 전에 멈췄습니다. 내용을 바꾸지 말고 모드 폴더 밖으로 옮긴 뒤 다시 계획하세요.';
+/** fix round 1: the first link on the way to skills/<n>/SKILL.md inside the mode folder (skills, skills/<n>), else a link, folder or special item at the
+ *  leaf, as {what, path}; null when the path is ordinary (absent parts included). entries come from inspectModeFolder (lstat, links never followed). */
+export function linkShape(f, n) {
+  const rel = 'skills/' + n + '/SKILL.md';
+  for (const r of ['skills', 'skills/' + n]) {
+    const s = f.entries[r] || pathState(joinP(f.path, r));
+    if (s.state === 'link') return { what: 'link at ' + r, path: joinP(f.path, r), link: true };
+    if (s.state !== 'dir-present') return null; // absent (or a file, which holds nothing below it): no path through a link
+  }
+  const s = f.entries[rel] || pathState(joinP(f.path, rel));
+  if (s.state === 'link') return { what: 'link at ' + rel, path: joinP(f.path, rel), link: true };
+  if (s.state === 'dir-present' || s.state === 'other') return { what: (s.state === 'dir-present' ? 'folder' : 'special item') + ' at ' + rel, path: joinP(f.path, rel), link: false };
+  return null;
+}
 /** Operations for the mode folder: first install, per-file update, or (rename) a new folder plus retirement of the old one. */
 function folderOps(modeId, modeDir, folder, rendered, key) {
   const ops = [], findings = [];
@@ -305,13 +393,15 @@ export function buildFromInputs(args) {
   const others = otherModes(orcaHome, [modeId, previousModeId].filter(Boolean));
   const prevFolder = oldFolder || (folder.state === 'v3-same' ? folder : null);
   const liveCat = readLiveSkillCatalog(pl.pin);
-  const lp = planLinks(cfg, pl.pin, modeDir, prevFolder ? { config: prevFolder.config, dir: prevFolder.path } : null, orcaHome, liveCat.liveSkillNames);
+  const lp = planLinks(cfg, pl.pin, modeDir, prevFolder ? { config: prevFolder.config, dir: prevFolder.path } : null, orcaHome, liveCat.liveSkillNames, liveCat.lockState);
   const extra = [...lp.findings, ...scopeFindings(cfg, orcaHome, lp.links.map((l) => l.path), pl.pin)];
   if (folder.state === 'foreign') extra.push({ code: 'B4.' + folder.reason, class: 'BLOCK', message: 'mode folder is foreign (' + folder.reason + ')', path: modeDir });
   if (previousModeId && folder.state !== 'absent') extra.push({ code: 'B4.mode-id-collision', class: 'BLOCK', message: 'new mode id folder already exists', path: modeDir });
   if (others.ids.includes(modeId)) extra.push({ code: 'B4.mode-id-collision', class: 'BLOCK', message: 'mode id ' + modeId + ' is used by another mode' });
   for (const t of cfg.mode.triggers) if (others.triggers.includes(nfcLower(t))) extra.push({ code: 'B4.trigger-collision', class: 'BLOCK', message: 'trigger ' + t + ' is used by another mode' });
   for (const l of lp.links) if (leafOf(l.path) === modeId && l.ownership === 'foreign' && !lp.findings.some((f) => f.path === l.path)) extra.push({ code: 'B4.entry-foreign', class: 'BLOCK', message: 'entry link path is foreign', path: l.path });
+  // v3.7.2: the two templated mode skills are new in 3.7.2; a file at their path without PACK_MARKER is someone else's (BLOCK, zero operations)
+  extra.push(...packFileFindings(folder), ...packFileFindings(oldFolder));
   // RO-09 drift of the canonical trees (aggregate digests: skill named, files not identified)
   const dr = pinDrift(pl.pin, lp.canonRoot, lp.selected);
   for (const n of dr.drift) extra.push({ code: 'W4.drift', class: 'WARN', message: 'canonical skill tree differs from the pin; files not identified (no per-file baseline)', path: joinP(lp.canonRoot, n) });
@@ -323,9 +413,9 @@ export function buildFromInputs(args) {
   const baseFolders = [folder, ...(oldFolder ? [oldFolder] : [])].map((f) => { const { config, v30, ...rest } = f; return rest; });
   const base = { modeFolders: baseFolders, links: lp.links, otherModes: others };
   const installId = hashCanonical({ modeId, kind, base, inputs }).slice(0, 16);
-  const rendered = renderFiles(cfg, installId, pl, modeDir, ob.buf, rec);
-  const budget = [...budgetFindings('playbook', rendered.get('PLAYBOOK.md'), joinP(modeDir, 'PLAYBOOK.md')), ...budgetFindings('entry', rendered.get('skills/' + modeId + '/SKILL.md'), joinP(modeDir, 'skills/' + modeId + '/SKILL.md')),
-    ...budgetFindings('quick', rendered.get('prompts/quick-command.txt')), ...UNIQUE_SKILLS.flatMap((s) => budgetFindings(s, rendered.get('skills/' + s + '/SKILL.md')))];
+  const rendered = renderFiles(cfg, installId, pl, modeDir, ob.buf, rec, lp.skills);
+  const budget = [...shortenedFindings(playbookFit(text(pl, 'payload/PLAYBOOK.md'), cfg, lp.skills), joinP(modeDir, 'PLAYBOOK.md')), ...budgetFindings('playbook', rendered.get('PLAYBOOK.md'), joinP(modeDir, 'PLAYBOOK.md'), { installed: true }), ...budgetFindings('entry', rendered.get('skills/' + modeId + '/SKILL.md'), joinP(modeDir, 'skills/' + modeId + '/SKILL.md')),
+    ...budgetFindings('quick', rendered.get('prompts/quick-command.txt')), ...UNIQUE_SKILLS.flatMap((s) => budgetFindings(s, rendered.get('skills/' + s + '/SKILL.md'), joinP(modeDir, 'skills/' + s + '/SKILL.md'), { installed: true }))];
   let ops = [], opFind = [];
   if (folder.state === 'absent' || folder.state === 'v3-same') { const r = folderOps(modeId, modeDir, folder, rendered, folder.lockKey); ops.push(...r.ops); opFind.push(...r.findings); }
   ops.push(...lp.linkOps, ...lp.unlinkOps);
@@ -336,7 +426,8 @@ export function buildFromInputs(args) {
   const claims = ['claim:modeid:' + modeId, ...cfg.mode.triggers.map((t) => 'claim:trigger:' + nfcLower(t))].sort(byUtf8);
   const destinations = [...new Set([...baseFolders.map((f) => f.lockKey), ...lp.links.map((l) => l.lockKey)])].sort(byUtf8);
   const derivedChanges = [];
-  for (const ptr of editRoots) for (const n of reach(ptr)) {
+  const hasExtra = extraTracks(cfg).length > 0;
+  for (const ptr of editRoots) for (const n of reachFor(ptr, hasExtra)) {
     const hit = (cls) => findings.some((f) => f.class === cls && (f.code === n || f.code.startsWith(n + '.')));
     derivedChanges.push({ from: ptr, to: n, check: n, result: CHANGED_NODES.test(n) ? 'CHANGED' : hit('BLOCK') || hit('ERROR') ? 'BLOCK' : hit('WARN') ? 'WARN' : 'PASS' });
   }

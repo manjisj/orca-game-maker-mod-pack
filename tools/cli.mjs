@@ -60,8 +60,8 @@ function writeOut(p, doc) { fs.mkdirSync(path.dirname(p), { recursive: true }); 
 
 function cmdValidate(f) {
   const F = [];
-  if (f['--playbook']) F.push(...budgetFindings('playbook', fs.readFileSync(f['--playbook']), f['--playbook']));
-  if (f['--skills-dir']) for (const s of Object.keys(SKILL_MAX).filter((k) => k !== 'entry')) { const p = path.join(f['--skills-dir'], s, 'SKILL.md'); if (fs.existsSync(p)) F.push(...budgetFindings(s, fs.readFileSync(p), p)); }
+  if (f['--playbook']) F.push(...budgetFindings('playbook', fs.readFileSync(f['--playbook']), f['--playbook'], { installed: true }));
+  if (f['--skills-dir']) for (const s of Object.keys(SKILL_MAX).filter((k) => k !== 'entry')) { const p = path.join(f['--skills-dir'], s, 'SKILL.md'); if (fs.existsSync(p)) F.push(...budgetFindings(s, fs.readFileSync(p), p, { installed: true })); } // fix round 1: the installed budget, as at plan and install verify
   if (!f['--config']) {
     if (!F.length && !f['--playbook'] && !f['--skills-dir']) return usage('validate needs --config (or --playbook / --skills-dir)');
     const st = statusOf(F);

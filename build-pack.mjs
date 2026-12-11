@@ -10,9 +10,10 @@ import crypto from 'node:crypto';
 import { removeTreeNoFollow } from './tools/lib/fsx.mjs';
 import { withGuard } from './tools/lib/guard.mjs';
 import { sha256Buf, sha256, hashCanonical, byUtf8 } from './tools/lib/canonical-json.mjs';
-import { budgetFindings, hasBom, UNIQUE_SKILLS } from './tools/lib/bytes.mjs';
+import { budgetFindings, hasBom, UNIQUE_SKILLS, RENDERED_SKILLS, hasPackMarker } from './tools/lib/bytes.mjs';
 import { check, schemaDir } from './tools/lib/schema-lite.mjs';
-import { renderPlaybook, renderEntry, renderQuick } from './tools/lib/render.mjs';
+import { renderPlaybook, renderEntry, renderQuick, renderModeSkill } from './tools/lib/render.mjs';
+import { SYSTEM_NAMES } from './tools/lib/skillsets.mjs';
 import { TOOL } from './tools/lib/plan.mjs';
 import { baselineCheck } from './tools/lib/recommend.mjs';
 import { checkOutput, isCandidateMode, TOOL_ROOT, expandHome } from './tools/lib/paths.mjs';
@@ -60,11 +61,17 @@ export function validatePayload(opts = {}) {
   const names = pin.skills.map((s) => s.name);
   for (const u of [...UNIQUE_SKILLS, tpl.mode.id]) if (names.includes(u)) F.push({ code: 'B4.reserved-name', class: 'BLOCK', message: u + ' equals a pinned external skill name' });
   F.push(...budgetFindings('playbook', rd('payload/PLAYBOOK.md'), 'payload/PLAYBOOK.md'));
-  F.push(...budgetFindings('playbook', Buffer.from(renderPlaybook(rd('payload/PLAYBOOK.md').toString('utf8'), tpl), 'utf8'), 'rendered PLAYBOOK.md'));
+  // v3.7.2: the shipped page is budgeted with the line a default install gets (every known system skill on, no personal skill)
+  F.push(...budgetFindings('playbook', Buffer.from(renderPlaybook(rd('payload/PLAYBOOK.md').toString('utf8'), tpl, { system: SYSTEM_NAMES, personal: [], personalFirst: true }), 'utf8'), 'rendered PLAYBOOK.md'));
   const longDir = 'C:/Users/abcdefghijklmnopqrst/.orca/' + 'x'.repeat(32);
   F.push(...budgetFindings('entry', Buffer.from(renderEntry(rd('payload/entry-skill.template.md').toString('utf8'), tpl, longDir), 'utf8'), 'rendered entry stub (long path)'));
   F.push(...budgetFindings('quick', Buffer.from(renderQuick(rd('payload/prompts/quick-command.txt').toString('utf8'), tpl), 'utf8'), 'rendered quick command'));
   for (const u of UNIQUE_SKILLS) F.push(...budgetFindings(u, rd('skills/' + u + '/SKILL.md'), 'skills/' + u + '/SKILL.md'));
+  // v3.7.2 (BL-1a): the templated mode skills carry PACK_MARKER and stay within their hard limit when rendered with a long mode path and the default skill line
+  for (const u of RENDERED_SKILLS) {
+    if (!hasPackMarker(rd('skills/' + u + '/SKILL.md'))) F.push({ code: 'E10.pack-marker', class: 'ERROR', message: 'skills/' + u + '/SKILL.md lacks the pack marker right after its front matter' });
+    F.push(...budgetFindings(u, Buffer.from(renderModeSkill(rd('skills/' + u + '/SKILL.md').toString('utf8'), tpl, longDir, { system: SYSTEM_NAMES, personal: [], personalFirst: true }), 'utf8'), 'rendered skills/' + u + '/SKILL.md (long path)'));
+  }
   if (rd('README.md').length > 4096) F.push({ code: 'E10.readme-bytes', class: 'ERROR', message: 'README.md over 4,096 bytes' });
   if (rd('SKILL.md').length > 6144) F.push({ code: 'E10.skill-bytes', class: 'ERROR', message: 'SKILL.md over 6,144 bytes' });
   // v3.7 (PLAN-r6 3): the session update procedure is shipped at the pack root and stays small; v3.7.1 adds the major-version rule (3,300)

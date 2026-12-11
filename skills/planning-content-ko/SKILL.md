@@ -1,8 +1,8 @@
 ---
 name: planning-content-ko
-description: GMMP v3.0 planning track rules for Korean game content - tone and term consistency, web research cross-checks, independent balance recomputation, release notes and store text checks. Use on planning cards; design-document structure and genre knowledge come from the skills chosen by router.
+description: GMMP planning track rules for Korean game content - tone and term consistency, web research cross-checks, independent balance recomputation, release notes and store text checks. Use on planning cards; design-document structure and genre knowledge come from the skills chosen by router.
 ---
-# Planning content (Korean) - GMMP v3.0
+# Planning content (Korean) - GMMP
 
 Document structure, level and dialogue craft, and store mechanics come from the skills router picks (for example `game-docs`, `level-design`, `dialogue-systems`, `steam-publish`, `itch-publish`, a genre skill). This skill owns only the checks below.
 

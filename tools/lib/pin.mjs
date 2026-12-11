@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { treeFiles, sortRel } from './fsx.mjs';
 import { sha256Buf } from './canonical-json.mjs';
 import { expandHome } from './paths.mjs';
+import { scanSkills } from './skillsets.mjs';
 
 export const PIN_SOURCE = 'gamedev-skills/awesome-gamedev-agent-skills';
 const blob = (b) => crypto.createHash('sha1').update('blob ' + b.length + '\0').update(b).digest();
@@ -99,14 +100,19 @@ export function drift(pin, root, names) {
   return res;
 }
 export const pinNames = (pin) => pin.skills.map((s) => s.name);
-/** v3.3 dynamic skill catalog: reads official-source skills from lockFile (if present and on disk) so upstream additions/removals work automatically. */
-export function readLiveSkillCatalog(pin) {
+/** Catalog fields of one skill scan: customCandidates keeps its v3.7.1 name and now holds the personal skills only. */
+const candidates = (scan) => ({ customCandidates: scan.personal, systemCandidates: scan.system, skillRoots: scan.roots.map((r) => ({ path: r.path, state: r.state, canonical: r.canonical, ...(r.truncated ? { truncated: true } : {}) })) });
+/** v3.3 dynamic skill catalog: reads official-source skills from lockFile (if present and on disk) so upstream additions/removals work automatically.
+ *  v3.7.2: opts {extraRoots, orcaHome} feed the scan of the skills outside the pack (system and personal candidates).
+ *  lockState says whether the lock could be read at all: 'ok', 'missing' (no file) or 'unreadable' (no JSON with a skills object). Without a
+ *  readable lock the upstream-added pack skills and the system skills known only by their lock source cannot be told from personal skills. */
+export function readLiveSkillCatalog(pin, opts = {}) {
   const root = expandHome(pin?.canonicalRoot || '');
   const lockPath = expandHome(pin?.lockFile || '');
   const src = pin?.source || PIN_SOURCE;
   const pinMap = new Map((pin?.skills || []).map((s) => [s.name, s]));
   const liveEntries = [];
-  let liveCommit = '';
+  let liveCommit = '', lockState = 'ok';
   try {
     const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
     if (lock && lock.skills && typeof lock.skills === 'object') {
@@ -121,37 +127,10 @@ export function readLiveSkillCatalog(pin) {
           added: !pinMap.has(name),
         });
       }
-    }
-  } catch { /* missing or unreadable lockfile: fall back to static pin */ }
-  const scanCustom = (officialSet) => {
-    const out = [];
-    if (!root || !fs.existsSync(root)) return out;
-    try {
-      for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
-        if (!ent.isDirectory() && !ent.isSymbolicLink()) continue;
-        const n = ent.name;
-        if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(n) || officialSet.has(n)) continue;
-        const sm = path.join(root, n, 'SKILL.md');
-        if (!fs.existsSync(sm)) continue;
-        let desc = '';
-        try {
-          const head = fs.readFileSync(sm, 'utf8').slice(0, 800);
-          const m = /^description:\s*(.*)$/m.exec(head);
-          if (m) {
-            let v = m[1].trim().replace(/^['"]|['"]$/g, '');
-            if (!v || /^[>|][-+]?$/.test(v)) {
-              const after = head.slice(m.index + m[0].length);
-              const nextLine = /^\r?\n[ \t]+(.+)$/m.exec(after);
-              v = nextLine ? nextLine[1].trim() : '';
-            }
-            desc = v.length > 30 ? v.slice(0, 29) + '…' : v;
-          }
-        } catch {}
-        out.push({ name: n, description: desc });
-      }
-    } catch {}
-    return out.sort((a, b) => a.name.localeCompare(b.name));
-  };
+    } else lockState = 'unreadable';
+  } catch (e) { lockState = e && e.code === 'ENOENT' ? 'missing' : 'unreadable'; /* fall back to static pin */ }
+  // v3.7.2: skills outside the pack are split into system and personal candidates (skillsets.mjs holds the rule and the scan roots)
+  const scanCustom = (officialSet) => scanSkills({ pin, official: [...officialSet, ...pinMap.keys()], extraRoots: opts.extraRoots, orcaHome: opts.orcaHome });
   liveEntries.sort((a, b) => a.name.localeCompare(b.name));
   if (liveEntries.length > 0) {
     const liveSet = new Set(liveEntries.map((s) => s.name));
@@ -159,10 +138,11 @@ export function readLiveSkillCatalog(pin) {
     const removedSkills = (pin?.skills || []).filter((s) => !liveSet.has(s.name)).map((s) => s.name);
     return {
       fromLock: true,
+      lockState,
       skills: liveEntries,
       liveSkillNames: liveEntries.map((s) => s.name),
       installedSkills: liveEntries.map((s) => s.name),
-      customCandidates: scanCustom(liveSet),
+      ...candidates(scanCustom(liveSet)),
       liveCommit,
       pinCommit: pin?.commit || '',
       addedSkills,
@@ -178,10 +158,11 @@ export function readLiveSkillCatalog(pin) {
   }));
   return {
     fromLock: false,
+    lockState,
     skills: fallbackSkills,
     liveSkillNames: [],
     installedSkills: fallbackSkills.filter((s) => s.installed).map((s) => s.name),
-    customCandidates: scanCustom(new Set(fallbackSkills.map((s) => s.name))),
+    ...candidates(scanCustom(new Set(fallbackSkills.map((s) => s.name)))),
     liveCommit: '',
     pinCommit: pin?.commit || '',
     addedSkills: [],

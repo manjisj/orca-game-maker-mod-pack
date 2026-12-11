@@ -1,8 +1,8 @@
 ---
 name: art-style-ladder
-description: GMMP v3.0 art track rules - reference gate, measurable regression checks against the best version, and the 4-step correction ladder for 2D source art and UI mockups. Use for every art FIX verdict; asset generation craft itself comes from the skills chosen by router.
+description: GMMP art track rules - reference gate, measurable regression checks against the best version, and the 4-step correction ladder for 2D source art and UI mockups. Use for every art FIX verdict; asset generation craft itself comes from the skills chosen by router.
 ---
-# Art style ladder (GMMP v3.0)
+# Art style ladder (GMMP)
 
 Domain craft (generation, sprites, UI layout) comes from the skills router picks, usually `create-game-assets` and `game-ui-ux`. This skill owns only the gates below.
 
@@ -27,7 +27,7 @@ No alpha or not a PNG: label the result `judged` and decide by the checklist alo
 
 ## The 4-step ladder
 1. Local fix by the owner, then visual review.
-2. Code correction by `artCorrection` (a model different from the owner, including a backup owner), then visual review. Check readiness first: configured, different model, not waiting on quota, code.exec and image.view available. Not ready: pause with three choices (configure via partial-edit, skip to step 3, stop); issue no paid call just to try.
+2. Code correction by `artCorrection` with its own model and effort (a model different from the owner, including a backup owner), then visual review. Check readiness first: configured, different model, not waiting on quota (or switch to `artCorrection.backup` if configured and available), code.exec and image.view available. Not ready: pause with three choices (configure via partial-edit, skip to step 3, stop); issue no paid call just to try.
 3. One clean regeneration after a written diagnosis, at the next tier (S to M, M to L; L stays L). A card that started at L gets exactly one regeneration.
 4. Stop: deliver the best version and the defect list; the user picks manual fix, relaxed criteria or placeholder first.
 

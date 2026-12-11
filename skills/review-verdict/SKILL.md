@@ -1,8 +1,8 @@
 ---
 name: review-verdict
-description: GMMP v3.0 reviewer rules - the 5-line verdict, FIX(minor) and FIX(core) counting, reading originals instead of summaries, re-review scope and the escalation checklist. Use for every stage review and final QA verdict; domain checks come from each loaded skill's closing checks.
+description: GMMP reviewer rules - the 5-line verdict, FIX(minor) and FIX(core) counting, reading originals instead of summaries, re-review scope and the escalation checklist. Use for every stage review and final QA verdict; domain checks come from each loaded skill's closing checks.
 ---
-# Review verdict (GMMP v3.0)
+# Review verdict (GMMP)
 
 ## Before judging
 - Load the owner's `loadedSkills.owner`, then classify the artifact yourself with router; add missing skills to `reviewerAdded` (at most 4). Never drop an owner skill.

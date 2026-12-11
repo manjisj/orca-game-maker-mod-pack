@@ -12,7 +12,7 @@ import { acquire, release, listLocks, isStale, lockPath, clearStale } from './lo
 import { journalPath, journalDir, writeJournal, listJournals, loadJournal, newTxId, nowIso, event, TERMINAL_STATES, TXID_RX, MODEID_RX, stagingDirOf, backupDirOf } from './journal.mjs';
 import { verifyPlanEnvelope, rebuild, loadPayload, manifest } from './plan.mjs';
 import { revertDecision, sharedLinkDecision, TERMINAL } from './rules.mjs';
-import { budgetFindings } from './bytes.mjs';
+import { budgetFindings, RENDERED_SKILLS } from './bytes.mjs';
 
 const R = (status, exitCode, findings = [], data = {}) => ({ status, exitCode, findings, data });
 const ERR = (code, message, path) => ({ code, class: 'ERROR', message: String(message).slice(0, 400), ...(path ? { path } : {}) });
@@ -83,7 +83,9 @@ function lockedResult(home, acq) {
   if (acq.decision === 'RECOVERY_REQUIRED') return R('RECOVERY_REQUIRED', 6, [ERR('E20.stale-lock', 'every holder is dead on this host; run rollback --break-stale-lock <lockId>')], { holders });
   return R('LOCKED', 4, [ERR('E20.locked', 'a lock key is held by a live, remote or unprovable holder')], { holders });
 }
-const unreadableResult = (errs) => R('RECOVERY_REQUIRED', 6, errs.map((x) => ERR('E22.journal-unreadable', x.error, x.path)), { journals: errs.map((x) => x.path) });
+// fix round 1: the finding names the remedy (restore the valid original at that path or make it readable, then run again; the file stays where it is)
+export const JOURNAL_REMEDY = 'restore its valid original at this path or make it readable, then run the command again; keep the file in place / 이 기록 파일을 원래 내용으로 되돌리거나 읽을 수 있게 고친 뒤 다시 실행하세요. 파일은 그 자리에 두세요.';
+const unreadableResult = (errs) => R('RECOVERY_REQUIRED', 6, errs.map((x) => ERR('E22.journal-unreadable', 'journal unreadable or invalid (' + String(x.error).slice(0, 120) + '): ' + JOURNAL_REMEDY, x.path)), { journals: errs.map((x) => x.path) });
 
 /** install --plan P --approve T */
 export function install(plan, token, opts = {}) {
@@ -259,7 +261,7 @@ function verify(pre, rb, checked, home) {
   for (const h of homes) { try { fs.readFileSync(joinP(joinP(h, 'router'), 'SKILL.md')); } catch (e) { return 'verify: router/SKILL.md unreadable in active home ' + h + ' (' + e.code + ')'; } }
   const cfg = JSON.parse(fs.readFileSync(joinP(modeDir, 'config.json'), 'utf8'));
   if (check('config', cfg).length) return 'verify: installed config.json is not schema-valid';
-  if (budgetFindings('playbook', fs.readFileSync(joinP(modeDir, 'PLAYBOOK.md'))).some((f) => f.class === 'ERROR')) return 'verify: installed PLAYBOOK.md over budget';
+  if (budgetFindings('playbook', fs.readFileSync(joinP(modeDir, 'PLAYBOOK.md')), 'PLAYBOOK.md', { installed: true }).some((f) => f.class === 'ERROR')) return 'verify: installed PLAYBOOK.md over budget';
   return null;
 }
 /** Remove the derived staging dir except quarantined reverted/ items. */
@@ -318,6 +320,28 @@ const decisionsOf = (j, gd) => [...j.mutations].reverse().map((m) => {
   return { seq: m.seq, op: m.op, decision: revertDecision(m, pathState(c.dest), { destId: tryFsId(c.dest, { link: m.op === 'link' }), empty: isEmptyDir(c.dest), backup: c.backup ? pathState(c.backup) : undefined })[0] };
 });
 
+/** fix round 2 (user decision 2026-12-11): one check before an explicit rollback takes its first action (stale-lock clearance included); --dry-run
+ *  runs the same check, so the preview and the rollback agree. Only skills/worker-routing and skills/mode-settings (bytes.mjs RENDERED_SKILLS) inside
+ *  the mode folders of this transaction are checked: the journal modeId and the mode ids its own staging and backup entries name (stagingRel,
+ *  backupRel, which carry a rename's old mode id), and only when a mutation that still needs work acts on that folder or below it. Link and unlink
+ *  entries act in AI skills folders and are never checked here. A link or junction at the mode folder, skills, skills/<n> or SKILL.md is reported and
+ *  nothing is changed. A folder turned into a link while a transaction runs is a documented known limit (CONTRACTS v3.7.2), not checked. */
+export function linkedModeSkills(home, j) {
+  const ids = new Set([j.modeId]);
+  for (const m of j.mutations) for (const rel of [m.stagingRel, m.backupRel]) if (typeof rel === 'string' && MODEID_RX.test(rel.split('/')[0])) ids.add(rel.split('/')[0]);
+  const out = [];
+  for (const id of [...ids].sort(byUtf8)) for (const n of RENDERED_SKILLS) {
+    const dir = joinP(joinP(joinP(home, id), 'skills'), n), k = cmpKey(dir);
+    const pending = j.mutations.some((m) => !TERMINAL.has(m.status) && m.status !== 'not-applied' && m.op !== 'link' && m.op !== 'unlink' && (cmpKey(m.dest) === k || cmpKey(m.dest).startsWith(k + '/')));
+    if (!pending) continue;
+    for (const p of [dir, joinP(dir, 'SKILL.md')]) {
+      let r = null;
+      try { r = physical(p); } catch { /* unresolvable: reported */ }
+      if (r === null || cmpKey(r) !== cmpKey(p)) { out.push(ERR('E40.linked-mode-skill', 'mode skill path is reached through a link (' + String(r).slice(0, 120) + '); nothing was rolled back: take the link out of the mode folder (the shared folder stays as it is), then run rollback again', p)); break; }
+    }
+  }
+  return out;
+}
 /** rollback --orca-home --mode-id [--tx] [--dry-run] [--break-stale-lock id ...] (TX-02, TX-07, TX-11).
  *  --dry-run is strictly observational: no lock is cleared or taken, no journal is written, no staging is removed. */
 export function rollback({ orcaHome, modeId, tx = null, dryRun = false, breakStale = [] }, opts = {}) {
@@ -349,6 +373,11 @@ export function rollback({ orcaHome, modeId, tx = null, dryRun = false, breakSta
   for (const h of named) {
     const want = target ? target.j.txId : tx;
     if (want && h.lock.txId !== want) return R('USAGE', 64, [ERR('E00.usage', 'lock ' + h.lock.lockId + ' belongs to transaction ' + h.lock.txId + ', not to ' + (target ? 'the selected journal ' : '--tx ') + want + '; nothing was cleared', h.path)], { lockTx: h.lock.txId, selectedTx: want });
+  }
+  // fix round 2: the preflight above, before any lock clearance or other action; the preview returns the same outcome
+  if (target && !['rolled-back', 'aborted-stale'].includes(target.j.state)) {
+    const lk = linkedModeSkills(home, target.j);
+    if (lk.length) return R('CONFLICT', 3, lk, { txId: target.j.txId, ...(dryRun ? { dryRun: true } : {}), linked: lk.map((f) => f.path), mutated: false });
   }
   if (dryRun) {
     const data = { dryRun: true, staleLocks: named.map((h) => ({ lockId: h.lock.lockId, txId: h.lock.txId, key: h.lock.key })) };

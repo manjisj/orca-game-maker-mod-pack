@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "packVersion": "3.7.1",
+  "packVersion": "3.7.2",
   "mode": {
     "id": "gm31",
     "displayName": "게임메이커 3.1",
@@ -316,7 +316,10 @@
   "externalSkills": {
     "pinFile": "external-skills.pin.json",
     "pinSha256": "587073433169d867cc45ed1a4d423b818fa08a6669b77e14adbdcc7478a37e33",
-    "selected": "all-pinned"
+    "selected": "all-pinned",
+    "systemOff": [],
+    "personalFirst": true,
+    "extraRoots": []
   },
   "routing": {
     "routerSkill": "router",

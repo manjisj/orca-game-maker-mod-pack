@@ -1,6 +1,7 @@
 // Runtime contracts (RT-01..RT-10, K1-K3, F1-F3): pure functions over card checkpoints and Orca receipts. No I/O.
 import { canonical, eq } from './canonical-json.mjs';
-import { gateSeq } from './gates.mjs';
+import { gateSeq, extraTrack, USER_GATES, TRACKS } from './gates.mjs';
+import { extraCell, extraRole } from './tracks.mjs';
 
 // ---------------- strict UTC instants (K1, review r5 #7) ----------------
 const ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?Z$/;
@@ -36,13 +37,20 @@ export function cmpInstant(a, b) {
 export const atLeastApart = (a, b, sec) => cmpInstant({ s: a.s + BigInt(sec), f: a.f }, b) <= 0;
 
 // ---------------- K1 acceptance ----------------
-const ROLE_OF = (g) => (g === 'final_qa' ? 'final_qa' : g === 'user_confirm' ? 'user' : 'stage_reviewer');
+// v3.7.2: listening_confirm (audio tracks) is a user gate like user_confirm; production_review is a stage reviewer gate.
+const ROLE_OF = (g) => (g === 'final_qa' ? 'final_qa' : USER_GATES.includes(g) ? 'user' : 'stage_reviewer');
+/** v3.7.2 record check: the card track is a base track, an enabled built-in extra track (art3d, audio) or a customTracks id of this config. */
+export const trackKnown = (cfg, id) => TRACKS.includes(id) || !!extraTrack(cfg, id);
+export const checkCardTrack = (ck, cfg) => (trackKnown(cfg, ck.track) ? [] : ['K0.unknown-track:' + ck.track]);
 const handleKey = (r) => (r && r.start && r.start.handle ? r.start.handle.kind + ':' + r.start.handle.id : null);
-export function checkAcceptance(ck) {
+/** cfg (optional) resolves the gate order of a custom track; the base tracks and the built-in extra tracks need none. */
+export function checkAcceptance(ck, cfg = null) {
   if (ck.state !== 'accepted') return ['K1.not-accepted'];
   const a = ck.acceptance;
   if (!a) return ['K1.no-acceptance'];
-  const e = [], V = ck.verdicts, seq = gateSeq(ck), K = instantKey, ok = validInstant;
+  let seq;
+  try { seq = gateSeq(ck, cfg); } catch { return ['K1.unknown-track:' + ck.track]; }
+  const e = [], V = ck.verdicts, K = instantKey, ok = validInstant;
   const idx = (g) => { for (let i = V.length - 1; i >= 0; i--) if (V[i].gate === g) return i; return -1; };
   for (const v of V) if (!seq.includes(v.gate)) e.push('K1.gate-not-in-cell:' + v.gate);
   let pi = -1, pt = null;
@@ -82,8 +90,9 @@ export function checkAcceptance(ck) {
       }
     }
   } else if (a.finalQaVerdictSha256 !== null) e.push('K1.qa-unexpected');
-  if (seq.includes('user_confirm')) {
-    const u = V[idx('user_confirm')];
+  const ug = seq.find((g) => ROLE_OF(g) === 'user');
+  if (ug) {
+    const u = V[idx(ug)];
     if (u && (u.revision !== a.revision || u.verdictSha256 !== a.userConfirmVerdictSha256)) e.push('K1.user-confirm-mismatch');
     if (!a.userConfirmedAt) e.push('K1.user-confirmed-at');
   } else if (a.userConfirmVerdictSha256 !== null) e.push('K1.user-confirm-unexpected');
@@ -204,11 +213,15 @@ export function hasActiveOrUnknownIntent(ck, R) {
   if (ck.roles.some((r) => hit(normRole(r.role, r.route).role) && !(r.status === 'failed' && settledIntent(ck.startIntents.find((x) => x.intentId === r.intentId))))) return true;
   return R === 'owner' && !!ck.writer && normRole(ck.writer.role).role === 'owner' && ck.writer.lease !== 'none';
 }
-const effRoleOf = (cfg, t, r) => { const o = cfg.tracks[t][r]; return r === 'finalQa' && o === null ? { ...cfg.tracks[t].stageReviewer, mirror: true } : o; };
-/** cellFor(cfg, track, role, tier, route): primary from tracks, backup from derived.backupCells, finalQa null = the stage reviewer cell in a fresh session. */
+const isBase = (cfg, t) => Object.prototype.hasOwnProperty.call(cfg.tracks, t);
+const effRoleOf = (cfg, t, r) => { if (!isBase(cfg, t)) return extraRole(cfg, t, r); const o = cfg.tracks[t][r]; return r === 'finalQa' && o === null ? { ...cfg.tracks[t].stageReviewer, mirror: true } : o; };
+/** cellFor(cfg, track, role, tier, route): primary from tracks, backup from derived.backupCells, finalQa null = the stage reviewer cell in a fresh session.
+ *  v3.7.2: an extra track (art3d, audio or a customTracks id) resolves through tracks.mjs: owner S/M/L cells of a tiered custom track, one cell for a
+ *  single-model track, the reviewer cell (final QA = that cell in a fresh session) and the owner backup; null when the track, the role or that route has no cell. */
 export function cellFor(cfg, track, role, tier, route) {
   const R = normRole(role).role;
   if (R === 'artCorrection') return { provider: cfg.artCorrection.provider, model: cfg.artCorrection.model, effort: cfg.artCorrection.effort, freshSession: false };
+  if (!isBase(cfg, track)) return extraCell(cfg, track, R, tier, route);
   const o = cfg.tracks[track][R], eff = R === 'finalQa' && o === null ? 'stageReviewer' : R, fresh = eff !== R;
   // v3.2 3.6: explicit fields, so an installed derived-cell origin never reaches dispatch output
   if (route === 'backup') { const b = cfg.derived.backupCells[track][eff], c = b.cells[tier]; return { provider: b.provider, model: c.model, effort: c.effort, freshSession: fresh }; }
@@ -237,7 +250,8 @@ export function stable(a, aAt, b, bAt) {
 
 // ---------------- router disclosure (RO-02, RO-05, RO-06, RO-07) ----------------
 const ENGINE_PREFIX = /^(unity|godot|unreal|bevy|phaser|pixijs|threejs|roblox|defold|love|pygame|ebitengine)-/;
-/** Check a card's loadedSkills against the routing contract. installed: pinned names; engines: installed engine sets. */
+/** Check a card's loadedSkills against the routing contract. installed: pinned names plus the system and personal skills that are on (the
+ *  generated PLAYBOOK section 9 line); engines: installed engine sets. */
 export function checkLoadedSkills(ls, { installed, engines = ['unity'], conceptOnly = false, reviewer = null } = {}) {
   const e = [];
   if (ls.owner.length > 8) e.push('RO02.owner-over-8');

@@ -4,8 +4,10 @@
 // (recommendation null or any E00) renders the bounded page (< 1,000 chars). Exact port of design/tools-check/rules-lite.cjs renderSummary.
 // Nothing here reads planHash, the challenge or the summary when rendering payload bytes.
 import { canonical } from './canonical-json.mjs';
-import { SUMMARY_MAX } from './bytes.mjs';
-import { renderGateTable, RISK_LABEL } from './gates.mjs';
+import { SUMMARY_MAX, PLAYBOOK_MAX_BYTES, utf8Bytes } from './bytes.mjs';
+import { renderGateTable, RISK_LABEL, BUILTIN_EXTRA } from './gates.mjs';
+import { extraTracks, resolveExtra, extraTracksMap, extraTrackLines, cellsText, orderKo, FIT_LEVELS, FIT_DROPPED } from './tracks.mjs';
+import { skillLines } from './skillsets.mjs';
 import { TRACKS, TIERS, EFFORTS, PROVIDERS, ABBR, TRK_KO, ROLE_KO, cellTxt } from './recommend.mjs';
 
 // v3.2 (V32_ENGINE_PLAN 3.6, D10/D11): gmmp-render-3. For a preimage without decisions.backupPolicy it is the gmmp-render-2 function byte for byte
@@ -111,9 +113,13 @@ function renderCells(pre, L) {
   for (const t of TRACKS) for (const T of TIERS) L.push('| ' + TRK_KO[t] + ' ' + T + ' | ' + col(t, 'owner', T) + ' | ' + col(t, 'stageReviewer', T) + ' | ' + col(t, 'finalQa', T) + ' |');
   const ac = rec.cells.find((x) => x.role === 'artCorrection');
   L.push('- 2D 아트 보정: ' + (ac ? ctext(ac) + (D.artCorrection && D.artCorrection.backup ? ' (백업: ' + D.artCorrection.backup + ')' : '') : '없음 (2단계 일시정지)'));
-  if (D.art3d) L.push('- 3D·애니: ' + D.art3d.provider + ' ' + (D.art3d.model || '자동') + (D.art3d.effort ? '/' + D.art3d.effort : '') + (D.art3d.reviewer ? ' · 검수 ' + D.art3d.reviewer : '') + (D.art3d.backup ? ' · 백업 ' + D.art3d.backup : ''));
-  if (D.audioProduction) L.push('- 오디오: ' + D.audioProduction.provider + ' ' + (D.audioProduction.model || '자동') + (D.audioProduction.effort ? '/' + D.audioProduction.effort : '') + (D.audioProduction.reviewer ? ' · 독립검수 ' + D.audioProduction.reviewer : '') + (D.audioProduction.backup ? ' · 백업 ' + D.audioProduction.backup : '') + ' [BGM:' + (D.audioProduction.bgmMode === 'api-auto' ? 'API자동' : '웹반자동') + ', SFX:' + (D.audioProduction.sfxMode === 'web-semi-auto' ? '웹반자동' : 'API자동') + ']');
-  for (const ct of D.customTracks || []) L.push('- 추가 트랙 ' + ct.nameKo + '(' + ct.id + ', ' + (ct.scale === 'tiered' ? '난이도별 3단계' : '단일 모델') + '): ' + ct.provider + (ct.model ? ' ' + ct.model + (ct.effort ? '/' + ct.effort : '') : '') + (ct.reviewer ? ' · 검수 ' + ct.reviewer : '') + (ct.backup ? ' · 백업 ' + ct.backup : ''));
+  // v3.7.2: extra tracks show the resolved owner cells (S/M/L for a tiered custom track), the reviewer and backup providers and the review order.
+  for (const x of extraTracks(D)) {
+    const r = resolveExtra(D, x), o = D[x.id === 'audio' ? 'audioProduction' : x.id] || {};
+    const head = x.id === 'art3d' ? '- 3D·애니: ' : x.id === 'audio' ? '- 오디오: ' : '- 추가 트랙 ' + x.nameKo + '(' + x.id + ', ' + (x.scale === 'tiered' ? '난이도별 3단계' : '단일 모델') + '): ';
+    L.push(head + x.provider + ' ' + cellsText(r.owner.cells, '미정') + (x.reviewer ? ' · ' + (x.id === 'audio' ? '독립검수 ' : '검수 ') + x.reviewer : '') + (x.backup ? ' · 백업 ' + x.backup : '')
+      + (x.id === 'audio' ? ' [BGM:' + (o.bgmMode === 'api-auto' ? 'API자동' : '웹반자동') + ', SFX:' + (o.sfxMode === 'web-semi-auto' ? '웹반자동' : 'API자동') + ']' : '') + ' · 검수 순서: ' + orderKo(x));
+  }
   (D.toolDelegates || []).forEach((g, i) => {
     const c = rec.delegateCells.find((x) => x.delegateIndex === i);
     L.push('- 위임#' + i + ' ' + g.track + '/' + g.capability + ': ' + (g.route.kind === 'provider' ? ctext(c) : g.route.kind === 'mcp' ? 'mcp ' + g.route.mcpServer + '/' + g.route.tool + ' (' + g.route.developer + ')' : 'manual'));
@@ -139,6 +145,23 @@ function renderPolicy(rec, BP, L) {
   if (BP.overrides) { L.push('## 백업 칸별 지정 ' + ov.length + '칸'); for (const x of ov) L.push(cut('- #' + x.overrideIndex + ' ' + clabel(x) + ': ' + ctext(x), LINE_MAX)); }
   L.push('- 기본 ' + rec.cells.length + '칸 변화 ' + rec.cells.filter((x) => x.cap || x.overrideIndex !== undefined).length + '건');
 }
+/** v3.7.2: the user's choices for skills outside the pack (picked personal skills with the priority switch, system skills switched off, extra scan
+ *  roots). A config without them adds nothing, so its line is the v3.7.1 line. The picked names are sorted by what the plan found, so the page the
+ *  user approves agrees with the installed PLAYBOOK line: only a name that is on as a personal skill is shown as one (with the priority switch);
+ *  a picked system skill (I22.skill-system), a name found in no scan root (W4.skill-missing) and a reserved name (W4.skill-name) are listed apart.
+ *  All of it is read from the sealed findings, so the page is still a function of the preimage alone. */
+function skillChoices(es, findings = []) {
+  const a = (k) => (Array.isArray(es[k]) ? es[k] : []), out = [], at = (code) => new Set(findings.filter((f) => f.code === code && f.path).map((f) => leafOf(f.path)));
+  const sys = at('I22.skill-system'), miss = at('W4.skill-missing'), res = at('W4.skill-name'), picked = a('custom'), sub = (set) => picked.filter((n) => set.has(n));
+  const per = picked.filter((n) => !sys.has(n) && !miss.has(n) && !res.has(n));
+  if (per.length) out.push(' + 개인 스킬(' + per.join(', ') + '; ' + (es.personalFirst === false ? '외부 스킬 우선' : '개인 스킬 우선') + ')');
+  if (sub(sys).length) out.push(' + 시스템 스킬로 분류된 선택(' + sub(sys).join(', ') + ')');
+  if (sub(miss).length) out.push(' + 찾지 못해 꺼진 선택(' + sub(miss).join(', ') + ')');
+  if (sub(res).length) out.push(' + 이름이 겹쳐 꺼진 선택(' + sub(res).join(', ') + ')');
+  if (a('systemOff').length) out.push(' + 시스템 스킬 끔(' + a('systemOff').join(', ') + ')');
+  if (a('extraRoots').length) out.push(' + 추가 탐색 폴더(' + a('extraRoots').join(', ') + ')');
+  return out.join('');
+}
 /** The approval page. planHash is passed only for the bounded pointers; it never feeds a hashed field. */
 export function renderSummary(pre, ch, planHash = '') {
   if (pre.recommendation === null || pre.findings.some((f) => /^E00\./.test(f.code))) return renderEarly(pre, planHash);
@@ -149,7 +172,7 @@ export function renderSummary(pre, ch, planHash = '') {
   if (D.mode) L.push('- 표시 이름: ' + D.mode.displayName + '; 트리거: ' + D.mode.triggers.join(', '));
   renderCells(pre, L);
   if (D.homes) { L.push('## 홈 ' + D.homes.allowlist.length + '개'); for (const hm of D.homes.allowlist) L.push('- home ' + hm.id + ': ' + hm.skillsDir + ' [' + hm.links.join(', ') + ']' + (hm.provider ? ' ' + hm.provider + '/' + hm.accountId : '')); }
-  if (D.externalSkills) L.push('- 외부 스킬: ' + (Array.isArray(D.externalSkills.selected) ? D.externalSkills.selected.join(', ') : D.externalSkills.selected) + (Array.isArray(D.externalSkills.custom) && D.externalSkills.custom.length ? ' + 개인 스킬(' + D.externalSkills.custom.join(', ') + ')' : '') + ', pin ' + D.externalSkills.pinSha256.slice(0, 12));
+  if (D.externalSkills) L.push('- 외부 스킬: ' + (Array.isArray(D.externalSkills.selected) ? D.externalSkills.selected.join(', ') : D.externalSkills.selected) + skillChoices(D.externalSkills, pre.findings) + ', pin ' + D.externalSkills.pinSha256.slice(0, 12));
   const sets = renderLinks(pre, L, over);
   const other = pre.operations.filter((o) => o.op !== 'link' && o.op !== 'unlink');
   L.push('## 작업 ' + pre.operations.length + '건 (링크 ' + (pre.operations.length - other.length) + '건은 위 링크 절에 포함)');
@@ -174,26 +197,46 @@ export function backupMapOf(arr) { const m = {}; for (const x of arr) { if (x.mi
 export const pretty = (x) => { const s = (v, ind) => (v === null || typeof v !== 'object' ? JSON.stringify(v) : Array.isArray(v) ? (v.length ? '[\n' + v.map((y) => ind + '  ' + s(y, ind + '  ')).join(',\n') + '\n' + ind + ']' : '[]')
   : (Object.keys(v).length ? '{\n' + Object.keys(v).sort().map((k) => ind + '  ' + JSON.stringify(k) + ': ' + s(v[k], ind + '  ')).join(',\n') + '\n' + ind + '}' : '{}')); return s(x, '') + '\n'; };
 /** renderConfig: derived only from the sealed array; never origin, never planHash. */
-export function renderConfig(dec, installId, rec) { const { install, derived, ...d } = dec; return pretty({ ...d, derived: { baselineVersion: rec.baselineVersion, backupCells: backupMapOf(rec.backupCells) }, install: { owner: 'gmmp-v3', installId } }); }
+// v3.7.2: derived.extraTracks (gate order and resolved cells of art3d, audio and customTracks) is added only when the config has an extra track,
+// so a config without one renders the v3.7.1 bytes.
+export function renderConfig(dec, installId, rec) {
+  const { install, derived, ...d } = dec, xt = extraTracksMap(d);
+  return pretty({ ...d, derived: { baselineVersion: rec.baselineVersion, backupCells: backupMapOf(rec.backupCells), ...(Object.keys(xt).length ? { extraTracks: xt } : {}) }, install: { owner: 'gmmp-v3', installId } });
+}
 export function backupMapEqual(installedCfg, rec) { return canonical(installedCfg.derived && installedCfg.derived.backupCells) === canonical(backupMapOf(rec.backupCells)); }
 
 // ---------------- payload templates ----------------
 const fill = (tpl, vars) => tpl.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => { if (!(k in vars)) throw new Error('unknown placeholder ' + m); return vars[k]; });
-export function renderPlaybook(tpl, cfg) {
-  let out = fill(tpl, { MODE_ID: cfg.mode.id, GATE_TABLE: renderGateTable(), RISK_LABEL, NEW_PROJECT_ENGINE: cfg.routing.newProjectEngine, VENDOR_TOOLS: cfg.routing.vendorTools });
-  const extra = [];
-  if (cfg.trackMeta && Object.keys(cfg.trackMeta).length) {
-    extra.push('## 11. Custom track definitions (auto-generated)');
-    for (const [id, m] of Object.entries(cfg.trackMeta)) extra.push('- ' + id + ' (' + (m.nameKo || id) + ', ' + (m.scale === 'single' ? 'single-slot' : 'tiered S/M/L') + '): ' + (m.scope || 'default scope'));
-  }
-  if (Array.isArray(cfg.customTracks) && cfg.customTracks.length) {
-    if (!extra.length) extra.push('## 11. Custom track definitions (auto-generated)');
-    for (const ct of cfg.customTracks) extra.push('- ' + ct.id + ' (' + ct.nameKo + ', ' + ct.kind + ', ' + (ct.scale === 'tiered' ? 'tiered S/M/L' : 'single-slot') + ', QA: ' + (ct.finalQaMode || 'review-only') + '): ' + (ct.scope || ct.nameKo) + ' [owner ' + ct.provider + (ct.reviewer ? ', reviewer ' + ct.reviewer : '') + (ct.backup ? ', backup ' + ct.backup : '') + ']');
-  }
-  if (cfg.externalSkills && Array.isArray(cfg.externalSkills.custom) && cfg.externalSkills.custom.length) {
-    extra.push('- Custom user skills (router-untouched, check right after router when relevant): ' + cfg.externalSkills.custom.join(', '));
-  }
+/** Section 11 is generated from the config. v3.7.2: one rule line that points at derived.extraTracks, then one line per extra track (art3d, audio,
+ *  customTracks) with its review order, owner model and reviewer; a trackMeta entry of art3d or audio is merged into that track's line (and dropped
+ *  while the track is off). A config without an extra track renders the v3.7.1 section. When the page would pass the hard limit the generated lines
+ *  are shortened level by level (tracks.mjs FIT_LEVELS); the first level that fits is used, the last one otherwise (E10 then blocks the plan).
+ *  playbookAt renders the page at one fit level (0 = full). */
+export function playbookAt(tpl, cfg, level = 0, skills = null) {
+  // v3.7.2 (BL-1a): the skill-names line moved to skills/worker-routing (renderModeSkill); skills is kept in the signature for callers
+  const out = fill(tpl, { MODE_ID: cfg.mode.id, GATE_TABLE: renderGateTable(), RISK_LABEL, NEW_PROJECT_ENGINE: cfg.routing.newProjectEngine, VENDOR_TOOLS: cfg.routing.vendorTools });
+  const lv = FIT_LEVELS[level], full = level === 0;
+  const extra = [], xt = extraTrackLines(cfg, { ...lv, full }), meta = [];
+  for (const [id, m] of Object.entries(cfg.trackMeta || {})) if (!Object.prototype.hasOwnProperty.call(BUILTIN_EXTRA, id) && (lv.meta || !xt.length)) meta.push('- ' + id + ' (' + (m.nameKo || id) + ', ' + (m.scale === 'single' ? 'single-slot' : 'tiered S/M/L') + '): ' + (m.scope || 'default scope'));
+  if (xt.length || meta.length) extra.push('## 11. Custom track definitions (auto-generated)');
+  extra.push(...xt, ...meta);
   return extra.length ? out.trimEnd() + '\n\n' + extra.join('\n') + '\n' : out;
+}
+// v3.7.2 (skills lane): skills = {system, personal, personalFirst} names that are on; one generated line at the end of section 9
+/** The page at the first fit level that is within the hard limit (the last level otherwise), with what the choice cost: {text, level, levels,
+ *  shortened, dropped}. shortened is true only when the page differs from the full one (a config without an extra track renders one page at every
+ *  level). plan.mjs turns it into the I10/W5.playbook-shortened finding, so a shortened section is never silent. */
+export function playbookFit(tpl, cfg, skills = null) {
+  let text = '', level = 0;
+  for (; level < FIT_LEVELS.length; level++) { text = playbookAt(tpl, cfg, level, skills); if (utf8Bytes(text) <= PLAYBOOK_MAX_BYTES || level === FIT_LEVELS.length - 1) break; }
+  return { text, level, levels: FIT_LEVELS.length, shortened: level > 0 && text !== playbookAt(tpl, cfg, 0, skills), dropped: FIT_DROPPED[level] };
+}
+export function renderPlaybook(tpl, cfg, skills = null) { return playbookFit(tpl, cfg, skills).text; }
+/** v3.7.2 (BL-1a): a templated mode skill (bytes.mjs RENDERED_SKILLS): skills/worker-routing gets the worker rules of section 9 and the generated
+ *  skill-names line, skills/mode-settings the settings and notify procedure. Both keep PACK_MARKER right after their front matter. */
+export function renderModeSkill(tpl, cfg, modeDir, skills = null) {
+  const line = skillLines(skills)[0] || '- No personal or system skills are switched on for this mode.';
+  return fill(tpl, { MODE_ID: cfg.mode.id, MODE_DIR: modeDir, VENDOR_TOOLS: cfg.routing.vendorTools, SKILL_LINE: line });
 }
 export function renderEntry(tpl, cfg, modeDir) {
   return fill(tpl, { MODE_ID: cfg.mode.id, DISPLAY_NAME: cfg.mode.displayName, TRIGGERS: cfg.mode.triggers.join(', '), PLAYBOOK_PATH: modeDir + '/PLAYBOOK.md', CONFIG_PATH: modeDir + '/config.json', MODE_DIR: modeDir });
@@ -202,6 +245,8 @@ export function renderQuick(tpl, cfg) { return fill(tpl, { MODE_ID: cfg.mode.id,
 /** Dispatch spec line for a worker (RO-01, RO-04): never an external skill body. */
 export function dispatchTemplate(cfg, card, modeDir) {
   const L = ['track ' + card.track + ', tier ' + card.tier + ', goal: ' + card.goal, 'acceptance: ' + card.acceptance.join('; '), 'mode skill: ' + modeDir + '/skills/' + cfg.mode.id + '/SKILL.md',
+    'worker skill (read before work): ' + modeDir + '/skills/worker-routing/SKILL.md',
+    'mode skill for this card: ' + modeDir + '/skills/' + (card.role === 'stageReviewer' || card.role === 'finalQa' ? 'review-verdict' : card.track === 'art' ? 'art-style-ladder' : card.track === 'planning' ? 'planning-content-ko' : 'review-verdict') + '/SKILL.md',
     'run router once at card start (installed engine sets: ' + cfg.routing.installedEngineSets.join(', ') + '); record loadedSkills.owner (max 8) and gaps'];
   if (cfg.routing.vendorTools === 'use-if-present') L.push('vendor tools already in the session (Unity official skills or Unity MCP) own live-editor actions; our skills supply the checks');
   else L.push('vendor tools ignored: our skills alone; list the checks that could not run: live-editor play-mode run, scene inspection, editor console read');
