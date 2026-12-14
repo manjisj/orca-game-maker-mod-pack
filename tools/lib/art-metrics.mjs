@@ -1,4 +1,5 @@
 // Art ladder (AR-01..AR-08): measurable regression checks and ladder steps. Pure functions plus a minimal PNG codec (8-bit RGB/RGBA, no interlace).
+import { approvedCorrection } from './tracks.mjs';
 import zlib from 'node:zlib';
 
 export const IOU_MIN = 0.97;
@@ -77,12 +78,13 @@ export function retain(art, result) {
   return { ...art, bestSha256: result.sha256, bestRevision: result.revision };
 }
 /** AR-05 pre-step-2 resolution. */
-export function step2Ready(cfg, { ownerModel, waitingQuota = [], caps = {} }) {
-  const c = cfg.artCorrection;
+export function step2Ready(cfg, { ownerModel, waitingQuota = [], caps = {}, route = 'primary' }) {
+  const c = route === 'backup' ? approvedCorrection(cfg) : cfg.artCorrection;
   if (!c) return { value: false, reason: 'artCorrection null', choices: ['partial-edit', 'skip-to-step-3', 'stop'] };
   // v3.1 (V31_PLAN 3.4): the correction cell is the artCorrection object itself ({provider, model, effort})
   const r = c.model && c.effort ? { model: c.model, effort: c.effort } : null;
   const no = (reason) => ({ value: false, reason, choices: ['partial-edit', 'skip-to-step-3', 'stop'] });
+  if (route === 'backup' && !ownerModel) return no('owner model missing');
   if (!r) return no('correction cell missing');
   if (r.model === ownerModel) return no('correction model equals the current owner model');
   if (waitingQuota.includes(c.provider)) return no('correction provider waiting on quota');

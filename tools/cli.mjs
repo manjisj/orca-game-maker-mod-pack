@@ -8,17 +8,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256Buf } from './lib/canonical-json.mjs';
-import { check } from './lib/schema-lite.mjs';
 import { budgetFindings, SKILL_MAX } from './lib/bytes.mjs';
 import { checkOutput, checkWrite, isAbs, physical, expandHome } from './lib/paths.mjs';
 import { evaluate, sortFindings, statusOf } from './lib/rules.mjs';
 import { buildFromInputs, loadPayload, DEFAULT_PAYLOAD, TOOL, CONFIG_VERSION_MSG } from './lib/plan.mjs';
 import { recommendFindings, baselineSha256 } from './lib/recommend.mjs';
-import { sealAndWrite, loadInputs, scopeProbe, precheck, writeDraft, payloadMeta } from './lib/engine-io.mjs';
+import { safeInstall, planDetails, sealAndWrite, loadInputs, scopeProbe, precheck, writeDraft, payloadMeta } from './lib/engine-io.mjs';
 import { presetPreview, applyPreset, applyBackupRule, finishDraft } from './lib/engine.mjs';
 import { pretty } from './lib/render.mjs';
-import { install, rollback } from './lib/txn.mjs';
-import { probe, fixtureError, probeInputError } from './lib/probe.mjs';
+import { rollback } from './lib/txn.mjs';
+import {runProbe,writeAtomic} from './lib/probe-run.mjs';
+import { PROVIDERS, fixtureError, probeInputError } from './lib/probe.mjs';
+import { normalizeConfig, parseInput, readInputJson, schemaErrors } from './lib/accounts.mjs';
 import { buildPack } from '../build-pack.mjs';
 
 const BOOL = new Set(['--dry-run', '--online-lookup', '--reset-manual', '--allow-in-place', '--pin-all']);
@@ -30,6 +31,7 @@ const ALLOWED = {
   plan: ['--config', '--observations', '--orca-home', '--out', '--payload'],
   'partial-edit': ['--orca-home', '--mode-id', '--edit', '--observations', '--out', '--payload'],
   install: ['--plan', '--approve'],
+  details: ['--plan', '--page', '--out'],
   rollback: ['--orca-home', '--mode-id', '--tx', '--dry-run', '--break-stale-lock'],
   'build-pack': ['--output'],
   'preset-preview': ['--config-draft', '--observations', '--preset', '--payload'],
@@ -54,7 +56,6 @@ const usage = (msg, code = 'E00.usage') => ({ status: 'USAGE', exitCode: 64, fin
 const packError = (f) => ({ status: 'ERROR', exitCode: 70, findings: [f] });
 const isV2 = (c) => !!c && typeof c === 'object' && !Array.isArray(c) && 'schemaVersion' in c && c.schemaVersion !== 3;
 const need = (f, ks) => ks.find((k) => !f[k]);
-const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 const unparsable = (F, code, m) => ({ status: 'BLOCK', exitCode: 2, findings: [...F, { code, class: 'ERROR', message: String(m).slice(0, 400) }] });
 function writeOut(p, doc) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(doc, null, 2) + '\n'); }
 
@@ -70,10 +71,11 @@ function cmdValidate(f) {
   // Gate 3 r2 #3 (CONTRACTS 8.1): an unreadable path is USAGE 64; a readable but unparsable config is E00.config-schema, early BLOCK exit 2
   let cfg, raw;
   try { raw = fs.readFileSync(f['--config'], 'utf8'); } catch (e) { return usage('config unreadable: ' + e.message); }
-  try { cfg = JSON.parse(raw); } catch (e) { return unparsable(F, 'E00.config-schema', 'config is not valid JSON: ' + e.message); }
+  try { cfg = parseInput(raw, 'config'); } catch (e) { return unparsable(F, 'E00.config-schema', e.message); }
   if (isV2(cfg)) return { status: 'BLOCK', exitCode: 2, findings: [...F, { code: 'E00.config-version', class: 'ERROR', message: CONFIG_VERSION_MSG }] };
-  const ce = check('config', cfg);
+  const ce = schemaErrors('config', cfg);
   if (ce.length) return { status: 'BLOCK', exitCode: 2, findings: [...F, { code: 'E00.config-schema', class: 'ERROR', message: ('config schema: ' + ce.slice(0, 3).join('; ')).slice(0, 400) }] };
+  cfg = normalizeConfig(cfg).config;
   if (!f['--observations']) {
     if (cfg.install !== null) return usage('validate needs --observations for an installed config');
     const st = statusOf(F);
@@ -89,8 +91,8 @@ function cmdValidate(f) {
   } else {
     let obs, obsRaw, pl;
     try { obsRaw = fs.readFileSync(f['--observations'], 'utf8'); pl = loadPayload(f['--payload'] || DEFAULT_PAYLOAD); } catch (e) { return usage('input unreadable: ' + e.message); }
-    try { obs = JSON.parse(obsRaw); } catch (e) { return unparsable(F, 'E00.observations-schema', 'observations is not valid JSON: ' + e.message); }
-    const oe = check('observations', obs);
+    try { obs = parseInput(obsRaw, 'observations'); } catch (e) { return unparsable(F, 'E00.observations-schema', e.message); }
+    const oe = schemaErrors('observations', obs);
     if (oe.length) return { status: 'BLOCK', exitCode: 2, findings: [...F, { code: 'E00.observations-schema', class: 'ERROR', message: ('observations schema: ' + oe.slice(0, 3).join('; ')).slice(0, 400) }] };
     const extra = [];
     for (const h of cfg.homes.allowlist) for (const c of checkWrite(h.skillsDir, 'dir', { readOnly: [expandHome(pl.pin.canonicalRoot)] }).codes) extra.push({ code: c.split(':')[0], class: 'BLOCK', message: 'candidate write scope: ' + c.slice(c.indexOf(':') + 1), path: h.skillsDir });
@@ -120,8 +122,13 @@ function cmdPlan(f, edit) {
 function cmdInstall(f) {
   if (!f['--plan']) return usage('missing --plan');
   let plan;
-  try { plan = readJson(f['--plan']); } catch (e) { return usage('plan unreadable: ' + e.message); }
-  return install(plan, f['--approve']);
+  try { plan = readInputJson(f['--plan'], 'plan'); } catch (e) { return usage('plan unreadable: ' + e.message); }
+  return safeInstall(plan, f['--approve']);
+}
+function cmdDetails(f) {
+  if (!f['--plan']) return usage('missing --plan');
+  if ('--page' in f && ('--out' in f || !/^[1-9]\d{0,5}$/.test(f['--page']))) return usage('--page is a positive number and is not used with --out');
+  return planDetails(f['--plan'], { page: Number(f['--page'] || 1), out: f['--out'] ?? null });
 }
 function cmdRollback(f) {
   const miss = need(f, ['--orca-home', '--mode-id']);
@@ -144,26 +151,27 @@ function cmdProbe(f) {
   const hasFixture = '--fixture' in f, hasConfig = '--config' in f;
   let fixture, cfg = null, pl;
   try {
-    if (hasFixture) fixture = readJson(f['--fixture']);
-    if (hasConfig) cfg = readJson(f['--config']);
+    if (hasFixture) fixture = readInputJson(f['--fixture'], 'fixture');
+    if (hasConfig) cfg = readInputJson(f['--config'], 'config');
     pl = loadPayload(f['--payload'] || DEFAULT_PAYLOAD);
   } catch (e) { return usage('input unreadable: ' + e.message); }
   if (hasConfig && isV2(cfg)) return usage(CONFIG_VERSION_MSG, 'E00.config-version');
-  if (hasConfig) { const ce = check('config', cfg); if (ce.length) return usage('config is not schema-valid: ' + ce.slice(0, 3).join('; ')); }
+  if (hasConfig) { const ce = schemaErrors('config', cfg); if (ce.length) return usage('config is not schema-valid: ' + ce.slice(0, 3).join('; ')); }
   if (hasFixture) { const fe = fixtureError(fixture); if (fe) return usage('fixture rejected: ' + fe); }
   const providers = f['--providers'] ? f['--providers'].split(',') : null;
   const accounts = {};
-  if (f['--accounts']) for (const a of f['--accounts'].split(',')) {
-    const i = a.indexOf('='), p = a.slice(0, i), spec = a.slice(i + 1);
-    if (i < 1) return usage('bad --accounts entry ' + a);
+  if (f['--accounts']) for (const [n, a] of f['--accounts'].split(',').entries()) {
+    const nth = n + 1, i = a.indexOf('='), p = a.slice(0, i), spec = a.slice(i + 1);
+    if (i < 1) return usage('bad --accounts entry ' + nth);
     if (spec === 'global') accounts[p] = { kind: 'global' };
-    else { const [k, id, ...home] = spec.split(':'); if (k !== 'orca-managed') return usage('bad --accounts entry ' + a); accounts[p] = { kind: 'orca-managed', id, home: home.join(':') }; }
+    else { const [k, id, ...home] = spec.split(':'); if (k !== 'orca-managed') return usage('bad --accounts entry ' + nth + ' (' + (PROVIDERS.includes(p) ? p : '*') + ')'); accounts[p] = { kind: 'orca-managed', id, home: home.join(':') }; }
   }
   const ie = probeInputError({ providers: providers || (cfg ? Object.keys(cfg.providers) : ['claude', 'codex', 'antigravity']), accounts });
   if (ie) return usage(ie);
-  const r = probe({ providers, accounts, timeoutMs: t, onlineLookup: !!f['--online-lookup'], ...(hasFixture ? { fixture } : {}), config: cfg, pin: pl.pin });
-  if (r.schemaErrors.length) return { status: 'ERROR', exitCode: 70, findings: [{ code: 'E00.observations-schema', class: 'ERROR', message: r.schemaErrors.slice(0, 3).join('; ').slice(0, 400) }] };
-  writeOut(o.path, r.observations);
+  const r = runProbe({ providers, accounts, timeoutMs: t, onlineLookup: !!f['--online-lookup'], ...(hasFixture ? { fixture } : {}), config: cfg, pin: pl.pin });
+  if (r.error) return r.error;
+  const failure = writeAtomic(o.path,r.observations,f['--orca-home']);
+  if (failure) return failure;
   return { status: 'PASS', exitCode: 0, findings: [], data: { out: o.path, providers: Object.keys(r.observations.providers), lookupCalls: r.lookupCalls, calls: r.calls } };
 }
 /** recommend --config-draft <draft.json> --observations <obs.json> --out <abs path> [--payload <dir>] (V31_PLAN 2.8). Every usage, scope, read
@@ -175,17 +183,17 @@ function cmdRecommend(f) {
   const o = checkOutput(f['--out']);
   if (o.error) return usage(o.error);
   let draft, obs, pl;
-  try { draft = readJson(f['--config-draft']); obs = readJson(f['--observations']); pl = loadPayload(f['--payload'] || DEFAULT_PAYLOAD); } catch (e) { return usage('input unreadable: ' + e.message); }
+  try { draft = readInputJson(f['--config-draft'], 'config draft'); obs = readInputJson(f['--observations'], 'observations'); pl = loadPayload(f['--payload'] || DEFAULT_PAYLOAD); } catch (e) { return usage('input unreadable: ' + e.message); }
   if (isV2(draft)) return usage(CONFIG_VERSION_MSG, 'E00.config-version');
-  const ce = check('config', draft);
+  const ce = schemaErrors('config', draft);
   if (ce.length) return usage('config draft is not schema-valid: ' + ce.slice(0, 3).join('; '), 'E00.config-schema');
-  const oe = check('observations', obs);
+  const oe = schemaErrors('observations', obs);
   if (oe.length) return usage('observations are not schema-valid: ' + oe.slice(0, 3).join('; '), 'E00.observations-schema');
   if (pl.blErrors.length) return packError({ code: 'E15.baseline', class: 'ERROR', message: ('payload recommendation-baseline.json invalid: ' + pl.blErrors.slice(0, 4).join('; ')).slice(0, 400) });
-  const { derived, install, ...d } = draft;
+  const { derived, install, ...d } = normalizeConfig(draft).config;
   const r = recommendFindings({ ...d, install: null }, obs, pl.bl);
   const data = { out: null, baselineVersion: pl.bl.baselineVersion, baselineSha256: baselineSha256(pl.bl), networkCalls: 0, q4Offered: r.q4Offered, cells: r.cells, backupCells: r.backupCells,
-    delegateCells: r.delegateCells, unregisteredModels: r.unregisteredModels, suggestions: r.suggestions || [] };
+    delegateCells: r.delegateCells, ...(r.secondary && {secondary:r.secondary}), unregisteredModels: r.unregisteredModels, suggestions: r.suggestions || [] };
   if (r.status !== 'RECOMMENDED') return { status: 'BLOCK', exitCode: 2, findings: r.findings, data };
   // deterministic bytes: sorted keys, 2-space indent, LF (T-RC-10: any key order of the inputs gives the same file)
   fs.mkdirSync(path.dirname(o.path), { recursive: true });
@@ -210,17 +218,18 @@ function cmdPresetPreview(f, deps) {
     for (const k of ['--config-draft', '--observations', ...(hasPayload ? ['--payload'] : [])]) if (!isAbs(f[k])) return usage(k + ' must be absolute');
     let cBuf, oBuf, C, O, pl;
     try {
-      cBuf = fs.readFileSync(f['--config-draft']); C = JSON.parse(cBuf.toString('utf8'));
-      oBuf = fs.readFileSync(f['--observations']); O = JSON.parse(oBuf.toString('utf8'));
+      cBuf = fs.readFileSync(f['--config-draft']); C = parseInput(cBuf.toString('utf8'), 'config draft');
+      oBuf = fs.readFileSync(f['--observations']); O = parseInput(oBuf.toString('utf8'), 'observations');
       pl = loadPayload(hasPayload ? f['--payload'] : DEFAULT_PAYLOAD);
     } catch (e) { return usage('input unreadable: ' + e.message); }
     if (!pinShapeOk(pl.pin)) return usage('payload pin invalid: external-skills.pin.json is not a pin object');
     if (isV2(C)) return usage(CONFIG_VERSION_MSG, 'E00.config-version');
-    const ce = check('config', C);
+    const ce = schemaErrors('config', C);
     if (ce.length) return usage('config draft is not schema-valid: ' + ce.slice(0, 3).join('; '), 'E00.config-schema');
-    const oe = check('observations', O);
+    const oe = schemaErrors('observations', O);
     if (oe.length) return usage('observations are not schema-valid: ' + oe.slice(0, 3).join('; '), 'E00.observations-schema');
     if (pl.blErrors.length) return packError({ code: 'E15.baseline', class: 'ERROR', message: ('payload recommendation-baseline.json invalid: ' + pl.blErrors.slice(0, 4).join('; ')).slice(0, 400) });
+    C = normalizeConfig(C).config;
     // v3.2: adapter (inputs and the scope probe of C.homes, the same homes the refill keeps) + the pure engine
     const inputsMeta = { configDraft: { path: f['--config-draft'], bytes: cBuf.length, sha256: sha256Buf(cBuf) }, observations: { path: f['--observations'], bytes: oBuf.length, sha256: sha256Buf(oBuf) }, payload: payloadMeta(pl) };
     return presetPreview({ C, O, bl: pl.bl, pin: pl.pin, preset, inputsMeta, scopeFindings: scopeProbe(C.homes.allowlist, pl.pin), refill: deps && deps.engine });
@@ -303,10 +312,10 @@ function cmdWizard(f) {
     if(k in f && (!/^\d+$/.test(f[k]) || (Number(f[k])!==0 && (Number(f[k])<min||Number(f[k])>max))))return usage('invalid '+k);
   }
   if(f['--config']){
-    try{const config=readJson(f['--config']);if(modeId&&config.mode?.id!==modeId)return usage('mode ID differs from config');}
+    try{const config=readInputJson(f['--config'],'config');if(modeId&&config.mode?.id!==modeId)return usage('mode ID differs from config');}
     catch(e){return usage('config unreadable');}
   }
-  return {status:'READY',exitCode:0,data:{orcaHome,observations,config:f['--config'],payload:f['--payload'],modeId,port:Number(f['--port']??0),timeoutMs:Number(f['--timeout-ms']??600000),open:!f['--no-open'],updateCheck:!f['--no-update-check']}};
+  return {status:'READY',exitCode:0,data:{orcaHome,observations,config:f['--config'],payload:f['--payload'],modeId,port:Number(f['--port']??0),timeoutMs:Number(f['--timeout-ms']??600000),open:!f['--no-open'],updateCheck:!f['--no-update-check'],skillPackCheck:!f['--no-update-check']}};
 }
 export function main(argv, deps) {
   if(argv[0]==='wizard')return env('wizard',parseWizard(argv.slice(1)));
@@ -314,7 +323,7 @@ export function main(argv, deps) {
   if (a.error) return env(a.cmd || '', usage(a.error));
   let r;
   try {
-    r = { recommend: cmdRecommend, validate: cmdValidate, plan: (f) => cmdPlan(f, false), 'partial-edit': (f) => cmdPlan(f, true), install: cmdInstall, rollback: cmdRollback, probe: cmdProbe, 'build-pack': cmdBuildPack, 'preset-preview': (f) => cmdPresetPreview(f, deps),
+    r = { recommend: cmdRecommend, validate: cmdValidate, plan: (f) => cmdPlan(f, false), 'partial-edit': (f) => cmdPlan(f, true), install: cmdInstall, details: cmdDetails, rollback: cmdRollback, probe: cmdProbe, 'build-pack': cmdBuildPack, 'preset-preview': (f) => cmdPresetPreview(f, deps),
       'preset-apply': (f) => cmdPresetApply(f, deps), 'backup-rule': (f) => cmdBackupRule(f, deps) }[a.cmd](a.f);
   } catch (e) {
     process.stderr.write(String(e.stack || e) + '\n');

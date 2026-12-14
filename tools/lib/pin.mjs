@@ -101,9 +101,11 @@ export function drift(pin, root, names) {
 }
 export const pinNames = (pin) => pin.skills.map((s) => s.name);
 /** Catalog fields of one skill scan: customCandidates keeps its v3.7.1 name and now holds the personal skills only. */
-const candidates = (scan) => ({ customCandidates: scan.personal, systemCandidates: scan.system, skillRoots: scan.roots.map((r) => ({ path: r.path, state: r.state, canonical: r.canonical, ...(r.truncated ? { truncated: true } : {}) })) });
+/** v3.7.3: a candidate whose folder leads into an account folder has no target on the page. */
+const pageSkill = ({ hiddenTarget, target, ...x }) => (hiddenTarget ? x : { ...x, target });
+const candidates = (scan) => ({ customCandidates: scan.personal.map(pageSkill), systemCandidates: scan.system.map(pageSkill), skillRoots: scan.roots.filter((r) => !r.session || r.state === 'unreadable' || r.truncated).map((r) => ({ path: r.path, state: r.state, canonical: r.canonical, ...(r.truncated ? { truncated: true } : {}) })) });
 /** v3.3 dynamic skill catalog: reads official-source skills from lockFile (if present and on disk) so upstream additions/removals work automatically.
- *  v3.7.2: opts {extraRoots, orcaHome} feed the scan of the skills outside the pack (system and personal candidates).
+ *  v3.7.2: opts {extraRoots, orcaHome, pins} feed the scan of the skills outside the pack (system and personal candidates).
  *  lockState says whether the lock could be read at all: 'ok', 'missing' (no file) or 'unreadable' (no JSON with a skills object). Without a
  *  readable lock the upstream-added pack skills and the system skills known only by their lock source cannot be told from personal skills. */
 export function readLiveSkillCatalog(pin, opts = {}) {
@@ -130,7 +132,7 @@ export function readLiveSkillCatalog(pin, opts = {}) {
     } else lockState = 'unreadable';
   } catch (e) { lockState = e && e.code === 'ENOENT' ? 'missing' : 'unreadable'; /* fall back to static pin */ }
   // v3.7.2: skills outside the pack are split into system and personal candidates (skillsets.mjs holds the rule and the scan roots)
-  const scanCustom = (officialSet) => scanSkills({ pin, official: [...officialSet, ...pinMap.keys()], extraRoots: opts.extraRoots, orcaHome: opts.orcaHome });
+  const scanCustom = (officialSet) => scanSkills({ pin, official: [...officialSet, ...pinMap.keys()], extraRoots: opts.extraRoots, orcaHome: opts.orcaHome, ...(opts.pins ? { pins: opts.pins } : {}) });
   liveEntries.sort((a, b) => a.name.localeCompare(b.name));
   if (liveEntries.length > 0) {
     const liveSet = new Set(liveEntries.map((s) => s.name));

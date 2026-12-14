@@ -1,3 +1,6 @@
+import {packService} from './skill-pack-check.mjs';
+import {Worker} from 'node:worker_threads';
+import {observationBytes} from './probe-run.mjs';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -7,9 +10,10 @@ import {spawn,spawnSync} from 'node:child_process';
 import * as io from './engine-io.mjs';
 import * as engine from './engine.mjs';
 import { readLiveSkillCatalog } from './pin.mjs';
-import { renumberTrackIds } from './tracks.mjs';
+import { renumberTrackIds, secondaryRows } from './tracks.mjs';
 import * as upd from './update-check.mjs';
 import { spawnCliSync, driveAbs } from './winexec.mjs';
+import { convertedFinding, mergePins } from './accounts.mjs';
 
 // Orca CLI launch: on Windows resolved by winexec.mjs (PATH x PATHEXT, no current directory, npm wrappers run directly, other wrappers skipped)
 const cliSpawn=(cmd,args,o)=>process.platform==='win32'?spawnCliSync(cmd,args,o):spawnSync(cmd,args,o);
@@ -27,17 +31,20 @@ function context(base,args){
   if(!x.schemas)return {error:failure(x)};
   return {...x,pin:x.pl.pin,bl:x.pl.bl,scopeFindings:io.scopeProbe(x.C.homes.allowlist,x.pl.pin)};
 }
-function evaluated(x){
+const officialNames=pin=>readLiveSkillCatalog(pin).liveSkillNames;
+// converted: the loaded config recorded a Claude account (v3.7.3); the page shows the same notice as the approval summary
+function evaluated(x,converted=false,liveSkills=officialNames(x.pin)){
   const draft=structuredClone(x.C),extra=x.scopeFindings.slice();
+  if(converted)extra.push(convertedFinding(draft));
   if(Object.hasOwn(draft,'derived')){delete draft.derived;extra.push({code:'I07.derived-ignored',class:'INFO',message:'input derived block ignored'});}
   draft.install=null;
-  const liveSkills=readLiveSkillCatalog(x.pin).liveSkillNames;
   const {early,findings,res}=engine.evaluateFull(draft,x.O,{bl:x.bl,pin:x.pin,extra,liveSkills});
-  const evaluation={early,findings,blocked:findings.some(f=>['BLOCK','ERROR'].includes(f.class)),w2:res?engine.w2Stats(draft,res):null};
+  const eligible=Object.fromEntries(Object.keys(draft.providers).map(p=>[p,engine.elig(draft,x.O,x.bl,p)]));
+  const evaluation={early,findings,eligible,secondary:early?[]:secondaryRows(draft),blocked:findings.some(f=>['BLOCK','ERROR'].includes(f.class)),w2:res?engine.w2Stats(draft,res):null};
   for(const k of ['cells','backupCells','delegateCells','clamps','suggestions','capBlocked'])evaluation[k]=res?.[k]??null;
   return {draft,evaluation};
 }
-function backup(base,x,b){
+function backup(base,x,b,converted){
   const actions=[],groups=['owner','reviewQa'],efforts=['low','medium','high','xhigh','max'];
   requireShape(keys(b,['draft','clearOverrides','maxEffortByRoleGroup','overrides','rule','pinAll','clearCap']));
   for(const k of ['clearOverrides','overrides'])if(k in b){
@@ -61,13 +68,19 @@ function backup(base,x,b){
   if('rule' in b){requireShape(typeof b.rule==='string');actions.push({rule:b.rule,pinAll:b.pinAll});}
   if('clearCap' in b){requireShape(groups.includes(b.clearCap));actions.push({clearCap:b.clearCap});}
   requireShape(actions.length);
+  // One server-owned inventory per batch, including clear and final evaluation.
+  const names=officialNames(x.pin);
   let draft=x.C,evaluation,findings=[];
   const steps=[];
+  function rejected(r){
+    const {primaryCount,unchangedPrimaryCount}=steps.at(-1);
+    return {...r,bytes:undefined,data:{draft:null,evaluation:null,steps,failedStep:steps.length-1,primaryUnchanged:false,primaryCount,unchangedPrimaryCount}};
+  }
   for(const a of actions){
     const ctx=context(base,{C:draft});
     let r;
     if(a.remove){
-      const before=evaluated(ctx).evaluation;
+      const before=evaluated(ctx,false,names).evaluation;
       draft=structuredClone(draft);
       for(const {track,role,tier} of a.remove){
         const arr=draft.backupPolicy?.overrides??[],i=arr.findIndex(c=>c.track===track&&c.role===role&&c.tier===tier);
@@ -75,19 +88,20 @@ function backup(base,x,b){
       }
       const bp=engine.canonBackupPolicy(draft.backupPolicy);
       if(bp)draft.backupPolicy=bp;else delete draft.backupPolicy;
-      evaluation=evaluated(context(base,{C:draft})).evaluation;
+      evaluation=evaluated(context(base,{C:draft}),converted,names).evaluation;
       r={status:evaluation.blocked?'BLOCK':'DRAFT',exitCode:evaluation.blocked?2:0,findings:evaluation.findings,data:{kind:'clear-overrides',rule:null,normalized:null,matched:a.remove.length,written:a.remove.length,skippedAlreadyDerived:0,skippedAlreadyOverride:0,conflicts:0,linkedMirrors:[],cells:[],config:draft,removed:a.remove,primaryCount:before.cells?.length??0,unchangedPrimaryCount:before.cells&&evaluation.cells?engine.unchangedPrimaries(before,evaluation):0}};
-    }else r=engine.applyBackupRule({...ctx,...a});
+    }else r=engine.applyBackupRule({...ctx,...a,liveSkills:names});
     const config=r.data?.config;
     const step={};
     for(const key of ['kind','rule','normalized','matched','written','skippedAlreadyDerived','skippedAlreadyOverride','conflicts','primaryCount','unchangedPrimaryCount','linkedMirrors','cells','removed']){
       if(r.data && key in r.data)step[key]=r.data[key];
     }
     steps.push(step);findings=r.findings;
-    if(r.status!=='DRAFT')return {...r,bytes:undefined,data:{draft:null,evaluation:null,steps,failedStep:steps.length-1,primaryUnchanged:false,primaryCount:step.primaryCount,unchangedPrimaryCount:step.unchangedPrimaryCount}};
+    if(r.status!=='DRAFT')return rejected(r);
     draft=config;
   }
-  evaluation=evaluated(context(base,{C:draft})).evaluation;
+  evaluation=evaluated(context(base,{C:draft}),converted,names).evaluation;
+  if(evaluation.blocked)return rejected({status:'BLOCK',exitCode:2,findings:evaluation.findings});
   const {primaryCount,unchangedPrimaryCount}=steps.at(-1);
   return ok('DRAFT',{draft,evaluation,steps,failedStep:null,inputs:x.inputsMeta,primaryCount,unchangedPrimaryCount,primaryUnchanged:steps.every(s=>s.primaryCount===s.unchangedPrimaryCount)},findings);
 }
@@ -101,7 +115,7 @@ function snapshot(opts,scanRoots){
   const base=io.readBase(opts);
   if(!base.pl)throw Object.assign(Error(),{result:failure(base)});
   const {pl}=base;
-  let draft=null,findings=[];
+  let draft=null,findings=[],converted=false,pins;
   const modeId=opts.modeId??'',installed=modeId&&path.join(opts.orcaHome,modeId,'config.json');
   const configPath=opts.config??(installed&&fs.existsSync(installed)?installed:null);
   const meta=io.payloadMeta(pl);
@@ -109,7 +123,7 @@ function snapshot(opts,scanRoots){
     const x=io.loadInputs({configDraft:configPath,observations:opts.observations,payload:opts.payload});
     if(!x.schemas){const result=failure(x);if(opts.config)throw Object.assign(Error(),{result});findings=result.findings;}
     else{
-      draft=x.C;
+      draft=x.C;converted=x.converted;pins=x.pins;
       const needPin=!opts.config&&draft.externalSkills&&draft.externalSkills.pinSha256!==meta.pinCanonicalSha256;
       const needVer=!opts.config&&draft.packVersion!==io.TOOL.version;
       if(needPin||needVer){
@@ -125,6 +139,12 @@ function snapshot(opts,scanRoots){
   if(draft&&Array.isArray(draft.customTracks)&&new Set(draft.customTracks.map(t=>t&&t.id)).size!==draft.customTracks.length){draft=structuredClone(draft);renumberedTracks=renumberTrackIds(draft);}
   if(opts.config&&modeId&&draft.mode.id!==modeId)throw Object.assign(Error(),{result:failure({usage:'mode ID differs from config'})});
   const mode=draft?.mode??{id:modeId,displayName:'',triggers:[]};
+  const data=projection({draft,mode:{...mode,source:draft?(opts.config?'config':'installed'):'none'},upgrade:!!draft&&fs.existsSync(path.join(opts.orcaHome,mode.id,'config.json')),
+    orcaHome:opts.orcaHome,renumberedTracks,converted,pins,scanRoots},base);
+  return {base,configPath,data,findings,converted,pins};
+}
+function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins,scanRoots},base){
+  const {pl}=base,meta=io.payloadMeta(pl);
   const LEGACY_CODEX=/^gpt-(6\.1-(sol|astra)|6-(sol|astra)|[0-5]\.)/,SKIP_CODEX=/^(gpt-reserve|codex-auto-review)$/;
   const catalogModels=Object.fromEntries(Object.keys(base.O.providers).map(p=>{
     const list=(pl.bl.ladders[p]||[]).map(r=>({model:r.model,efforts:r.efforts}));
@@ -145,13 +165,25 @@ function snapshot(opts,scanRoots){
     }
     return [p,list];
   }));
-  const cat=readLiveSkillCatalog(pl.pin,{orcaHome:opts.orcaHome,extraRoots:scanRoots??draft?.externalSkills?.extraRoots});
+  // v3.7.3: the pins the loaded config recorded stay in this process; the scan uses them to leave out what would name the account
+  const cat=readLiveSkillCatalog(pl.pin,{orcaHome,extraRoots:scanRoots??draft?.externalSkills?.extraRoots,pins});
   const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
-  const data={draft,existingConfig:draft,renumberedTracks,mode:{...mode,source:draft?(opts.config?'config':'installed'):'none'},upgrade:!!draft&&fs.existsSync(path.join(opts.orcaHome,mode.id,'config.json')),
+  const data={draft,existingConfig:draft,renumberedTracks,mode,upgrade,
     observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
     pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
-    presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft})).evaluation:null};
-  return {base,configPath,data,findings};
+    presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft}),converted).evaluation:null};
+  return data;
+}
+export function projectRefresh(job,base){
+  const data=projection({...job,draft:job.loaded,scanRoots:job.roots},base);
+  const posted=job.posted?evaluated(context(base,{C:job.draft}),job.converted):null;
+  return {data,posted};
+}
+export function workerEnv(source){
+  if(process.platform!=='win32')return {...source};
+  const names='SystemRoot WINDIR ComSpec SystemDrive PATH PATHEXT HOME USERPROFILE APPDATA LOCALAPPDATA TEMP TMP CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_CLI_HOME ORCA_CLI_COMMAND ORCA_USER_DATA_PATH GMMP_CANDIDATE_MODE'.split(' ');
+  const spellings=new Map(names.map(k=>[k.toUpperCase(),k]));
+  return Object.fromEntries(Object.entries(source).map(([k,v])=>[spellings.get(k.toUpperCase())??k,v]));
 }
 export async function createWizardServer(opts){
   let snap=snapshot(opts);
@@ -168,7 +200,7 @@ export async function createWizardServer(opts){
   const timeoutMs=opts.idleMs??opts.timeoutMs??600000;
   let staging,active,installBusy=false,closing=false,timer,port,resolveClosed,closeReason,scanRoots;
   // v3.7.2: system and personal skill candidates of the current scan roots, as the page shows them (read-only scan, skillsets.mjs)
-  const skillScan=()=>{const cat=readLiveSkillCatalog(snap.base.pl.pin,{orcaHome:opts.orcaHome,extraRoots:scanRoots??snap.data.draft?.externalSkills?.extraRoots});
+  const skillScan=()=>{const cat=readLiveSkillCatalog(snap.base.pl.pin,{orcaHome:opts.orcaHome,extraRoots:scanRoots??snap.data.draft?.externalSkills?.extraRoots,pins:snap.pins});
     return {customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[]};};
   // v3.7 update check (PLAN-r6 1-2): on only when the CLI passes updateCheck:true (embedded tests may pass {transport,hasGit,timeoutMs}); read-only
   const updOn=opts.updateCheck===true||object(opts.updateCheck),updT=object(opts.updateCheck)?opts.updateCheck:{},updCtl=new AbortController();
@@ -181,6 +213,17 @@ export async function createWizardServer(opts){
       .finally(()=>{updFlight=null;});
     return updFlight.then(d=>ok('UPDATE',d));
   }
+  let packAction;
+  const pack=packService(opts,snap.base.pl.pin,{
+    retire:()=>retire('superseded'),
+    catalog:()=>{
+      const c=readLiveSkillCatalog(snap.base.pl.pin);
+      const data={pinSkills:c.skills.map(s=>s.name),skillCatalog:c.skills,installedSkills:c.installedSkills,
+        liveSkillMeta:{fromLock:c.fromLock,liveCommit:c.liveCommit,pinCommit:c.pinCommit,addedSkills:c.addedSkills,removedSkills:c.removedSkills,isUpdated:c.isUpdated},...skillScan()};
+      Object.assign(snap.data,data);
+      return data;
+    }
+  });
   const closed=new Promise(resolve=>{resolveClosed=resolve;});
   const previous=new Map();
   function detach(why){
@@ -191,16 +234,139 @@ export async function createWizardServer(opts){
     return entry;
   }
   function retire(why){if(active)io.removeChild(staging,detach(why).seq);}
+  let flight=null,revision=0,obsEntry=null,obsPath=opts.observations,draining=false;
+  const kept={class:'INFO',code:'I61.staging-kept',message:'Some old temporary files remain.'};
+  function cancel(f){
+    if(!f||Atomics.exchange(f.stop,0,1))return;
+    f.kill=setTimeout(()=>{if(f.worker)void f.worker.terminate();},15000);
+    f.warn=setTimeout(()=>{process.exitCode=70;process.stderr.write('E64.refresh-drain\n');},20000);
+  }
   function drain(){
+    if(draining)return;
+    draining=true;
     clearTimeout(timer);updCtl.abort();
-    const force=setTimeout(()=>server.closeAllConnections(),2000);
-    server.close(()=>{clearTimeout(force);try{io.closeStaging(staging);}finally{resolveClosed(closeReason);}});
-    server.closeIdleConnections();
+    const f=flight;cancel(f);
+    const sockets=new Promise(resolve=>{
+      const force=setTimeout(()=>server.closeAllConnections(),2000);
+      server.close(()=>{clearTimeout(force);resolve();});
+      server.closeIdleConnections();
+    });
+    Promise.allSettled([sockets,f?.done,pack.close(),packAction]).then(()=>{
+      try{io.closeStaging(staging);}finally{resolveClosed(closeReason);}
+    });
   }
   function close(reason='shutdown'){if(!closing){closeReason=reason;closing=true;drain();}return closed;}
   function touch(){clearTimeout(timer);if(timeoutMs)timer=setTimeout(()=>close('idle'),timeoutMs);}
-  function state(){return ok('OK',{...snap.data,version:io.TOOL.version,toolRoot:io.TOOL_ROOT.replace(/\\/g,'/'),update:{enabled:updOn,releasesUrl:upd.RELEASES_URL},session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},snap.findings);}
+  function state(view=snap,rev=revision,busy=!!flight){
+    return ok('OK',{...view.data,skillPack:pack.state(),refreshRevision:rev,refreshBusy:busy,version:io.TOOL.version,toolRoot:io.TOOL_ROOT.replace(/\\/g,'/'),update:{enabled:updOn,releasesUrl:upd.RELEASES_URL},session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},view.findings);
+  }
+  function guard(f){
+    if(closing||flight!==f||f.response.destroyed||Atomics.load(f.stop,0)||process.hrtime.bigint()>=f.deadline||
+       f.snap!==snap||f.active!==active||f.path!==obsPath)throw Error();
+  }
+  function job(f,phase,data){
+    guard(f);
+    const workerData={...data,phase,stop:f.stop,deadline:f.deadline,production:true};
+    const url=new URL('./refresh-worker.mjs',import.meta.url);
+    const options={workerData,env:f.env,execArgv:[]};
+    return new Promise((resolve,reject)=>{
+      let result,failed=false;
+      const worker=f.worker=opts.refreshWorker?opts.refreshWorker(url,options):new Worker(url,options);
+      worker.on('message',m=>{
+        if(m.receipt)f.receipts.push(m.receipt);
+        if(m.result){
+          if(result)failed=true;
+          if(phase==='acl'&&m.receiptCount!==f.receipts.length){failed=true;f.unproved=true;}
+          result=m.result;
+        }
+      });
+      worker.on('messageerror',()=>{failed=true;cancel(f);});
+      worker.on('error',()=>{failed=true;});
+      worker.once('exit',code=>{
+        f.worker=null;
+        if(code||failed||!result)reject(Error());
+        else resolve(result);
+      });
+    });
+  }
+  async function prepare(f,input){
+    let step='probe',child,handle=staging;
+    try{
+      const result=await job(f,'probe',input);
+      guard(f);
+      if(result.failure){step=result.failure;throw Error();}
+      const {observations:O,projected,notes}=result;
+      let entry=obsEntry,base=snap.base;
+      if(O){
+        step='staging';
+        if(!handle){
+          const {parent,limit,orcaHome,obsPath,payloadDir,configPath,aclFault}=sel;
+          const opened=await job(f,'acl',{selection:{parent,limit,orcaHome,obsPath,payloadDir,configPath,aclFault}});
+          guard(f);
+          handle=opened.handle;
+          if(!handle||handle.parent!==sel.parent||path.resolve(handle.root,'..')!==path.resolve(sel.parent)||
+             !io.rootIntact(handle)||!f.receipts.every(r=>io.receiptIntact(r)))throw Error();
+        }
+        if(!io.rootIntact(handle))throw Error();
+        child=io.makeChild(handle);
+        entry=io.stageObservations(handle,child,observationBytes(O));
+        base={pl:base.pl,O,oMeta:{path:entry.file,bytes:entry.bytes,sha256:entry.sha256}};
+      }
+      step='evaluation';
+      if(io.loadPayload(base.pl.dir).treeSha!==input.treeSha)throw Error();
+      const data={...projected.data,observations:{...base.oMeta,providers:Object.keys(base.O.providers)}};
+      const next={...snap,base,data,pins:input.pins,converted:input.converted,findings:notes};
+      const reply=state(next,revision+1,false);
+      if(projected.posted)Object.assign(reply.data,projected.posted);
+      JSON.stringify(reply);
+      if(entry&&!io.observationsIntact(handle,entry))throw Error();
+      guard(f);
+      // Commit point. No async boundary before detaching the previous approval.
+      const oldPlan=active,oldObs=obsEntry;
+      if(active)detach('superseded');
+      snap=next;staging=handle;obsEntry=entry;obsPath=base.oMeta.path;scanRoots=input.roots;revision++;
+      for(const retired of [oldPlan,oldObs!==entry?oldObs:null]){
+        if(!retired)continue;
+        try{if(!io.removeChild(staging,retired.seq))notes.push(kept);}catch{notes.push(kept);}
+      }
+      return reply;
+    }catch{
+      if(step==='staging')delete sel.aclFault;
+      const error=domain('E64.refresh-failed',step);
+      if(child&&!io.removeChild(handle,child.seq))error.findings.push(kept);
+      if(!io.unwind(f.receipts)||f.unproved)error.findings.push(kept);
+      return error;
+    }
+  }
+  function refresh(b,response){
+    if(installBusy)refuse(409,'E61.install-busy');
+    requireShape(keys(b,['draft'])&&(!('draft' in b)||object(b.draft)));
+    const raw=b.draft??snap.data.draft;
+    let x;
+    try{x=raw?context(snap.base,{C:raw}):null;}catch{return domain('E64.refresh-failed','draft');}
+    if(x?.error)return failure({usage:'invalid draft',code:x.error.findings[0].code});
+    if(x?.scopeFindings.length)return domain('E64.refresh-failed','scope');
+    const draft=x?.C??null;
+    const pins=mergePins(...[snap.pins,x?.pins].filter(Boolean));
+    const roots=b.draft?(draft.externalSkills?.extraRoots??[]):scanRoots??draft?.externalSkills?.extraRoots;
+    const input={draft,pins,roots,converted:!!(snap.converted||x?.converted),posted:!!b.draft,
+      loaded:snap.data.draft,mode:snap.data.mode,upgrade:snap.data.upgrade,renumberedTracks:snap.data.renumberedTracks,
+      orcaHome:opts.orcaHome,current:snap.base.O,payload:snap.base.pl.dir,treeSha:snap.base.pl.treeSha};
+    const ms=opts.refreshDeadlineMs??210000;
+    pack.invalidate();
+    const f=flight={response,snap,active,path:obsPath,env:workerEnv(process.env),stop:new Int32Array(new SharedArrayBuffer(4)),
+      deadline:process.hrtime.bigint()+BigInt(ms)*1000000n,receipts:[]};
+    const aborted=()=>cancel(f),timer=setTimeout(aborted,ms);
+    response.once('close',aborted);
+    f.done=prepare(f,input).finally(()=>{
+      response.off('close',aborted);
+      clearTimeout(timer);clearTimeout(f.kill);clearTimeout(f.warn);
+      if(flight===f)flight=null;
+    });
+    return f.done;
+  }
   function discoverModeSessions(modeId){
+    if(opts.sessionReader)return opts.sessionReader(modeId);
     const orcaBin=(()=>{
       if(process.platform==='win32'){
         const p=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'Programs','orca','resources','bin','orca.exe');
@@ -225,55 +391,12 @@ export async function createWizardServer(opts){
   function dispatch(name,b){
     if(name==='state')return state();
     if(name==='ping'){requireShape(keys(b,[]));return ok('PONG',{timeoutMs});}
-    if(name==='probe'){
-      requireShape(keys(b,[]));
-      try{const next=snapshot(opts,scanRoots);snap=next;return state();}
-      catch(e){if(e.result)return {...e.result,data:{draft:null}};throw e;}
-    }
     if(name==='scan-skills'){
       requireShape(keys(b,['extraRoots'])&&Array.isArray(b.extraRoots)&&b.extraRoots.length<=4&&new Set(b.extraRoots).size===b.extraRoots.length
         &&b.extraRoots.every(r=>typeof r==='string'&&r.length>=2&&r.length<=260&&/^(~\/|[A-Za-z]:\/|\/)./.test(r)));
       scanRoots=b.extraRoots.slice();
       const data=skillScan();Object.assign(snap.data,data);
       return ok('SCANNED',data);
-    }
-    if(name==='install-skill-pack'){
-      if(installBusy)refuse(409,'E61.install-busy');
-      requireShape(keys(b,[]));
-      const pin=snap.base.pl.pin,source=pin.source||'gamedev-skills/awesome-gamedev-agent-skills';
-      installBusy=true;
-      try{
-        const beforeCat=readLiveSkillCatalog(pin),beforeMissing=beforeCat.skills.length-beforeCat.installedSkills.length;
-        let remoteCommit='';
-        if(!opts.skillInstaller&&pin.sourceUrl){
-          const ls=spawnSync('git',['ls-remote',pin.sourceUrl,'HEAD'],{shell:false,encoding:'utf8',timeout:6000,windowsHide:true});
-          if(ls.status===0&&!ls.error){const m=/^([0-9a-f]{40})\s+HEAD/m.exec(ls.stdout||'');if(m)remoteCommit=m[1];}
-        }
-        let res={ok:true,message:'already-latest'};
-        const skippedAlreadyLatest=Boolean(!opts.skillInstaller&&beforeMissing===0&&beforeCat.liveCommit&&remoteCommit&&beforeCat.liveCommit===remoteCommit);
-        if(!skippedAlreadyLatest){
-          const runner=opts.skillInstaller??((src)=>{
-            const npxCli=process.platform==='win32'?path.join(path.dirname(process.execPath),'node_modules','npm','bin','npx-cli.js'):null;
-            const useNode=Boolean(npxCli&&fs.existsSync(npxCli));
-            const cmd=useNode?process.execPath:'npx';
-            const args=useNode?[npxCli,'--yes','skills','add',src,'-g','--all','--yes']:['--yes','skills','add',src,'-g','--all','--yes'];
-            const r=spawnSync(cmd,args,{shell:false,encoding:'utf8',timeout:120000,windowsHide:true});
-            return {ok:r.status===0&&!r.error,message:(r.error?.message||r.stderr||r.stdout||'').trim().slice(0,300)};
-          });
-          res=runner(source,pin);
-        }
-        const cat=readLiveSkillCatalog(pin);
-        const alreadyLatest=skippedAlreadyLatest||Boolean(res.ok&&beforeMissing===0&&beforeCat.liveCommit&&cat.liveCommit&&beforeCat.liveCommit===cat.liveCommit&&cat.addedSkills.length===beforeCat.addedSkills.length);
-        const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,remoteCommit:remoteCommit||cat.liveCommit,alreadyLatest,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
-        snap.data.pinSkills=cat.skills.map(s=>s.name);
-        snap.data.skillCatalog=cat.skills;
-        snap.data.installedSkills=cat.installedSkills;
-        snap.data.liveSkillMeta=liveSkillMeta;
-        Object.assign(snap.data,skillScan()); // a freshly installed pack skill is no longer a personal candidate
-        const missingCount=cat.skills.length-cat.installedSkills.length;
-        if(!res.ok)return {status:'ERROR',exitCode:70,findings:[{code:'E62.skill-pack-install',class:'ERROR',message:res.message||'skill pack installation failed'}],data:{installedSkills:cat.installedSkills,pinSkills:snap.data.pinSkills,skillCatalog:cat.skills,liveSkillMeta,alreadyLatest:false,total:cat.skills.length,missingCount,source}};
-        return ok('INSTALLED',{installedSkills:cat.installedSkills,pinSkills:snap.data.pinSkills,skillCatalog:cat.skills,liveSkillMeta,alreadyLatest,total:cat.skills.length,missingCount,source});
-      }finally{installBusy=false;}
     }
     if(name==='notify-sessions'){
       requireShape(keys(b,['modeId','txId','dryRun'])&&typeof b.modeId==='string'&&/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.modeId)&&(!('txId'in b)||typeof b.txId==='string')&&(!('dryRun'in b)||typeof b.dryRun==='boolean'));
@@ -301,12 +424,14 @@ export async function createWizardServer(opts){
     }
     if(name==='install'){
       if(installBusy)refuse(409,'E61.install-busy');
-      requireShape(keys(b,['planHash','approve'])&&typeof b.planHash==='string'&&/^[a-f0-9]{64}$/.test(b.planHash)&&typeof b.approve==='string');
+      requireShape(keys(b,['planHash','approve','shown'])&&typeof b.planHash==='string'&&/^[a-f0-9]{64}$/.test(b.planHash)&&typeof b.approve==='string');
       if(previous.has(b.planHash))refuse(409,'E61.plan-'+previous.get(b.planHash));
       if(active?.planHash!==b.planHash)refuse(404,'E61.plan-unknown');
       if(active.status!=='READY')refuse(409,'E61.plan-not-ready');
       if(!/^APPROVE-[a-f0-9]{12}$/.test(b.approve)||!equal(b.approve,active.challenge))refuse(403,'E61.approve');
-      if(!io.stagingIntact(staging,active)){retire('consumed');refuse(409,'E61.plan-tampered');}
+      const sh=active.shown;
+      if(sh?!(keys(b.shown,['summarySha256','detailSha256'])&&b.shown.summarySha256===sh.summarySha256&&b.shown.detailSha256===sh.detailSha256):'shown' in b)refuse(409,'E61.display-mismatch');
+      if(!io.stagingIntact(staging,active)||(obsEntry&&!io.observationsIntact(staging,obsEntry))){retire('consumed');refuse(409,'E61.plan-tampered');}
       const entry=detach('consumed');
       installBusy=true;
       try{
@@ -326,23 +451,26 @@ export async function createWizardServer(opts){
     else requireShape(object(b.draft)&&(name==='backup-rule'||keys(b,['draft'])));
     const x=context(snap.base,b.q1?{q1:b.q1}:{C:b.draft});
     if(x.error)return {...x.error,data:name==='plan'?null:{draft:null,evaluation:null}};
-    if(name==='recommend'){const data=evaluated(x);return ok('EVALUATED',data,data.evaluation.findings);}
+    const converted=snap.converted||x.converted;
+    if(name==='recommend'){const data=evaluated(x,converted);return ok('EVALUATED',data,data.evaluation.findings);}
     if(name==='preset'){
       const r=engine.applyPreset({...x,preset:b.preset,resetManual:b.resetManual});
       if(!r.data)return {...r,data:{draft:null,evaluation:null}};
       const {config:draft,configSha256,...data}=r.data;
-      return {...r,bytes:undefined,data:{...data,draft,written:false,evaluation:draft?evaluated(context(snap.base,{C:draft})).evaluation:null}};
+      return {...r,bytes:undefined,data:{...data,draft,written:false,evaluation:draft?evaluated(context(snap.base,{C:draft}),converted).evaluation:null}};
     }
-    if(name==='backup-rule')return backup(snap.base,x,b);
+    if(name==='backup-rule')return backup(snap.base,x,b,converted);
     try{
+      if(obsEntry&&!io.observationsIntact(staging,obsEntry))refuse(409,'E61.plan-tampered');
       staging??=io.openStaging(sel);
-      const {result,entry}=io.planFromDraft({C:x.C,obsPath:opts.observations,orcaHome:opts.orcaHome,payloadDir:snap.base.pl.dir,staging});
+      const pins=snap.pins?mergePins(snap.pins,x.pins):x.pins;
+      const {result,entry}=io.planFromDraft({C:x.C,converted,pins,obsPath,orcaHome:opts.orcaHome,payloadDir:snap.base.pl.dir,staging});
       if(!entry)return {...result,data:null};
       retire('superseded');active=entry;
       const {planHash,planSha256,operations,modeId,challenge}=entry;
       const {installId,kind,summaryMarkdown}=result.data;
-      return {...result,status:entry.status,data:{planHash,planSha256,operations,modeId,approval:challenge?{challenge}:null,installId,kind,summaryMarkdown}};
-    }catch(e){if(e.code==='E61.staging-acl')delete sel.aclFault;
+      return {...result,status:entry.status,data:{planHash,planSha256,operations,modeId,approval:challenge?{challenge}:null,installId,kind,summaryMarkdown,...(entry.detail?{detail:{planHash,chars:entry.detail.chars,sha256:entry.detail.sha256,markdown:entry.detail.text}}:{})}};
+    }catch(e){if(e.httpCode)throw e;if(e.code==='E61.staging-acl')delete sel.aclFault;
       return domain(e.code?.startsWith('E61.')?e.code:'E42.io-error',e.message);}
   }
   const server=http.createServer({requireHostHeader:false,headersTimeout:10000,requestTimeout:30000},async(req,res)=>{
@@ -374,7 +502,7 @@ export async function createWizardServer(opts){
       if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
       touch();
       const name=target.slice(5);
-      if(!['state','ping','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','notify-sessions','update-check','update-request','shutdown'].includes(name))refuse(404,'E60.not-found');
+      if(!['state','ping','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','notify-sessions','update-check','update-request','skill-pack-check','skill-pack-inspect','shutdown'].includes(name))refuse(404,'E60.not-found');
       const allowed=name==='state'?'GET':'POST';
       if(method!==allowed)refuse(405,'E60.method',allowed);
       let b;
@@ -388,15 +516,44 @@ export async function createWizardServer(opts){
         try{b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}catch{refuse(400,'E60.body-json');}
         if(!object(b))refuse(400,'E60.body-json');
       }
+      if(name==='state'&&!installBusy){
+        await pack.initial();
+        if(closing||res.destroyed)return;
+      }
+      if(flight&&['probe','plan','install','scan-skills','install-skill-pack','update-request','notify-sessions'].includes(name))refuse(409,'E61.refresh-busy');
+      if(!['state','ping','shutdown','update-check'].includes(name)&&(installBusy||pack.fenced))refuse(409,'E61.install-busy');
+      if(name==='skill-pack-check'||name==='skill-pack-inspect'){
+        if(flight)refuse(409,'E61.refresh-busy');
+        requireShape(keys(b,[]));
+        const data=await pack.round(name==='skill-pack-check'?'check':'inspect',res);
+        if(!res.destroyed&&!closing)send(200,ok('PACK',data));
+        return;
+      }
+      if(name==='install-skill-pack'){
+        requireShape(keys(b,['ticket','confirm']));
+        installBusy=true;
+        try{
+          packAction=pack.action(b,res);
+          const data=await packAction;
+          if(closing||res.destroyed)return;
+          if(!data)refuse(409,'E62.skill-pack-stale');
+          return send(200,ok(data.state==='current'?'INSTALLED':'UNVERIFIED',data));
+        }finally{installBusy=false;packAction=null;}
+      }
+      if(name==='probe'){
+        const result=await refresh(b,res);
+        if(!res.destroyed)send(200,result);
+        return;
+      }
       if(name==='update-check'){requireShape(keys(b,[]));return send(200,await updateCheck());}
       if(name==='update-request'){
         requireShape(keys(b,['version'])&&typeof b.version==='string');
         if(installBusy)refuse(409,'E61.install-busy');
         if((updLast?.state!=='available'&&updLast?.state!=='major')||updLast.latest!==b.version||!/^\d{1,16}\.\d{1,16}\.\d{1,16}$/.test(b.version))refuse(409,'E63.update-stale');
         if(!updLast.git||!hasGit())refuse(409,'E63.update-no-git'); // re-checked at request time: the folder may have changed since the check
-        closeReason='update-requested '+b.version;closing=true;clearTimeout(timer);res.once('finish',drain);res.setHeader('Connection','close');return send(200,{status:'CLOSING'});
+        closeReason='update-requested '+b.version;closing=true;drain();res.setHeader('Connection','close');return send(200,{status:'CLOSING'});
       }
-      if(name==='shutdown'){requireShape(keys(b,[]));closeReason='shutdown';closing=true;clearTimeout(timer);res.once('finish',drain);res.setHeader('Connection','close');return send(200,{status:'CLOSING'});}
+      if(name==='shutdown'){requireShape(keys(b,[]));closeReason='shutdown';closing=true;drain();res.setHeader('Connection','close');return send(200,{status:'CLOSING'});}
       send(200,dispatch(name,b));
     }catch(e){
       if(e.result)return send(200,e.result);
@@ -409,7 +566,7 @@ export async function createWizardServer(opts){
   server.maxHeadersCount=64;server.keepAliveTimeout=5000;
   await new Promise((resolve,reject)=>{server.once('error',e=>reject(Object.assign(e,{result:domain('E42.io-error','listen failed')})));server.listen({host:'127.0.0.1',port:opts.port??0,exclusive:true},resolve);});
   port=server.address().port;touch();
-  return {server,port,url:'http://127.0.0.1:'+port+'/#token='+token,close,closed,cleanup:()=>io.closeStaging(staging)};
+  return {server,port,url:'http://127.0.0.1:'+port+'/#token='+token,close,closed,cleanup:()=>{if(!flight)io.closeStaging(staging);}};
 }
 export function redact(s,token){
   const line=String(s).replace(/#token=[a-f0-9]{48}/gi,'#token=<redacted>');
@@ -431,7 +588,7 @@ export async function startWizard(opts){
   }
   const write=opts.stderr??(s=>process.stderr.write(s));
   const signalHandlers=new Map(['SIGINT','SIGTERM'].map(sig=>[sig,()=>h.close(sig)]));
-  for(const [sig,fn] of signalHandlers)process.once(sig,fn);
+  for(const [sig,fn] of signalHandlers)process.on(sig,fn);
   const fatal=()=>{process.exitCode=70;h.close('error');};
   process.once('uncaughtException',fatal);
   process.once('exit',h.cleanup);

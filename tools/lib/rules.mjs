@@ -7,8 +7,9 @@ import { canonical, eq, hashCanonical, sha256 } from './canonical-json.mjs';
 import { resolveDeveloper } from './developer.mjs';
 import { UNIQUE_SKILLS } from './bytes.mjs';
 import { TOOL_ROOT } from './paths.mjs';
-import { extraTrackFindings } from './tracks.mjs';
-import { TRACKS, TIERS, QA_TIERS, sortU, listMsg, resolveCells, unregisteredOf, unregisteredFindings, capFindings, b1Findings, configErrors, placementErrors,
+import { extraTrackFindings, secondaryRows } from './tracks.mjs';
+import { currentRows } from './accounts.mjs';
+import { secondaryFindings, TRACKS, TIERS, QA_TIERS, sortU, listMsg, resolveCells, unregisteredOf, unregisteredFindings, capFindings, b1Findings, configErrors, placementErrors,
   poolFindings, w3Findings, sortF, e05, usedProviders, loadBaseline, normPath, accountFindings, linkedOf } from './recommend.mjs';
 let shippedBaseline = null;
 /** The shipped payload baseline (used when a caller passes no ctx.bl). */
@@ -31,6 +32,10 @@ export function overlapsOf(cfg, res) {
     const M = [], J = [];
     for (const [arr, route] of [[res.cells, 'primary'], [res.backupCells, 'backup']]) { const c = cell(arr, t, 'owner', T); if (c) M.push({ role: 'owner', route, provider: c.provider, model: c.model, dev: dv(c.model), label: 'owner/' + route + '(' + dv(c.model) + ')' }); }
     if (t === 'art' && cfg.artCorrection) { const c = res.cells.find((x) => x.role === 'artCorrection'); M.push({ role: 'artCorrection', route: 'primary', provider: c.provider, model: c.model, dev: dv(c.model), label: 'artCorrection/primary(' + dv(c.model) + ')' }); }
+    if (t === 'art' && cfg.artCorrection?.backupCell) {
+      const {provider,model} = cfg.artCorrection.backupCell;
+      M.push({role:'artCorrection',route:'backup',provider,model,dev:dv(model),label:'artCorrection/backup('+dv(model)+')'});
+    }
     cfg.toolDelegates.forEach((g, i) => {
       if (g.track !== t) return;
       let m;
@@ -69,7 +74,7 @@ export function overlapsOf(cfg, res) {
     if (x.exception) f.exception = x.exception;
     F.push(f);
   }
-  const all = [...res.cells, ...res.backupCells, ...res.delegateCells].filter((x) => x.model).map((x) => dv(x.model));
+  const all = [...res.cells, ...res.backupCells, ...res.delegateCells, ...secondaryRows(cfg)].filter((x) => x.model).map((x) => dv(x.model));
   if (all.length && new Set(all).size === 1) F.push({ code: 'W2.single-vendor', class: 'WARN', message: 'every effective cell has developer ' + all[0], freshSessionRequired: true, exception: 'single-vendor' });
   return { recs, F };
 }
@@ -77,14 +82,18 @@ export function overlapsOf(cfg, res) {
 export function artChecks(cfg, res) {
   const F = [];
   if (!cfg.artCorrection) { F.push({ code: 'I05.art-step2-pause', class: 'INFO', message: 'artCorrection null', track: 'art' }); return F; }
-  const cm = cfg.artCorrection.model, ov = cfg.developerOverrides || {}, e6 = [], wd = [];
+  for (const [route,cell] of [['primary',cfg.artCorrection],['backup',cfg.artCorrection.backupCell]]) {
+    if (!cell) continue;
+    const tag = route === 'backup' ? {role:'artCorrection',route,path:'/artCorrection/backupCell'} : {};
+  const cm = cell.model, ov = cfg.developerOverrides || {}, e6 = [], wd = [];
   for (const T of TIERS) for (const arr of [res.cells, res.backupCells]) {
     const c = arr.find((x) => x.track === 'art' && x.role === 'owner' && x.tier === T);
     if (!c || !c.model) continue;
     if (c.model === cm) e6.push(T + '/' + c.route); else if (resolveDeveloper(c.model, ov) === resolveDeveloper(cm, ov)) wd.push(T + '/' + c.route);
   }
-  if (e6.length) F.push({ code: 'E06', class: 'WARN', message: 'artCorrection model ' + cm + ' equals the art owner cell at ' + e6.join(', '), freshSessionRequired: true, track: 'art' });
-  if (wd.length) F.push({ code: 'W2.correction-developer', class: 'WARN', message: 'artCorrection shares the developer of the art owner cell at ' + wd.join(', '), freshSessionRequired: true, track: 'art' });
+  if (e6.length) F.push({ code: 'E06', class: 'WARN', ...tag, message: (cell === cfg.artCorrection ? 'artCorrection model ' : 'artCorrection backup model ') + cm + ' equals the art owner cell at ' + e6.join(', '), freshSessionRequired: true, track: 'art' });
+  if (wd.length) F.push({ code: 'W2.correction-developer', class: 'WARN', ...tag, message: (cell === cfg.artCorrection ? '' : 'backup ') + 'artCorrection shares the developer of the art owner cell at ' + wd.join(', '), freshSessionRequired: true, track: 'art' });
+  }
   return F;
 }
 /** C5 / E05: a provider delegate equals the track owner primary or 1:1 backup provider. */
@@ -96,10 +105,13 @@ export function evaluate31(cfg, obs, bl) {
   const res = resolveCells(cfg, obs, bl), U = unregisteredOf(cfg, obs, bl), ov = overlapsOf(cfg, res);
   const F = [...b1Findings(cfg, obs), ...poolFindings(cfg, obs, bl, res), ...capFindings(cfg, obs), ...unregisteredFindings(U), ...ov.F, ...artChecks(cfg, res), ...delegateChecks(cfg), ...w3Findings(cfg), ...policyInfo(cfg, res),
     // v3.7.2: extra tracks (art3d, audio, customTracks): ids, provider references, resolvable cells; [] for a config without one
-    ...extraTrackFindings(cfg)];
+    ...extraTrackFindings(cfg), ...secondaryFindings(cfg,obs,bl)];
+  // v3.7.3: a judge without a model (its provider shows none, so B2 blocks) is no sealed overlap: the plan schema needs a model. W2 above saw every record
+  const overlaps = ov.recs.filter((r) => r.judge.model !== null);
+  if (overlaps.length !== ov.recs.length && !F.some((f) => f.class === 'BLOCK' || f.class === 'ERROR')) throw new Error('postcondition: an overlap without a judge model in a result that is not blocked');
   const strip = (a) => a.map(({ filled, ...x }) => x);
   return { early: false, findings: sortF(F), res, rec: { baselineVersion: bl.baselineVersion, baselineSha256: sha256(canonical(bl)), cells: strip(res.cells), backupCells: strip(res.backupCells), delegateCells: strip(res.delegateCells),
-    clamps: res.clamps, unregistered: U, suggestions: res.suggestions, overlaps: ov.recs } };
+    clamps: res.clamps, unregistered: U, suggestions: res.suggestions, overlaps } };
 }
 
 /** v3.2 I11.backup-policy (INFO) when the policy is present: caps N (linked mirrors M), overrides K. */
@@ -133,7 +145,7 @@ function environmentFindings(cfg, obs, res, ctx) {
   // W2.unknown: one per distinct model of every effective cell whose developer is unknown, or whose probe listing names another developer
   if (res) {
     const seen = new Set();
-    for (const x of [...res.cells, ...res.backupCells, ...res.delegateCells]) {
+    for (const x of [...res.cells, ...res.backupCells, ...res.delegateCells, ...secondaryRows(cfg)]) {
       if (!x.model || x.mirror || seen.has(x.provider + '\0' + x.model)) continue;
       seen.add(x.provider + '\0' + x.model);
       const rd = resolveDeveloper(x.model, cfg.developerOverrides), o = obs.providers[x.provider], m = o && o.models.find((y) => y.id === x.model);
@@ -177,9 +189,11 @@ function environmentFindings(cfg, obs, res, ctx) {
   if (ctx.extra) F.push(...ctx.extra);
   return F;
 }
-/** Production evaluation (validate, plan, partial-edit and the locked rebuild): evaluate31 plus the environment checks.
+/** Production evaluation (validate, plan, partial-edit and the locked rebuild): evaluate31 plus the environment checks. v3.7.3: per-home evidence of
+ *  a folder the config does not list is dropped first (accounts.mjs currentRows), so no finding can name it.
  *  Returns {early, findings (sorted, deduplicated), rec (null when early), res}. ctx: {bl?, pin, extra?, routerLinkHomes?} (bl defaults to the shipped payload baseline). */
-export function evaluateFull(cfg, obs, ctx) {
+export function evaluateFull(cfg, rawObs, ctx) {
+  const { obs } = currentRows(cfg, rawObs);
   const r = evaluate31(cfg, obs, ctx.bl || defaultBaseline());
   if (r.early) return { early: true, findings: sortFindings(dedupe(r.findings)), rec: null, res: null };
   return { early: false, findings: sortFindings(dedupe([...r.findings, ...environmentFindings(cfg, obs, r.res, ctx)])), rec: r.rec, res: r.res };

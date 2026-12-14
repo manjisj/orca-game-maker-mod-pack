@@ -23,14 +23,19 @@
 //
 // A skill's link target is its physical folder, whichever root listed it. A child that is only a link to the same name in another scan root (the
 // link this mode itself made in an AI skills folder, for example) is left to that root, so listing an AI folder as an extra root never moves a
-// skill there. Names a mode needs for itself (its mode id and the three mode skills) are never switched on (resolveSkillSets `reserved`).
+// skill there. v3.7.3: after them the skills folder of the Claude account this session runs with (accounts.mjs sessionSkillRoot) is read too. A skill found
+// only there is personal, is named for workers and never linked, and its real path is replaced by SESSION_ROOT/<name>. A skill that is not in the
+// canonical root is marked `limited`. Names a mode needs for itself (its mode id and the three mode skills) are never switched on (resolveSkillSets `reserved`).
 import fs from 'node:fs';
 import { expandHome, physical, joinP, parentOf, cmpKey, within, isAbs, hasDotSegment, fwd } from './paths.mjs';
 import { UNIQUE_SKILLS } from './bytes.mjs';
+import { sessionSkillRoot, defaultClaudeSkills, privateText, accountSegments } from './accounts.mjs';
 
 export const SYSTEM_SOURCES = ['stablyai/orca', 'vercel-labs/skills'];
 export const SYSTEM_NAMES = ['orca-cli', 'orchestration', 'find-skills'];
 export const ORCA_DIGEST_DIR = '.orca-skill-digests';
+/** Shown instead of the real path of the session's own skills folder. */
+export const SESSION_ROOT = 'session-skills';
 export const SKILL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const MAX_EXTRA_ROOTS = 4, MAX_PER_ROOT = 200, MAX_READ_PER_ROOT = 2000, DESC_SHORT = 30, DESC_LONG = 200, HEAD_BYTES = 8192;
 
@@ -59,9 +64,10 @@ export function parseSkillDescription(text) {
   const raw = block ? more.join(' ') : unquote([first, ...more].join(' '));
   return raw.replace(/\s+/g, ' ').trim();
 }
+/** The first bytes of a SKILL.md: {text, open}; open: its front matter starts but does not end within them. */
 function readHead(file) {
   let fd;
-  try { fd = fs.openSync(file, 'r'); const b = Buffer.alloc(HEAD_BYTES), n = fs.readSync(fd, b, 0, HEAD_BYTES, 0); return b.subarray(0, n).toString('utf8'); }
+  try { fd = fs.openSync(file, 'r'); const b = Buffer.alloc(HEAD_BYTES), n = fs.readSync(fd, b, 0, HEAD_BYTES, 0); const text = b.subarray(0, n).toString('utf8'), lines = text.split(/\r?\n/); return { text, open: n === HEAD_BYTES && !lines.slice(1, -1).some((l) => /^(---|\.\.\.)\s*$/.test(l)) }; }
   catch { return null; }
   finally { if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* read-only handle */ } } }
 }
@@ -75,12 +81,12 @@ function lockSources(lockFile) {
   return out;
 }
 const phys = (p) => { try { return physical(p); } catch { return fwd(p); } };
-/** Scan roots in order: the canonical root, then the valid extra roots. Each: {path (as configured), dir (expanded), real, state}; only state 'ok' is
+/** Scan roots in order: the canonical root, the valid extra roots, then the session root (session: true, path SESSION_ROOT). Each: {path (as configured), dir (expanded), real, state}; only state 'ok' is
  *  read. scanSkills adds truncated: true to a root that holds more skills (or more unread folders) than it reads. */
-export function skillRoots(pin, extraRoots = [], orcaHome = null) {
+export function skillRoots(pin, extraRoots = [], orcaHome = null, sessionRoot = null) {
   const roots = [], seen = new Set(), home = orcaHome && isAbs(orcaHome) ? phys(orcaHome) : null;
-  const add = (p, canonical) => {
-    const dir = fwd(expandHome(p)), r = { path: p, dir, real: dir, canonical, state: 'ok' };
+  const add = (p, canonical, session = false) => {
+    const dir = fwd(expandHome(p)), r = { path: session ? SESSION_ROOT : p, dir, real: dir, canonical, state: 'ok', ...(session ? { session } : {}) };
     if (typeof dir !== 'string' || !isAbs(dir) || hasDotSegment(dir)) r.state = 'not-absolute';
     else {
       r.real = phys(dir);
@@ -95,13 +101,31 @@ export function skillRoots(pin, extraRoots = [], orcaHome = null) {
   };
   add((pin && pin.canonicalRoot) || '', true);
   for (const p of (Array.isArray(extraRoots) ? extraRoots : []).slice(0, MAX_EXTRA_ROOTS)) add(p, false);
+  if (sessionRoot) add(sessionRoot, false, true);
   return roots;
 }
+/** What a scan may show (card-v373-07 DESIGN 6). pins: the Claude pins the given config recorded (accounts.mjs configPins).
+ *  known   an account folder or id is known, so unfinished metadata is unsafe
+ *  hidden  (text) => the text names an account
+ *  plainSession   the session root is the ordinary ~/.claude/skills: no variable, no redirection */
+function scanPrivacy(roots, targets, pins) {
+  const conf = process.env.CLAUDE_CONFIG_DIR, def = defaultClaudeSkills(), paths = [conf, process.env.CODEX_HOME, ...pins.dirs].filter(Boolean), ids = [...pins.ids];
+  // Only an account segment makes a new path private. Never infer an id from an arbitrary ancestor.
+  for (const d of new Set([def, ...roots.flatMap(r => [r.dir, r.real]), ...targets])) {
+    if (d && isAbs(d) && accountSegments(d).length) paths.push(d);
+  }
+  const home = parentOf(parentOf(def)), plainSession = !conf && cmpKey(phys(def)) === cmpKey(phys(home) + '/.claude/skills');
+  return { known: paths.length + ids.length > 0, hidden: privateText({ paths, ids }), plainSession };
+}
 /** Read-only scan. official: names of the pack (pin plus live lock entries). Returns {system, personal, roots}; every skill is
- *  {name, group, why, root, target, description, detail}: root is the configured root text, target the physical folder a link points at. */
-export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = null } = {}) {
-  const off = new Set(official), roots = skillRoots(pin, extraRoots, orcaHome), home = orcaHome && isAbs(orcaHome) ? phys(orcaHome) : null;
+ *  {name, group, why, root, target, description, detail, limited?, session?, hiddenTarget?}: root is the configured root text, target the physical folder
+ *  a link points at (SESSION_ROOT/<name> for a session-only skill, which is never linked). hiddenTarget: the target leads into an account folder, so
+ *  only a link operation may show it. A session-only skill named after an account is left out. */
+export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = null, sessionRoot = sessionSkillRoot(), pins = { ids: [], dirs: [] } } = {}) {
+  const off = new Set(official), roots = skillRoots(pin, extraRoots, orcaHome, sessionRoot), home = orcaHome && isAbs(orcaHome) ? phys(orcaHome) : null;
   const sources = lockSources(fwd(expandHome((pin && pin.lockFile) || ''))), seen = new Set(), system = [], personal = [];
+  // Delay metadata until even the last root's child aliases are known. Reuse each resolved target.
+  const pending = [], aliases = new Set();
   for (const r of roots) {
     if (r.state !== 'ok') continue;
     let ents = [];
@@ -119,20 +143,40 @@ export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = nul
       if (!isFile) continue;
       const target = phys(at);
       if (home && within(target, home)) continue;
-      // a link to the same name in another scan root belongs to that root (an earlier root already has it in `seen`, a later one lists it itself)
-      if (cmpKey(target) !== cmpKey(at) && roots.some((o) => o !== r && o.state === 'ok' && cmpKey(target) === cmpKey(joinP(o.real, n)))) continue;
-      seen.add(n); kept++;
-      const src = sources.get(n);
-      let why = '';
-      if (src && SYSTEM_SOURCES.includes(src)) why = 'lock';
-      else if (r.canonical && fs.existsSync(joinP(joinP(parentOf(r.real), ORCA_DIGEST_DIR), n))) why = 'marker';
-      else if (SYSTEM_NAMES.includes(n)) why = 'name';
-      const head = readHead(md), full = head === null ? '' : parseSkillDescription(head);
-      (why ? system : personal).push({ name: n, group: why ? 'system' : 'personal', why: why || 'personal', root: r.path, target, description: cut(full, DESC_SHORT), detail: cut(full, DESC_LONG) });
+      // a link to the same name in another scan root (never the session root: a configured root keeps what it lists) belongs to that root (an earlier root already has it in `seen`, a later one lists it itself)
+      if (cmpKey(target) !== cmpKey(at) && roots.some((o) => o !== r && !o.session && o.state === 'ok' && cmpKey(target) === cmpKey(joinP(o.real, n)))) continue;
+      const moved = cmpKey(target) !== cmpKey(at);
+      if (moved) aliases.add(target);
+      pending.push({ r, n, md, moved, target });
+      seen.add(n);
+      // The last (session) root is capped after privacy filtering. Keep the same hard read bound.
+      if (!r.session) kept++;
     }
   }
+  const priv = scanPrivacy(roots, aliases, pins);
+  const redirected = r => pins.partial && cmpKey(r.real) !== cmpKey(r.dir);
+  const shared = roots[0], privateRoot = priv.hidden(shared.real) || !!redirected(shared);
+  let sessionKept = 0;
+  for (const { r, n, md, moved, target } of pending) {
+    if (r.session) {
+      if (priv.hidden(n) || pins.suppressed?.has(n)) continue;
+      if (sessionKept++ >= MAX_PER_ROOT) { r.truncated = true; break; }
+    }
+    const src = sources.get(n);
+    let why = '';
+    if (r.session) { /* the system rules describe the shared folder; a session-only skill is a personal one */ }
+    else if (src && SYSTEM_SOURCES.includes(src)) why = 'lock';
+    else if (r.canonical && fs.existsSync(joinP(joinP(parentOf(r.real), ORCA_DIGEST_DIR), n))) why = 'marker';
+    else if (SYSTEM_NAMES.includes(n)) why = 'name';
+    const head = readHead(md), text = head === null ? '' : parseSkillDescription(head.text);
+    // checked as a whole, before it is shortened; a session-only text is kept only when it surely comes from the ordinary folder
+    const full = (r.session && (!priv.plainSession || moved)) || !head || (priv.known && head.open) || priv.hidden(text) ? '' : text;
+    const hide = !r.session && (priv.hidden(target) || redirected(r) || (pins.partial && moved));
+    (why ? system : personal).push({ name: n, group: why ? 'system' : 'personal', why: why || 'personal', root: r.path, target: r.session ? SESSION_ROOT + '/' + n : target, description: cut(full, DESC_SHORT), detail: cut(full, DESC_LONG), ...(hide ? { hiddenTarget: true } : {}),
+      ...(r.canonical ? {} : { limited: true }), ...(r.session ? { session: true } : {}) });
+  }
   const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  return { system: system.sort(byName), personal: personal.sort(byName), roots };
+  return { system: system.sort(byName), personal: personal.sort(byName), roots, privateRoot };
 }
 /** Defaults of the v3.7.2 fields: a config without them (v3.7.1) reads as personal first, no system skill off, no extra root, no personal skill on. */
 export const skillPrefs = (cfg) => {
@@ -149,10 +193,12 @@ export function resolveSkillSets(cfg, scan, reservedNames = []) {
   const sysOn = scan.system.filter((s) => !off.has(s.name)), perOn = scan.personal.filter((s) => want.has(s.name));
   const known = new Set([...scan.system, ...scan.personal].map((s) => s.name));
   return { system: sysOn.filter((s) => !res.has(s.name)), personal: perOn.filter((s) => !res.has(s.name)), personalFirst: p.personalFirst, missing: [...want].filter((n) => !known.has(n)).sort(),
-    pickedSystem: scan.system.filter((s) => want.has(s.name) && !res.has(s.name)), reserved: [...sysOn, ...perOn].filter((s) => res.has(s.name)), roots: scan.roots };
+    pickedSystem: scan.system.filter((s) => want.has(s.name) && !res.has(s.name)), reserved: [...sysOn, ...perOn].filter((s) => res.has(s.name)), roots: scan.roots, privateRoot: scan.privateRoot };
 }
 /** scanSkills + resolveSkillSets for one config (its mode id and the mode skill names are reserved). */
-export const skillSetsOf = (cfg, { pin, official = [], orcaHome = null } = {}) => resolveSkillSets(cfg, scanSkills({ pin, official, extraRoots: skillPrefs(cfg).extraRoots, orcaHome }), reservedSkillNames(cfg));
+export const skillSetsOf = (cfg, { pin, official = [], orcaHome = null, pins } = {}) => resolveSkillSets(cfg, scanSkills({ pin, official, extraRoots: skillPrefs(cfg).extraRoots, orcaHome, ...(pins ? { pins } : {}) }), reservedSkillNames(cfg));
+/** The place a finding may name: the target, or the configured root and name when the target leads into an account folder. */
+export const skillPlace = (x) => (x.hiddenTarget ? joinP(fwd(x.root).replace(/\/+$/, ''), x.name) : x.target);
 /** The generated PLAYBOOK section 9 line (none when nothing is on). The priority switch speaks about personal skills only; mode skills keep
  *  gates, verdict format and approvals through the fixed section 9 rule above it. names: {system: [name], personal: [name], personalFirst}. */
 export function skillLines(names) {

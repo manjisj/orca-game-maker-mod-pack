@@ -3,6 +3,7 @@
 // 0 network calls), the Q3 capability preflight and the pure recommend() orchestration. Exact port of design/tools-check/rules-lite.cjs
 // (zero drift is asserted by test/schema.test.mjs over every reference rule case). Pure functions; the only I/O is loadBaseline (one file read).
 // No http, https, net, dns or child_process import and no fetch call (T-RC-11).
+import { secondarySlots, secondaryRows } from './tracks.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { canonical, sha256 } from './canonical-json.mjs';
@@ -67,6 +68,7 @@ export function storedModels(cfg, p) {
   const out = [], add = (m) => { if (m && !out.includes(m)) out.push(m); };
   for (const t of TRACKS) for (const r of Object.keys(ACTIVE[t])) { const R = roleObj(cfg, t, r); if (R && R.provider === p && R.cells) for (const T of ACTIVE[t][r]) if (R.cells[T]) add(R.cells[T].model); }
   if (cfg.artCorrection && cfg.artCorrection.provider === p) add(cfg.artCorrection.model);
+  for (const {cell} of secondarySlots(cfg)) if (cell?.provider === p) add(cell.model);
   for (const g of cfg.toolDelegates) if (g.route.kind === 'provider' && g.route.provider === p) add(g.route.model);
   return out;
 }
@@ -219,7 +221,11 @@ export function listMsg(head, items, tail = '') {
 /** 2.6 disclosure set and states (one table). */
 export function unregisteredOf(cfg, obs, bl) {
   const out = [], pol = cfg.recommendationPolicy;
-  for (const p of Object.keys(cfg.providers)) {
+  // Keep the core display order stable even when config JSON was canonicalized.
+  const keys = Object.keys(cfg.providers);
+  const core = PROVIDERS.filter((p) => keys.includes(p));
+  const extra = keys.filter((p) => !PROVIDERS.includes(p)).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  for (const p of [...core, ...extra]) {
     if (!cfg.providers[p] || !obs.providers[p] || !bl.ladders[p]) continue;
     const base = rungsOf(bl.ladders[p]), pool = cfg.providers[p].allowedPool;
     for (const m of obsModels(obs, bl, p).filter((m) => !base.some((r) => r.model === m.id)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
@@ -252,6 +258,7 @@ export function effectiveRoleReqs(cfg) {
     if (R.backup) rows.push({ track: t, role: r, route: 'backup', provider: R.backup, caps, delegable: del });
   }
   if (cfg.artCorrection) rows.push({ track: 'art', role: 'artCorrection', route: 'primary', provider: cfg.artCorrection.provider, caps: ['code.exec', 'image.view'], delegable: [] });
+  if (cfg.artCorrection?.backupCell) rows.push({ track:'art', role:'artCorrection', route:'backup', provider:cfg.artCorrection.backup, caps:['code.exec','image.view'], delegable:[] });
   return rows;
 }
 export const evState = (obs, p, cap) => { const o = obs.providers[p]; return o && o.capabilities[cap] ? o.capabilities[cap].state : 'missing'; };
@@ -280,7 +287,7 @@ export function capFindings(cfg, obs) {
 export function usedProviders(cfg) {
   const s = new Set();
   for (const t of TRACKS) for (const r of Object.keys(ACTIVE[t])) { const R = roleObj(cfg, t, r); if (R) { s.add(R.provider); if (R.backup) s.add(R.backup); } }
-  if (cfg.artCorrection) { s.add(cfg.artCorrection.provider); if (cfg.artCorrection.backup) s.add(cfg.artCorrection.backup); }
+  if (cfg.artCorrection) { s.add(cfg.artCorrection.provider); if (cfg.artCorrection.backup && Object.hasOwn(cfg.providers, cfg.artCorrection.backup)) s.add(cfg.artCorrection.backup); }
   if (cfg.art3d) { s.add(cfg.art3d.provider); if (cfg.art3d.reviewer) s.add(cfg.art3d.reviewer); if (cfg.art3d.backup) s.add(cfg.art3d.backup); }
   if (cfg.audioProduction) { s.add(cfg.audioProduction.provider); if (cfg.audioProduction.reviewer) s.add(cfg.audioProduction.reviewer); if (cfg.audioProduction.backup) s.add(cfg.audioProduction.backup); }
   for (const ct of cfg.customTracks || []) { if (ct.provider) s.add(ct.provider); if (ct.reviewer) s.add(ct.reviewer); if (ct.backup) s.add(ct.backup); }
@@ -290,12 +297,16 @@ export function usedProviders(cfg) {
 /** Pure, platform-correct path comparison for evidence (win32: '\\' and '/' separate, case-insensitive; POSIX: exact). */
 export const normPath = (p, platform) => { let s = String(p || ''); if (platform === 'win32') s = s.replace(/\\/g, '/').toLowerCase(); return s.replace(/\/+$/, '') || '/'; };
 /** B1.account (v3.0 rule, one implementation for evaluate and the recommend Q3 preflight; Gate 3 r2 #1): a global configured account needs global
- *  evidence; a managed one needs evidence for that exact managed account (id and canonical home) and a probe role home equal to that home. */
+ *  evidence; a managed one needs evidence for that exact managed account (id and canonical home) and a probe role home equal to that home.
+ *  v3.7.3: Claude has no recorded account. Evidence taken for a recorded one is refused whether or not the config uses Claude, so it is never
+ *  published; the message names neither the id nor the folder. */
 export function accountFindings(cfg, obs) {
   const F = [], np = (x) => normPath(x, obs.host && obs.host.platform), cap = (s) => (s.length > MSG_MAX ? s.slice(0, MSG_MAX - 3) + '...' : s);
+  const oc = obs.providers.claude, cs = oc && oc.account && oc.account.selected;
+  if (cs && cs.kind === 'orca-managed') F.push({ code: 'B1.account', class: 'BLOCK', message: 'claude: the observations were taken for a recorded Claude account, which is no longer used; run probe again, then reopen the wizard / 예전에 기록한 Claude 계정으로 만든 관측 정보입니다. probe를 다시 실행한 뒤 마법사를 다시 여세요.' });
   for (const p of usedProviders(cfg)) {
     const o = obs.providers[p], P = cfg.providers[p];
-    if (!o || !P) continue;
+    if (!o || !P || p === 'claude') continue;
     const acct = P.account, sel = o.account.selected;
     if (acct.kind === 'global' && sel.kind !== 'global') F.push({ code: 'B1.account', class: 'BLOCK', message: cap(p + ': configured account is global but the evidence is for a managed account') });
     if (acct.kind === 'orca-managed') {
@@ -326,6 +337,12 @@ export function configErrors(cfg, { draft = false } = {}) {
     if (!draft) for (const T of ACTIVE[t][r]) if (!R.cells || !R.cells[T]) F.push({ code: 'E02.incomplete', class: 'ERROR', message: t + '.' + r + ' cell ' + T + ' missing' });
   }
   if (cfg.artCorrection) { ref(cfg.artCorrection.provider, 'artCorrection'); if (!draft && !(cfg.artCorrection.model && cfg.artCorrection.effort)) F.push({ code: 'E02.incomplete', class: 'ERROR', message: 'artCorrection model/effort missing' }); }
+  for (const {parent,field,path,cell,provider} of secondarySlots(cfg)) {
+    if ((provider && !provs.includes(provider)) || (cell && (!provider || cell.provider !== provider || (field === 'reviewer' && provider === parent.provider))))
+      F.push({ code:'E01.ref', class:'ERROR', path, message:path+' requires a matching configured provider distinct from the owner' });
+    if (field === 'backup' && provider && provider === parent.provider)
+      F.push({ code:'E01.backup-self', class:'ERROR', path, message:path+' backup equals provider' });
+  }
   cfg.toolDelegates.forEach((g, i) => { if (g.route.kind !== 'provider') return; ref(g.route.provider, 'toolDelegates[' + i + ']'); if (!draft && !(g.route.model && g.route.effort)) F.push({ code: 'E02.incomplete', class: 'ERROR', message: 'toolDelegates[' + i + '] model/effort missing' }); });
   for (const p of provs) {
     const pool = cfg.providers[p].allowedPool;
@@ -339,6 +356,19 @@ export function configErrors(cfg, { draft = false } = {}) {
   return { F, bl: null };
 }
 export function placementErrors(cfg, bl) { const F = []; for (const p of PROVIDERS) if (cfg.providers[p]) for (const e of ladderOf(bl, cfg, p).err) F.push({ code: e, class: 'ERROR', message: p + ': invalid placement' }); return F; }
+// Explicit choices are never clamped. Borrowed rows use the same evidence as the picker.
+export function secondaryFindings(cfg, obs, bl, rows = secondaryRows(cfg)) {
+  const F = [];
+  for (const x of rows) {
+    const {provider, role, route, path, tier} = x;
+    const E = elig(cfg, obs, bl, provider);
+    if (E.some(c => cellEq(c, x))) continue;
+    const code = !x.model ? 'E02.incomplete' : E.length ? 'B2.pool-range' : 'B2.pool-empty';
+    F.push({code, class:x.model ? 'BLOCK':'ERROR', role, route, path, ...(tier ? {tiers:[tier]} : {}),
+      message:path+' '+(tier || '')+' '+provider+' '+(x.model || '?')+'/'+(x.effort || '?')+' is unavailable'});
+  }
+  return F;
+}
 /** Pool and cell findings after resolution. draft (recommend): an out-of-range present cell is reported with its suggestion only. */
 export function poolFindings(cfg, obs, bl, res, { draft = false } = {}) {
   const F = [], used = usedProviders(cfg);
@@ -403,8 +433,10 @@ function recommendFull(D, obs, bl, out) {
   for (const x of res.delegateCells) if (x.filled) { const r = D.toolDelegates[x.delegateIndex].route; r.model = x.model; r.effort = x.effort; }
   const gate = [...configErrors(D).F, ...placementErrors(D, bl)];
   if (gate.length) return out('BLOCK', gate, { ...data(), q4Offered: false });
+  const secondary = secondaryRows(D), issues = secondaryFindings(D, obs, bl, secondary);
+  if (issues.length) return out('BLOCK', [...F,...issues], {...data(),secondary,q4Offered:false});
   const W = [...capFindings(D, obs), ...unregisteredFindings(unregisteredOf(D, obs, bl)), ...w3Findings(D), ...F];
-  return out('RECOMMENDED', W, { ...data(), suggestions: res.suggestions, config: D });
+  return out('RECOMMENDED', W, { ...data(), ...(secondary.length ? {secondary} : {}), suggestions: res.suggestions, config: D });
 }
 
 /** E15.baseline cross-checks beyond the schema (build-pack validatePayload and runtime load). Gate 3 r2 #4: never throws; a null, primitive or

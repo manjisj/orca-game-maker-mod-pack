@@ -1,17 +1,18 @@
 // probe (SCHEMAS.md 4): bounded-timeout evidence collection. Probe errors become evidence, never a non-zero exit.
 // Executables and argv come only from the fixed ADAPTERS table below. A --fixture is data only (recorded exit codes and output);
 // it can never choose a process. Tests inject a runner in-process; the CLI never accepts one.
+import { secondarySlots } from './tracks.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { sha256 } from './canonical-json.mjs';
 import { resolveDeveloper } from './developer.mjs';
-import { joinP, physical, isAbs, cmpKey, expandHome } from './paths.mjs';
+import { joinP, physical, isAbs, cmpKey, expandHome, fwd, within } from './paths.mjs';
 import { pathState } from './fsx.mjs';
 import { drift as pinDrift } from './pin.mjs';
-import { check } from './schema-lite.mjs';
 import { TOOL } from './plan.mjs';
 import { runCli } from './winexec.mjs';
+import { privateText, scanPins, recordedPins, recordedText, normalizeConfig, childEnv, resolveCodexHome, schemaErrors } from './accounts.mjs';
 export const MAX_MODELS = 64, MAX_MODEL_ID = 64;
 const EFFORT_SET = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** Models a schema-3 config names for provider p (allowedPool, the stored role cells of that provider, artCorrection, provider delegates), each with the efforts it names. */
@@ -20,6 +21,7 @@ export function configModels(cfg, p) {
   for (const e of (cfg.providers[p] && cfg.providers[p].allowedPool) || []) add(e.model, e.efforts);
   for (const t of Object.keys(cfg.tracks || {})) for (const r of Object.keys(cfg.tracks[t])) { const R = cfg.tracks[t][r]; if (R && R.provider === p) for (const c of Object.values(R.cells || {})) add(c.model, [c.effort]); }
   if (cfg.artCorrection && cfg.artCorrection.provider === p) add(cfg.artCorrection.model, [cfg.artCorrection.effort]);
+  for (const {cell} of secondarySlots(cfg)) if (cell?.provider === p) add(cell.model,[cell.effort]);
   for (const g of cfg.toolDelegates || []) if (g.route.kind === 'provider' && g.route.provider === p) add(g.route.model, [g.route.effort]);
   return out.map((e) => ({ model: e.model, efforts: EFFORT_SET.filter((x) => e.efforts.includes(x)), effort: e.efforts[0] }));
 }
@@ -54,12 +56,12 @@ const isMap = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
  *  numbers or arrays at any level are refused instead of being read as "no fixture" or throwing. */
 export function fixtureError(fx) {
   if (!isMap(fx)) return 'fixture must be an object (got ' + (fx === null ? 'null' : Array.isArray(fx) ? 'array' : typeof fx) + ')';
-  for (const k of Object.keys(fx)) if (!['commands', 'online'].includes(k)) return 'unknown fixture key ' + k;
+  for (const k of Object.keys(fx)) if (!['commands', 'online'].includes(k)) return 'unknown fixture key *';
   if ('commands' in fx && !isMap(fx.commands)) return 'commands must be an object';
   if ('online' in fx && !isMap(fx.online)) return 'online must be an object';
   const entry = (e, where) => {
     if (!isMap(e)) return where + ': entry must be an object';
-    for (const k of Object.keys(e)) if (!FIXTURE_ENTRY_KEYS.has(k)) return where + ': key ' + k + ' is not allowed (fixtures are data only)';
+    for (const k of Object.keys(e)) if (!FIXTURE_ENTRY_KEYS.has(k)) return where + ': key * is not allowed (fixtures are data only)';
     if ('exitCode' in e && !Number.isInteger(e.exitCode)) return where + ': exitCode must be an integer';
     if ('stdout' in e && typeof e.stdout !== 'string') return where + ': stdout must be a string';
     if ('stderr' in e && typeof e.stderr !== 'string') return where + ': stderr must be a string';
@@ -71,41 +73,42 @@ export function fixtureError(fx) {
   for (const [p, E] of Object.entries(fx.commands || {})) {
     if (p === 'orca') {
       if (!isMap(E)) return 'commands.orca must be an object';
-      for (const [k, e] of Object.entries(E)) { if (!['accounts', 'agents'].includes(k)) return 'unknown fixture command orca.' + k; const x = entry(e, 'orca.' + k); if (x) return x; }
+      for (const [k, e] of Object.entries(E)) { if (!['accounts', 'agents'].includes(k)) return 'unknown fixture command orca.*'; const x = entry(e, 'orca.' + k); if (x) return x; }
       continue;
     }
-    if (!PROVIDERS.includes(p)) return 'unknown provider in fixture: ' + p;
+    if (!PROVIDERS.includes(p)) return 'unknown provider in fixture: *';
     if (!isMap(E)) return 'commands.' + p + ' must be an object';
     for (const [k, e] of Object.entries(E)) {
-      if (k === 'caps') { if (!isMap(e)) return p + '.caps must be an object'; for (const [c, ce] of Object.entries(e)) { if (!CAPS.includes(c)) return 'unknown capability ' + c; const x = entry(ce, p + '.caps.' + c); if (x) return x; } continue; }
-      if (!FIXTURE_KEYS.includes(k)) return 'unknown fixture command ' + p + '.' + k;
+      if (k === 'caps') { if (!isMap(e)) return p + '.caps must be an object'; for (const [c, ce] of Object.entries(e)) { if (!CAPS.includes(c)) return 'unknown capability *'; const x = entry(ce, p + '.caps.' + c); if (x) return x; } continue; }
+      if (!FIXTURE_KEYS.includes(k)) return 'unknown fixture command ' + p + '.*';
       const x = entry(e, p + '.' + k); if (x) return x;
     }
   }
   for (const [m, e] of Object.entries(fx.online || {})) {
-    if (!isMap(e)) return 'online.' + m + ': entry must be an object';
-    for (const k of Object.keys(e)) if (!['detail', 'url', 'efforts'].includes(k)) return 'online.' + m + ': key ' + k + ' is not allowed';
-    if ('detail' in e && typeof e.detail !== 'string') return 'online.' + m + ': detail must be a string';
-    if ('url' in e && typeof e.url !== 'string') return 'online.' + m + ': url must be a string';
-    if ('efforts' in e && (!Array.isArray(e.efforts) || e.efforts.some((x) => typeof x !== 'string'))) return 'online.' + m + ': efforts must be an array of strings';
+    if (!isMap(e)) return 'online.*: entry must be an object';
+    for (const k of Object.keys(e)) if (!['detail', 'url', 'efforts'].includes(k)) return 'online.*: key * is not allowed';
+    if ('detail' in e && typeof e.detail !== 'string') return 'online.*: detail must be a string';
+    if ('url' in e && typeof e.url !== 'string') return 'online.*: url must be a string';
+    if ('efforts' in e && (!Array.isArray(e.efforts) || e.efforts.some((x) => typeof x !== 'string'))) return 'online.*: efforts must be an array of strings';
   }
   return null;
 }
 /** Validate provider names and account specs before any process can start. */
 export function probeInputError({ providers, accounts = {} }) {
-  for (const p of providers) if (!PROVIDERS.includes(p)) return 'unknown provider ' + p;
+  for (const p of providers) if (!PROVIDERS.includes(p)) return 'unknown provider *';
   for (const [p, a] of Object.entries(accounts)) {
-    if (!PROVIDERS.includes(p)) return 'unknown provider in --accounts: ' + p;
+    if (!PROVIDERS.includes(p)) return 'unknown provider in --accounts: *';
     if (a.kind === 'global') continue;
+    if (p === 'claude') return 'a Claude account cannot be given any more (--accounts claude=global or nothing): workers run with the account Orca selected';
     if (a.kind !== 'orca-managed' || typeof a.id !== 'string' || !a.id || a.id.length > 128 || !isAbs(a.home)) return 'account for ' + p + ' must be global or orca-managed:<id>:<absolute home>';
   }
   return null;
 }
-/** Default runner: only adapter argv, no shell. On Windows the executable is resolved by winexec.mjs (PATH x PATHEXT, no current
+/** Default runner: only adapter argv, no shell. A null value in env removes that variable from the child (accounts.mjs childEnv). On Windows the executable is resolved by winexec.mjs (PATH x PATHEXT, no current
  *  directory; npm .cmd wrappers run their bin target directly); elsewhere the name goes to spawnSync unchanged. */
 export function realRunner(argv, { timeoutMs, env }) {
-  if (process.platform === 'win32') return runCli(argv, { timeoutMs, env: { ...process.env, ...env } });
-  const t0 = Date.now(), r = spawnSync(argv[0], argv.slice(1), { timeout: timeoutMs, env: { ...process.env, ...env }, encoding: 'utf8', windowsHide: true, shell: false });
+  if (process.platform === 'win32') return runCli(argv, { timeoutMs, env: childEnv(process.env, env) });
+  const t0 = Date.now(), r = spawnSync(argv[0], argv.slice(1), { timeout: timeoutMs, env: childEnv(process.env, env), encoding: 'utf8', windowsHide: true, shell: false });
   const durationMs = Date.now() - t0;
   if (r.error && r.error.code === 'ETIMEDOUT') return { kind: 'timeout', durationMs };
   if (r.error) return { kind: r.error.code === 'ENOENT' ? 'not-found' : 'spawn-error', durationMs };
@@ -272,9 +275,16 @@ export function orcaListsAgent(res, p) {
  *  so a supplied JSON null or false is validated (and refused) before any runner is chosen; it can never fall through to realRunner.
  *  Online lookup (review r2 #5): the only lookup sources are the fixture's recorded online map and an in-process lookup(modelId)
  *  callback injected by tests; the CLI wires no network adapter. lookupCalls counts lookups that actually executed; with no source the
- *  model evidence is inconclusive/not-run and lookupCalls stays 0. */
+ *  model evidence is inconclusive/not-run and lookupCalls stays 0.
+ *  v3.7.3: a config is normalised first (accounts.mjs normalizeConfig), so no recorded Claude account or folder is probed or written. Claude login is
+ *  read with the session's CLAUDE_CONFIG_DIR, then without it. Codex without a pinned account is read in the home of the account Orca has selected:
+ *  login, version and models_cache.json all come from that one folder; when it cannot be resolved the v3.7.2 path is used unchanged. Children and readers
+ *  get the real values; the returned calls and every evidence text are checked as a whole, before they are shortened, and name no account (DESIGN 5). Only
+ *  an account given explicitly for Codex or Antigravity is shown, in its own fields. */
+const HIDDEN = '(hidden)';
+const withDetail = (ev, text) => ({ ...ev, detail: ((ev.detail ? ev.detail + '; ' : '') + text).slice(0, 500) });
 export function probe(opts) {
-  const cfg = opts.config || null, timeoutMs = opts.timeoutMs || 12000, calls = [];
+  const cfg = opts.config ? normalizeConfig(opts.config).config : null, timeoutMs = opts.timeoutMs || 12000, calls = [];
   const provs = opts.providers || (cfg ? Object.keys(cfg.providers) : PROVIDERS);
   const accounts = { ...(opts.accounts || {}) };
   const ie = probeInputError({ providers: provs, accounts });
@@ -283,22 +293,61 @@ export function probe(opts) {
   if (hasFx) { const fe = fixtureError(opts.fixture); if (fe) throw Object.assign(new Error(fe), { usage: true }); }
   if (opts.lookup !== undefined && typeof opts.lookup !== 'function') throw Object.assign(new Error('lookup must be a function'), { usage: true });
   if (opts.reader !== undefined && typeof opts.reader !== 'function') throw Object.assign(new Error('reader must be a function'), { usage: true });
-  const runner = hasFx ? fixtureRunner(opts.fixture) : opts.runner || realRunner;
+  const guarded = fn => !opts.control ? fn : (a,c) => {
+    const timeoutMs=opts.control(c.timeoutMs);
+    const value=fn(a,{...c,timeoutMs});
+    opts.control();
+    return value;
+  };
+  const runner = hasFx ? fixtureRunner(opts.fixture) : guarded(opts.runner || realRunner);
   // Files are read for real only on a live probe; a fixture serves them as recorded data and an injected test runner gets no real reads.
-  const reader = hasFx ? (file, { provider, key }) => fixtureRunner(opts.fixture)(null, { provider, key }) : opts.reader || (opts.runner ? notRun : realReader);
-  const orcaMemo = {};
-  const orca = (key) => { if (!orcaMemo[key]) { const argv = [orcaExe(), ...ORCA[key]]; calls.push({ provider: 'orca', key, argv, env: {} }); orcaMemo[key] = runner(argv, { timeoutMs, env: {}, provider: 'orca', key }); } return orcaMemo[key]; };
+  const reader = hasFx ? (file, { provider, key }) => fixtureRunner(opts.fixture)(null, { provider, key }) : guarded(opts.reader || (opts.runner ? notRun : realReader));
+  const acctOf = (p) => accounts[p] || (cfg && cfg.providers[p] && cfg.providers[p].account) || { kind: 'global' };
+  // what no text may name: the pins of the given config, the inherited account folders and, once Orca has been asked, every account it lists
+  const issues = [], pins = opts.privacyPins ?? scanPins(opts.config), priv = { paths: [process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME, ...pins.dirs], ids: [...pins.ids] };
+  const initial = privateText(priv);
+  let hidden = initial;
+  // a launcher error can quote a path that it has already shortened, so a long one is never shown
+  const launched = (res) => (res && res.detail && (String(res.detail).length >= 250 || hidden(res.detail)) ? { ...res, detail: (/wrapper/.test(res.detail) ? 'unsupported Windows wrapper' : 'the command could not be started') + ' (path hidden)' } : res);
+  const orcaMemo = {}, orcaLog = [];
+  const orca = (key) => {
+    if (!orcaMemo[key]) {
+      const argv = [orcaExe(), ...ORCA[key]];
+      // Keep the order and the original argv even if the runner changes its array or the environment.
+      orcaLog.push({ index: calls.length, key, argv: argv.slice(), override: !!process.env.ORCA_CLI_COMMAND });
+      calls.push(null);
+      orcaMemo[key] = launched(runner(argv, { timeoutMs, env: {}, provider: 'orca', key }));
+    }
+    return orcaMemo[key];
+  };
+  // the account list is read first when this probe needs it, so a text of one provider cannot name an account of another
+  if (provs.some((p) => p === 'antigravity' || acctOf(p).kind !== 'global' || (p === 'codex' && !hasFx))) {
+    let listed = null;
+    const response = orca('accounts');
+    try { listed = JSON.parse(response.stdout).result; } catch { /* no usable list */ }
+    for (const s of ['claude', 'codex']) {
+      const sec = isMap(listed) && isMap(listed[s]) ? listed[s] : {};
+      priv.ids.push(...(Array.isArray(sec.accounts) ? sec.accounts : []).map((x) => isMap(x) && x.id), sec.activeAccountId, isMap(sec.activeAccountIdsByRuntime) && sec.activeAccountIdsByRuntime.host);
+    }
+    hidden = privateText(priv);
+  }
   const orcaCmd = (key) => 'orca ' + ORCA[key].join(' ');
   const lookupFn = hasFx ? (opts.fixture.online ? (m) => (Object.prototype.hasOwnProperty.call(opts.fixture.online, m) ? opts.fixture.online[m] : null) : null) : opts.lookup || null;
   const out = { schemaVersion: 2, probedAt: iso(), tool: { name: TOOL.name, version: TOOL.version }, host: { platform: process.platform, node: process.version }, timeoutMs, onlineLookup: { enabled: !!opts.onlineLookup, models: [] }, providers: {}, skills: { pinCommit: opts.pin.commit, perHome: [] } };
   let lookupCalls = 0;
   for (const p of provs) {
     const A = ADAPTERS[p];
-    const acct = accounts[p] || (cfg && cfg.providers[p] && cfg.providers[p].account) || { kind: 'global' };
+    const acct = acctOf(p);
     const roleHome = acct.kind === 'orca-managed' ? acct.home : os.homedir();
-    const env = acct.kind === 'orca-managed' ? { GMMP_ROLE_HOME: acct.home, [A.homeEnv]: acct.home } : {};
-    const exec = (key, args) => { const argv = [A.exe, ...args]; calls.push({ provider: p, key, argv, env }); return runner(argv, { timeoutMs, env, provider: p, key }); };
-    const read = (key, file) => { calls.push({ provider: p, key, argv: ['read', file], env: {} }); return reader(file, { provider: p, key }); };
+    let env = acct.kind === 'orca-managed' ? { GMMP_ROLE_HOME: acct.home, [A.homeEnv]: acct.home } : {};
+    // v3.7.3: Codex without a pin follows the account Orca selected; a fixture is recorded data and has no account folder
+    const active = p === 'codex' && acct.kind === 'global' ? (hasFx ? { state: 'unresolved', reason: 'recorded fixture' } : resolveCodexHome(orca('accounts'))) : null;
+    if (active && active.state === 'active') env = { [A.homeEnv]: active.home };
+    else if (active && active.dropEnv) env = { [A.homeEnv]: null };
+    const label = '<' + A.homeEnv + '>', homes = [active && active.state === 'active' ? active.home : null, process.env[A.homeEnv]].filter(Boolean).map((s) => fwd(s).replace(/\/+$/, ''));
+    const mask = (s) => { if (acct.kind !== 'global' || typeof s !== 'string') return s; const f = fwd(s), h = homes.find((x) => within(f, x)); return h !== undefined ? label + f.slice(h.length) : hidden(s) ? HIDDEN : s; };
+    const exec = (key, args, e = env) => { const argv = [A.exe, ...args]; calls.push({ provider: p, key, argv, env: Object.fromEntries(Object.entries(e).map(([k, v]) => [k, mask(v)])) }); return launched(runner(argv, { timeoutMs, env: e, provider: p, key })); };
+    const read = (key, file) => { calls.push({ provider: p, key, argv: ['read', mask(file)], env: {} }); return launched(reader(file, { provider: p, key })); };
     const dev = (id) => resolveDeveloper(id, cfg ? cfg.developerOverrides : {});
     const cliRes = exec('cli', A.version);
     // login
@@ -307,6 +356,13 @@ export function probe(opts) {
     else {
       const loginRes = exec('login', A.auth.argv);
       loginEv = evidence(loginRes, A.exe + ' ' + A.auth.argv.join(' '), { auth: true });
+      if (p === 'claude' && process.env[A.homeEnv]) {
+        // the session's own account first; a usable login in the default folder counts as well
+        const second = loginEv.state === 'observed' ? null : evidence(exec('login', A.auth.argv, { [A.homeEnv]: null }), A.exe + ' ' + A.auth.argv.join(' '), { auth: true });
+        if (second && second.state === 'observed') { loginEv = withDetail(second, 'read in the default Claude folder'); env = { [A.homeEnv]: null }; }
+        else loginEv = withDetail(loginEv, 'read in the Claude folder of this session');
+      }
+      if (active) loginEv = withDetail(loginEv, active.state === 'active' ? 'read in the Codex home of the account Orca selected' : 'read in the default Codex home (' + (active.reason || 'Orca uses the system default') + ')');
       if (acct.kind === 'orca-managed') {
         const listed = orcaListsAccount(orca('accounts'), p, acct.id);
         const note = listed === null ? 'Orca account list unavailable for cross-check' : listed ? 'Orca account list lists managed account ' + acct.id : 'Orca account list does not list managed account ' + acct.id;
@@ -317,10 +373,14 @@ export function probe(opts) {
         if (listed === false && loginEv.state === 'observed') loginEv = { state: 'missing', source: 'local-probe', at: iso(), command: orcaCmd('accounts'), reason: 'auth-required', exitCode: 0, durationMs: clampMs(orca('accounts').durationMs), detail: note };
       }
     }
+    // Transient source outcomes are independent of catalog and lookup additions.
+    const issue = (step, res) => issues.push({provider:p, step, reason:
+      !res ? 'malformed' : res.kind==='not-found' ? 'missing' : res.kind==='timeout' ? 'timed out' :
+      res.kind==='not-run' ? 'not run' : res.kind==='exit' ? 'nonzero' : 'unreadable'});
     // models
     // observations.schema bounds (Gate 2 r2 #3): at most MAX_MODELS models per provider, ids of at most MAX_MODEL_ID characters (longer ids are skipped)
-    const models = [], add = (id, efforts, ev) => { if (typeof id === 'string' && id.length >= 1 && id.length <= MAX_MODEL_ID && models.length < MAX_MODELS && !models.some((m) => m.id === id)) models.push({ id, efforts, developer: dev(id), evidence: ev }); };
-    const homeDir = acct.kind === 'orca-managed' ? acct.home : (process.env[A.homeEnv] ? String(process.env[A.homeEnv]).split('\\').join('/') : joinP(os.homedir().split('\\').join('/'), A.models.defaultHome || '.'));
+    const models = [], add = (id, efforts, ev) => { if (typeof id === 'string' && !hidden(id) && id.length >= 1 && id.length <= MAX_MODEL_ID && models.length < MAX_MODELS && !models.some((m) => m.id === id)) models.push({ id, efforts, developer: dev(id), evidence: ev }); };
+    const homeDir = acct.kind === 'orca-managed' ? acct.home : env[A.homeEnv] || (process.env[A.homeEnv] && env[A.homeEnv] !== null ? String(process.env[A.homeEnv]).split('\\').join('/') : joinP(os.homedir().split('\\').join('/'), A.models.defaultHome || '.'));
     if (A.models.via === 'argv' || A.models.via === 'help') {
       const res = exec('models', A.models.argv), mEv = evidence(res, A.exe + ' ' + A.models.argv.join(' '));
       if (mEv.state === 'observed') {
@@ -329,22 +389,32 @@ export function probe(opts) {
         else if (A.models.via === 'argv') for (const m of parseAgyModels(res.stdout)) add(m.id, m.efforts, { ...mEv, detail: 'listed by ' + A.exe + ' ' + A.models.argv.join(' ') + ' (tab-delimited stdout)' });
         else {
           const efforts = parseClaudeHelpEfforts(res.stdout), sp = joinP(homeDir, A.models.settingsFile), sres = read('settings', sp);
+          if (!efforts.length) issue('help');
           const sModels = sres.kind === 'exit' && sres.exitCode === 0 ? parseClaudeSettingsModels(sres.stdout) : [];
           const cmd = A.exe + ' ' + A.models.argv.join(' ');
-          for (const id of sModels) add(id, efforts, { state: 'declared', source: 'user', at: iso(), command: 'read:claude-settings', detail: ('modelSettings key in ' + (acct.kind === 'orca-managed' ? 'the managed account home' : 'the global claude home') + ' ' + A.models.settingsFile + '; efforts observed from ' + cmd + ' (exit 0)').slice(0, 500) });
+          for (const id of sModels) add(id, efforts, { state: 'declared', source: 'user', at: iso(), command: 'read:claude-settings', detail: ('modelSettings key in the global claude home ' + A.models.settingsFile + '; efforts observed from ' + cmd + ' (exit 0)').slice(0, 500) });
+          if (sres.kind !== 'exit' || sres.exitCode !== 0) issue('settings', sres);
+          else if (!models.length) {
+            let j;
+            try { j = JSON.parse(sres.stdout); } catch {}
+            if (!isMap(j) || ('modelSettings' in j && (!isMap(j.modelSettings) || Object.keys(j.modelSettings).length))) issue('settings');
+          }
           for (const id of A.catalog) add(id, efforts, { state: 'declared', source: 'builtin-list', at: iso(), command: cmd, detail: 'Claude Code first-party model catalog in the claude adapter (no models subcommand); efforts observed from ' + cmd + ' --effort choices (exit 0)' });
         }
-      }
+        if (!models.length && (generic ? JSON.parse(res.stdout).length : A.models.via==='argv' && String(res.stdout).trim())) issue('models');
+      } else issue('models', res);
     } else if (A.models.via === 'file') {
       const primary = joinP(homeDir, A.models.file), fallback = joinP(joinP(os.homedir().split('\\').join('/'), A.models.defaultHome), A.models.file);
       let file = primary, res = read('models', primary);
-      if (res.kind === 'not-found' && cmpKey(fallback) !== cmpKey(primary)) { file = fallback; res = read('modelsFallback', fallback); }
+      // the home of the account Orca selected is the only source: another account's list never stands in for a missing one
+      if (res.kind === 'not-found' && !(active && active.state === 'active') && cmpKey(fallback) !== cmpKey(primary)) { file = fallback; res = read('modelsFallback', fallback); }
       const mEv = evidence(res, file === primary ? 'read:codex-models-cache' : 'read:codex-models-cache:system-fallback');
       if (mEv.state === 'observed') {
         const generic = parseGenericModels(res.stdout), cache = generic ? null : parseCodexModelsCache(res.stdout);
         if (generic) for (const m of generic) add(m.id, m.efforts, mEv);
-        else if (cache) for (const m of cache.models) add(m.id, m.efforts, { ...mEv, detail: ('codex models_cache.json models[].slug' + (file !== primary ? ' (read-only fallback to the system codex home)' : '') + (cache.dropped.length ? '; effort labels outside the schema set dropped: ' + cache.dropped.join(', ') : '')).slice(0, 500) });
-      }
+        else if (cache) for (const m of cache.models) add(m.id, m.efforts, { ...mEv, detail: ('codex models_cache.json models[].slug' + (file !== primary ? ' (read-only fallback to the system codex home)' : '') + (cache.dropped.length ? '; effort labels outside the schema set dropped: ' + (hidden(cache.dropped.join(', ')) ? HIDDEN : cache.dropped.join(', ')) : '')).slice(0, 500) });
+        if (!models.length && (generic ? JSON.parse(res.stdout).length : !cache || JSON.parse(res.stdout).models.length)) issue('models');
+      } else issue('models', res);
     }
     // v3.1 (V31_PLAN 5.1): --config iterates the pool and cell models of this provider instead of the v3.0 ladder rungs
     if (cfg && cfg.providers[p]) for (const r of configModels(cfg, p)) {
@@ -374,12 +444,12 @@ export function probe(opts) {
     const agRes = orca('agents'), agListed = orcaListsAgent(agRes, p);
     const launchEv = agListed === true ? { state: 'observed', source: 'local-probe', at: iso(), command: orcaCmd('agents'), exitCode: 0, durationMs: clampMs(agRes.durationMs), outputSha256: sha256(agRes.stdout), detail: 'Orca lists agent ' + p + '; orca orchestration worker-start --agent ' + p }
       : { state: 'declared', source: 'cli-help', at: iso(), detail: 'orca orchestration worker-start --agent ' + p + (agListed === false ? ' (Orca agent installed does not list ' + p + ')' : '') };
-    out.providers[p] = { cli: { installed: evidence(cliRes, A.exe + ' ' + A.version.join(' ')), ...(cliRes.stdout ? { version: cliRes.stdout.trim().slice(0, 40) } : {}) },
+    out.providers[p] = { cli: { installed: evidence(cliRes, A.exe + ' ' + A.version.join(' ')), ...(cliRes.stdout ? { version: hidden(cliRes.stdout) ? HIDDEN : cliRes.stdout.trim().slice(0, 40) } : {}) },
       account: { selected: acct.kind === 'orca-managed' ? { kind: 'orca-managed', id: acct.id, home: acct.home } : { kind: 'global' }, login: loginEv },
       roleHome, launchMode: { value: 'orca-worker', evidence: launchEv }, models, capabilities: caps };
   }
   // v3.4: dynamically discover any additional Orca-installed agents (e.g. dsh, pi, omp, grok) via `orca agent models --agent <id> --json`
-  try {
+  if (!opts.coreOnly) try {
     const agRes = orca('agents'), parsed = agRes.kind === 'exit' && agRes.exitCode === 0 ? JSON.parse(agRes.stdout) : null;
     const extraAgents = (parsed && parsed.result && Array.isArray(parsed.result.agents) ? parsed.result.agents : [])
       .map((a) => a && a.id).filter((id) => typeof id === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(id) && !PROVIDERS.includes(id));
@@ -393,7 +463,7 @@ export function probe(opts) {
           const mj = JSON.parse(mRes.stdout);
           const list = mj && mj.result && Array.isArray(mj.result.models) ? mj.result.models : [];
           for (const m of list.slice(0, MAX_MODELS)) {
-            if (!m || typeof m.id !== 'string' || !m.id.length) continue;
+            if (!m || typeof m.id !== 'string' || !m.id.length || hidden(m.id)) continue;
             const rawEf = Array.isArray(m.efforts) ? m.efforts.map((e) => (typeof e === 'string' ? e : e && e.value)).filter((e) => EFFORT_SET.includes(e)) : [];
             const efforts = rawEf.length ? rawEf : ['medium'];
             models.push({ id: m.id, efforts, developer: resolveDeveloper(m.id, cfg && cfg.developerOverrides), evidence: mEv });
@@ -431,5 +501,11 @@ export function probe(opts) {
       out.skills.perHome.push(entry);
     }
   }
-  return { observations: out, schemaErrors: check('observations', out), calls, lookupCalls };
+  // The accounts call itself can disclose an id learned only from its result.
+  const named = recordedText({ ids: priv.ids, dirs: recordedPins(opts.config).dirs });
+  for (const { index, key, argv, override } of orcaLog) {
+    if (override && (initial(argv[0]) || hidden(argv[0]) || named(argv[0]))) argv[0] = '<ORCA_CLI_COMMAND>';
+    calls[index] = { provider: 'orca', key, argv, env: {} };
+  }
+  return { issues, observations: out, schemaErrors: schemaErrors('observations', out), calls, lookupCalls };
 }

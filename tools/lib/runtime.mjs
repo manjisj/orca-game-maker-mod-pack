@@ -1,7 +1,9 @@
+import { decide, historyOf, binding } from './gm3-history.mjs';
 // Runtime contracts (RT-01..RT-10, K1-K3, F1-F3): pure functions over card checkpoints and Orca receipts. No I/O.
 import { canonical, eq } from './canonical-json.mjs';
 import { gateSeq, extraTrack, USER_GATES, TRACKS } from './gates.mjs';
-import { extraCell, extraRole } from './tracks.mjs';
+import { step2Ready } from './art-metrics.mjs';
+import { approvedCorrection, extraCell, extraRole } from './tracks.mjs';
 
 // ---------------- strict UTC instants (K1, review r5 #7) ----------------
 const ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?Z$/;
@@ -42,9 +44,10 @@ const ROLE_OF = (g) => (g === 'final_qa' ? 'final_qa' : USER_GATES.includes(g) ?
 /** v3.7.2 record check: the card track is a base track, an enabled built-in extra track (art3d, audio) or a customTracks id of this config. */
 export const trackKnown = (cfg, id) => TRACKS.includes(id) || !!extraTrack(cfg, id);
 export const checkCardTrack = (ck, cfg) => (trackKnown(cfg, ck.track) ? [] : ['K0.unknown-track:' + ck.track]);
-const handleKey = (r) => (r && r.start && r.start.handle ? r.start.handle.kind + ':' + r.start.handle.id : null);
+const handleKey = (r) => (r && r.start && r.start.handle ? workerKey(r.start.handle) : null);
 /** cfg (optional) resolves the gate order of a custom track; the base tracks and the built-in extra tracks need none. */
 export function checkAcceptance(ck, cfg = null) {
+  if (historyOf(ck)?.paused.size) return ['K1.paused'];
   if (ck.state !== 'accepted') return ['K1.not-accepted'];
   const a = ck.acceptance;
   if (!a) return ['K1.no-acceptance'];
@@ -65,7 +68,7 @@ export function checkAcceptance(ck, cfg = null) {
     pi = i; pt = K(v.at);
     if (ROLE_OF(g) !== 'user') {
       const r = ck.roles.find((x) => x.intentId === v.intentId);
-      if (!r || r.role !== ROLE_OF(g) || !r.start || r.start.verified !== true || !r.start.dispatchId) e.push('K1.unbound:' + g);
+      if (!r || r.role !== ROLE_OF(g) || !r.start || (historyOf(ck) ? !binding(r,v) : r.start.verified !== true) || !r.start.dispatchId) e.push('K1.unbound:' + g);
     }
   }
   const ls = seq.filter((g) => ROLE_OF(g) === 'stage_reviewer').slice(-1)[0], sv = V[idx(ls)];
@@ -160,13 +163,14 @@ export function startVerified(start, rung) {
 
 // ---------------- dispatch protocol (RT-01, RT-02, RT-08, K3) ----------------
 /** RT-01/RT-08: refuse a dispatch unless a durable pending intent, an intent role and the posted resume line exist. */
-export function assertDispatchable(ck, intentId, { durable }) {
+export function assertDispatchable(ck, intentId, { durable, request, cfg, inventory } = {}) {
   if (!ck.resumer || !ck.resumer.postedAt) throw new Error('RT08.no-resumer: post the Korean resume line before the first dispatch');
   if (!durable) throw new Error('RT01.not-durable: write the checkpoint (temp, fsync, rename) before worker-start');
   const si = ck.startIntents.find((x) => x.intentId === intentId);
-  if (!si || si.outcome !== 'pending') throw new Error('RT01.no-intent: no pending start intent ' + intentId);
+  if (!si || (si.outcome !== 'pending' && request?.operation!=='resume' && !inventory?.recovering)) throw new Error('RT01.no-intent: no pending start intent ' + intentId);
   if (!ck.started) throw new Error('RT01.not-started: started must be true before worker-start');
-  return true;
+  if (!request || request.intentId !== intentId || !cfg || !inventory) throw Error('GM3.context');
+  return decide(ck,request,cfg,inventory);
 }
 export const taskTitle = (cardId, intentId) => 'gmmp ' + cardId + ' ' + intentId;
 /** RT-02: decide from a start outcome. Never switches model or account. */
@@ -189,12 +193,11 @@ export function reconcile(item, currentRevision) {
   if (item.state === 'settled') return item.inputRevision === currentRevision ? 'apply' : 'stale';
   return 'planned';
 }
-/** RT-09 reviewer continuity: reuse the same terminal before autoReleaseAt unless the rung changed. */
-export function nextReviewer({ handleKind, now, autoReleaseAt, keptOpen = false, tierChanged = false }) {
-  if (tierChanged) return 'fresh-from-judge-record';
-  if (handleKind !== 'terminal') return 'fresh-from-judge-record';
-  if (keptOpen || (autoReleaseAt && Date.parse(now) < Date.parse(autoReleaseAt))) return 'reuse-terminal';
-  return 'fresh-from-judge-record';
+// Time and surface never authorize a replacement. Partial scope: do not send on this route.
+export function nextReviewer({ tip, view } = {}) {
+  if (!tip || normRole(tip.role).role !== 'stageReviewer' || !tip.start?.dispatchId ||
+      (tip.start.verified !== true && !(historyOf(view)?.rows.get(tip.intentId)===tip && tip.decision==='continued-reference')) || !['released','settled'].includes(tip.status)) return 'wait';
+  return 'follow-dispatch';
 }
 export const mayReleaseImplicitly = (role) => !role.keepOpen;
 // ---------------- RT-06 v3.1: per-role 1:1 backups (V31_PLAN 3.5, D7, D16) ----------------
@@ -202,7 +205,7 @@ export const mayReleaseImplicitly = (role) => !role.keepOpen;
 // argument. Legacy v3.0 spellings (backup-owner, backup_owner) are owner/backup; an unknown token fails closed.
 const ROLE_TOKENS = { owner: ['owner'], 'backup-owner': ['owner', 'backup'], backup_owner: ['owner', 'backup'], stageReviewer: ['stageReviewer'], stage_reviewer: ['stageReviewer'],
   finalQa: ['finalQa'], final_qa: ['finalQa'], artCorrection: ['artCorrection'], art_correction: ['artCorrection'] };
-export function normRole(token, route) { const a = ROLE_TOKENS[token]; if (!a) return { role: 'unknown', route: null }; return { role: a[0], route: a[1] || (a[0] === 'artCorrection' ? 'primary' : route || 'primary') }; }
+export function normRole(token, route) { const a = Object.hasOwn(ROLE_TOKENS,token) && ROLE_TOKENS[token]; if (!a) return { role: 'unknown', route: null }; return { role: a[0], route: a[1] || (route || 'primary') }; }
 const settledIntent = (x) => !!x && x.outcome === 'proven-not-launched';
 /** A role may get a backup only with no unsettled start intent and no receipt (any route, any status) after normalisation. Fail-closed on a
  *  checkpoint without startIntents/roles arrays (started !== false counts as started) and on any unknown role token. */
@@ -220,7 +223,10 @@ const effRoleOf = (cfg, t, r) => { if (!isBase(cfg, t)) return extraRole(cfg, t,
  *  single-model track, the reviewer cell (final QA = that cell in a fresh session) and the owner backup; null when the track, the role or that route has no cell. */
 export function cellFor(cfg, track, role, tier, route) {
   const R = normRole(role).role;
-  if (R === 'artCorrection') return { provider: cfg.artCorrection.provider, model: cfg.artCorrection.model, effort: cfg.artCorrection.effort, freshSession: false };
+  if (R === 'artCorrection') {
+    const c = route === 'backup' ? approvedCorrection(cfg) : cfg.artCorrection;
+    return (track === 'art' || (track == null && route === 'primary')) && ['primary','backup'].includes(route) && c ? { provider:c.provider, model:c.model, effort:c.effort, freshSession:false } : null;
+  }
   if (!isBase(cfg, track)) return extraCell(cfg, track, R, tier, route);
   const o = cfg.tracks[track][R], eff = R === 'finalQa' && o === null ? 'stageReviewer' : R, fresh = eff !== R;
   // v3.2 3.6: explicit fields, so an installed derived-cell origin never reaches dispatch output
@@ -229,17 +235,23 @@ export function cellFor(cfg, track, role, tier, route) {
   return { provider: p.provider, model: c.model, effort: c.effort, freshSession: fresh };
 }
 /** onQuota rules 1-4. The v3.0 call form onQuota(ck, role) (no cfg) keeps the v3.0 result shapes exactly (T-RT-11), with the role normalised first. */
-export function onQuota(ck, role, cfg, { track, tier, quotaState = {} } = {}) {
+export function onQuota(ck, role, cfg, { track, tier, quotaState = {}, ownerModel, caps } = {}) {
   const R = normRole(role).role, judge = R === 'stageReviewer' || R === 'finalQa';
   const wait = (reason) => (judge ? { action: 'waiting-quota', release: false, keepJudgeRecord: true, ...(reason ? { reason } : {}) } : { action: 'wait', ...(reason ? { reason } : {}) });
   if (!cfg) { if (judge) return wait(); return R === 'owner' && ck.started === false ? { action: 'backup-may-own', judges: 'unchanged' } : wait(); }
   if (R === 'unknown') return wait('RT06.unknown-role');
   const unknownTok = [...(ck.startIntents || []).map((x) => x.role), ...(ck.roles || []).map((x) => x.role)].some((t) => normRole(t).role === 'unknown');
   if (hasActiveOrUnknownIntent(ck, R)) return wait(unknownTok ? 'RT06.unknown-role' : (ck.roles || []).some((r) => normRole(r.role, r.route).role === R) ? 'RT06.role-started' : 'RT06.intent-unsettled');
-  const o = R === 'artCorrection' ? null : effRoleOf(cfg, track, R);
+  const o = R === 'artCorrection' ? (track === 'art' && approvedCorrection(cfg) ? cfg.artCorrection : null) : effRoleOf(cfg, track, R);
   if (!o || !o.backup) return wait('RT06.no-backup');
   if (quotaState[o.backup] === 'exhausted') return wait('RT06.backup-exhausted');
-  return { action: 'backup-may-start', route: 'backup', provider: o.backup, cell: cellFor(cfg, track, R, tier, 'backup') };
+  const cell = cellFor(cfg, track, R, tier, 'backup');
+  if (!cell || cell.provider !== o.backup) return wait('RT06.no-backup');
+  if (R === 'artCorrection') {
+    const ready = step2Ready(cfg, {route:'backup',ownerModel,caps:caps || {}});
+    if (!ready.value) return { ...wait(ready.reason), choices:ready.choices };
+  }
+  return { action:'backup-may-start', route:'backup', provider:o.backup, cell };
 }
 /** RT-04 stability: two equal fingerprints at least 5 s apart. */
 export function stable(a, aAt, b, bAt) {
@@ -276,3 +288,12 @@ export function effectiveMakers(ck) {
   return s;
 }
 export function effectiveOverlap(ck, judgeDev) { const m = effectiveMakers(ck); return m.has(judgeDev) || m.has('unknown') || judgeDev === 'unknown' ? ['W2.effective-overlap'] : []; }
+
+function requireDispatch(ok, reason) {
+  if (!ok) throw Error('GM3.' + reason);
+}
+const named = value => typeof value === 'string' && value.trim().length > 0;
+export function workerKey(handle) {
+  requireDispatch(['chat','structured','terminal'].includes(handle?.kind) && named(handle.id),'handle');
+  return (handle.kind==='structured'?'chat':handle.kind)+':'+handle.id;
+}

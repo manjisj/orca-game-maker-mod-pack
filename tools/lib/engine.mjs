@@ -89,7 +89,7 @@ export function applyPreset({ source = 'config-draft', C, O, bl, pin, preset, re
   // 6: diff and the manual report (conflicts from the gate findings against Y, never from the old-pool origins)
   if (Y) changes = diffPreset(C, Y, O, bl, providers, vBlocked);
   const blocked = Object.values(stages).includes('blocked');
-  const manual = { provenance: 'computed', kept, reset, conflicts: conflictsOf([...(fbs.draftGate || []), ...(fbs.validate || [])]) };
+  const manual = { provenance: 'computed', kept, reset, conflicts: conflictsOf([...(fbs.draftGate || []), ...(fbs.refill || []), ...(fbs.validate || [])]) };
   // 7: postconditions
   if (Y && !blocked) {
     const se = validate(schemas.config, Y);
@@ -107,7 +107,7 @@ export function applyPreset({ source = 'config-draft', C, O, bl, pin, preset, re
 }
 
 /** 3.7 one bulk rule (ast) or a cap removal (clearCap) on C. Returns the same shape as applyPreset; data carries the 3.7.4 fields. */
-export function applyBackupRule({ C, O, bl, pin, rule = null, ast = null, clearCap = null, pinAll = false, inputsMeta, scopeFindings = [], schemas }) {
+export function applyBackupRule({ C, O, bl, pin, liveSkills = [], rule = null, ast = null, clearCap = null, pinAll = false, inputsMeta, scopeFindings = [], schemas }) {
   let a = ast, normalized = null;
   const base = { kind: clearCap ? 'clear-cap' : null, rule, normalized, ast: null, matched: 0, written: 0, skippedAlreadyDerived: 0, skippedAlreadyOverride: 0, conflicts: 0, primaryCount: 0, unchangedPrimaryCount: 0,
     linkedMirrors: [], cells: [], patches: [], inputs: inputsMeta, config: null, configSha256: null, out: null, saved: false };
@@ -120,7 +120,7 @@ export function applyBackupRule({ C, O, bl, pin, rule = null, ast = null, clearC
   const C1 = JSON.parse(JSON.stringify(C)), info = [];
   if (Object.prototype.hasOwnProperty.call(C1, 'derived')) { delete C1.derived; info.push({ code: 'I07.derived-ignored', class: 'INFO', message: 'input config derived block ignored; backup cells are recomputed and sealed at plan' }); }
   C1.install = null;
-  const r = computeBackupRule(C1, O, bl, { ast: a, clearCap, pinAll, evaluate: (Y) => evaluateFull(Y, O, { bl, pin, extra: scopeFindings.slice() }) });
+  const r = computeBackupRule(C1, O, bl, { ast: a, clearCap, pinAll, evaluate: (Y) => evaluateFull(Y, O, { bl, pin, liveSkills, extra: scopeFindings.slice() }) });
   const { status, findings, config, res, ...fields } = r;
   const data = { ...base, ...fields, kind: clearCap ? 'clear-cap' : a.kind, rule, normalized, ast: a };
   const F = sortFindings([...findings, ...info]);
@@ -145,4 +145,4 @@ export function finishDraft(result, { out = null, written = false, finding = nul
 }
 
 export { w2Stats } from './rules.mjs';
-export { canonBackupPolicy, unchangedPrimaries } from './recommend.mjs';
+export { canonBackupPolicy, unchangedPrimaries, elig } from './recommend.mjs';

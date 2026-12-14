@@ -5,12 +5,14 @@
 // Cell rules (one resolver for cellFor, derived.extraTracks and the PLAYBOOK, so the three never disagree):
 //  - owner: a tiered custom track uses its own cells.<T>; otherwise its model/effort for every tier. A set model is always kept: only a missing
 //    effort is filled in (the model's pool entry, else the effort of the borrowed cell). Without a model the whole cell is borrowed (below).
-//  - stage reviewer: the track's reviewer provider (none set: the owner provider, in its own session); the cell is borrowed.
+//  - stage reviewer: the track's reviewer provider (none set: the owner provider, in its own session); explicit reviewerCell across tiers, otherwise borrowed.
 //  - final QA (only where the gate order has final_qa): the stage reviewer cell in a fresh session, like finalQa null of a base track.
-//  - owner backup: the track's backup provider with a borrowed cell. Judges have no backup.
+//  - owner backup: the track's backup provider with explicit backupCell across tiers, otherwise borrowed. Judges have no backup.
 //  - borrow(provider, tier): that provider's cell at the same tier among the 22 base cells (the same-kind base track first, then implementation,
 //    planning, art; maker roles try owner, stageReviewer, finalQa and judge roles stageReviewer, finalQa, owner); else from its allowedPool
 //    (S first entry, M middle, L last; effort by the wizard preference list). No pool: unresolved (E02.incomplete).
+import { eq } from './canonical-json.mjs';
+import { resolveDeveloper } from './developer.mjs';
 import { TRACKS, TIERS, GATES, RESERVED_TRACK_IDS, extraTracks, extraTrack, extraSeq } from './gates.mjs';
 
 export { extraTracks, extraTrack };
@@ -43,6 +45,37 @@ function ownerCell(cfg, x, tier) {
   return { model: x.model, effort: x.effort || (e && e.efforts && e.efforts.length ? effortIn(e, tier) : (b() || {}).effort || EFFORT_PREF[tier][0]) };
 }
 const byTier = (fn) => { const o = {}; for (const T of TIERS) { const c = fn(T); if (c) o[T] = c; } return o; };
+// The projection is also used by manual edits, presets, approval and the wizard.
+// Keep provider-only correction hints out of the effective assignment list.
+export function secondarySlots(cfg) {
+  const rows = [];
+  const push = (o, path, field) => rows.push({ parent: o, provider: o[field], cell: o[field + 'Cell'], path: path + '/' + field + 'Cell', field });
+  if (cfg.artCorrection && Object.hasOwn(cfg.artCorrection, 'backupCell')) push(cfg.artCorrection, '/artCorrection', 'backup');
+  for (const [path, o] of [['/art3d', cfg.art3d], ['/audioProduction', cfg.audioProduction], ...(cfg.customTracks || []).map((x,i) => ['/customTracks/'+i, x])]) {
+    if (o) for (const field of ['reviewer', 'backup']) push(o, path, field);
+  }
+  return rows;
+}
+export function secondaryRows(cfg) {
+  const rows = [];
+  const a = cfg.artCorrection?.backupCell;
+  if (a) rows.push({path:'/artCorrection/backupCell', role:'artCorrection', route:'backup', ...a, explicit:true});
+  for (const [i,x] of extraTracks(cfg).entries()) {
+    const r = resolveExtra(cfg, x);
+    const base = x.builtin ? (x.id === 'audio' ? '/audioProduction' : '/art3d') : '/customTracks/' + (i - Number(!!cfg.art3d) - Number(!!cfg.audioProduction));
+    for (const [field, role, route, o] of [['reviewer','stageReviewer','primary',r.stageReviewer],['backup','owner','backup',r.ownerBackup]]) {
+      if (o) for (const tier of TIERS) rows.push({path:base+'/'+field+'Cell', id:x.id, role, route, tier, provider:o.provider, ...o.cells[tier], explicit:!!x[field+'Cell']});
+    }
+  }
+  return rows;
+}
+const pair = ({model, effort}) => ({model, effort});
+export function approvedCorrection(cfg) {
+  const a = cfg.artCorrection, cell = a?.backupCell;
+  if (!cfg.install || !cell || !a.backup || !Object.hasOwn(cfg.providers, a.backup) || cell.provider !== a.backup || a.provider === a.backup ||
+      !cfg.derived?.artCorrectionBackup || !eq(cell, cfg.derived.artCorrectionBackup)) return null;
+  return cfg.providers[a.backup].allowedPool?.some(e => e.model === cell.model && e.efforts.includes(cell.effort)) ? cell : null;
+}
 /** Resolved view of one extra track: gate order per tier (risky order for the implementation kind) and the owner, stage reviewer, final QA and owner
  *  backup cells. finalQa lists only the tiers whose order (normal or risky) has final_qa; it is the stage reviewer cell, run in a fresh session. */
 export function resolveExtra(cfg, x) {
@@ -50,10 +83,10 @@ export function resolveExtra(cfg, x) {
   if (x.base === 'implementation') out.riskyGates = { S: extraSeq(x, 'S', { risky: true }).slice(), M: extraSeq(x, 'M', { risky: true }).slice() };
   out.owner = { provider: x.provider, cells: byTier((T) => ownerCell(cfg, x, T)) };
   const rp = x.reviewer || x.provider;
-  out.stageReviewer = { provider: rp, cells: byTier((T) => borrowCell(cfg, rp, T, 'judge', x.base)) };
+  out.stageReviewer = { provider: rp, cells: byTier((T) => x.reviewerCell ? pair(x.reviewerCell) : borrowCell(cfg, rp, T, 'judge', x.base)) };
   const qa = byTier((T) => ((out.gates[T].includes('final_qa') || (out.riskyGates && (out.riskyGates[T] || []).includes('final_qa'))) && out.stageReviewer.cells[T]) || null);
   if (Object.keys(qa).length) out.finalQa = { provider: rp, freshSession: true, cells: qa };
-  if (x.backup) out.ownerBackup = { provider: x.backup, cells: byTier((T) => borrowCell(cfg, x.backup, T, 'maker', x.base)) };
+  if (x.backup) out.ownerBackup = { provider: x.backup, cells: byTier((T) => x.backupCell ? pair(x.backupCell) : borrowCell(cfg, x.backup, T, 'maker', x.base)) };
   return out;
 }
 /** derived.extraTracks of the installed config.json ({} when the config has no extra track; the caller then omits the key). */
@@ -72,9 +105,14 @@ export function extraCell(cfg, id, role, tier, route) {
   const x = extraTrack(cfg, id);
   if (!x || !TIERS.includes(tier)) return null;
   const r = resolveExtra(cfg, x), pick = (o, fresh) => (o && o.cells[tier] ? { provider: o.provider, model: o.cells[tier].model, effort: o.cells[tier].effort, freshSession: fresh } : null);
+  if (cfg.install && (!Object.hasOwn(cfg.derived?.extraTracks || {}, id) || !eq(cfg.derived.extraTracks[id], r))) return null;
   if (role === 'owner') return pick(route === 'backup' ? r.ownerBackup : r.owner, false);
   if (route === 'backup') return null;
-  if (role === 'stageReviewer') return pick(r.stageReviewer, false);
+  if (role === 'stageReviewer') {
+    const judge = r.stageReviewer.cells[tier];
+    const overlap = [r.owner.cells[tier], r.ownerBackup?.cells[tier]].some(m => sameDeveloper(cfg,m,judge));
+    return pick(r.stageReviewer, overlap || !x.reviewer || x.reviewer === x.provider || x.backup === x.reviewer || !!x.reviewerCell);
+  }
   if (role === 'finalQa') return pick(r.stageReviewer, true); // the stage reviewer cell in a fresh session (the base finalQa-null rule)
   return null;
 }
@@ -94,6 +132,11 @@ export function renumberTrackIds(cfg) {
     seen.add(ct.id);
   });
   return out;
+}
+function sameDeveloper(cfg, maker, judge) {
+  if (!maker || !judge) return false;
+  const dev = c => resolveDeveloper(c.model, cfg.developerOverrides || {});
+  return dev(maker) === dev(judge) || [dev(maker),dev(judge)].includes('unknown');
 }
 /** Config findings of the extra tracks (plan schema finding codes; no track field, whose enum names only the base tracks). */
 export function extraTrackFindings(cfg) {
@@ -119,6 +162,16 @@ export function extraTrackFindings(cfg) {
     if (x.scale === 'tiered' && x.cells) { for (const T of TIERS) if (x.cells[T] && !inPool(x.cells[T])) out.push(T + ' ' + x.cells[T].model + '/' + x.cells[T].effort); }
     else if (x.model && !inPool({ model: x.model, effort: x.effort })) out.push(x.model + (x.effort ? '/' + x.effort : ' (no effort set: ' + TIERS.map((T) => r.owner.cells[T].effort).filter((v, i, a) => a.indexOf(v) === i).join('/') + ' used)'));
     if (out.length) F.push({ code: 'W5.extra-pool', class: 'WARN', message: w + ' owner cell outside the ' + x.provider + ' allowedPool: ' + out.join(', ') });
+    const dev = c => resolveDeveloper(c.model, cfg.developerOverrides || {});
+    for (const T of TIERS) {
+      const judge = r.stageReviewer.cells[T];
+      if (!judge) continue;
+      for (const [route, maker] of [['primary',r.owner.cells[T]], ['backup', r.ownerBackup?.cells[T]]]) {
+        // Existing W2.extra-reviewer/backup already covers a shared provider.
+        if (r.stageReviewer.provider !== (route === 'primary' ? x.provider : x.backup) && sameDeveloper(cfg,maker,judge))
+          F.push({ code:'W2.extra-overlap', class:'WARN', role:'stageReviewer', route:'primary', tiers:[T], path: w + '/reviewer', message:w+' '+T+' reviewer overlaps owner/'+route+' ('+dev(maker)+'), fresh session', freshSessionRequired:true });
+      }
+    }
     if (!x.reviewer || x.reviewer === x.provider) F.push({ code: 'W2.extra-reviewer', class: 'WARN', message: w + ': no independent reviewer provider; ' + x.provider + ' reviews in a separate fresh session', freshSessionRequired: true });
     else if (x.backup && x.backup === x.reviewer) F.push({ code: 'W2.extra-backup', class: 'WARN', message: w + ': the owner backup ' + x.backup + ' is also the reviewer provider; after a backup start the reviewer runs in a fresh session', freshSessionRequired: true });
   }
@@ -156,7 +209,7 @@ export function extraTrackLines(cfg, { scopeMax = 40, names = true, reviewer = t
   const xs = extraTracks(cfg), L = [];
   if (!xs.length) return L;
   L.push('- Extra tracks: card `track` = the id; per-tier gates and cells: `config.json` `derived.extraTracks.<id>`' + (xs.some((x) => x.base === 'implementation') ? ' (risky: `riskyGates`)' : '')
-    + '. FIX: section 5; no art ladder' + (xs.some((x) => x.base === 'art') ? ' or L promotion' : '') + '.' + (full ? '' : ' Shortened: see `config.json`.'));
+    + '. Use stageReviewer separately, finalQa fresh if gated, ownerBackup before start only, no judge backup. FIX: section 5; no art ladder' + (xs.some((x) => x.base === 'art') ? ' or L promotion' : '') + '.' + (full ? '' : ' Shortened: see `config.json`.'));
   let said = false;
   for (const x of xs) {
     const r = resolveExtra(cfg, x), scope = x.scope || (x.builtin ? DEFAULT_SCOPE[x.id] : ''), parts = [orderText(x)];

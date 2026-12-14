@@ -19,6 +19,8 @@ export const GRAPH = {
   '/backupPolicy': ['E17', 'derivedBackup'], '/backupPolicy/overrides/<o>/model': ['E17', 'derivedBackup'], '/backupPolicy/overrides/<o>/effort': ['E17', 'derivedBackup'],
   '/tracks/<t>/owner/cells': ['cells'], '/tracks/<t>/owner/cells/<T>': ['cells'], '/tracks/<t>/stageReviewer/cells': ['cells'], '/tracks/<t>/stageReviewer/cells/<T>': ['cells'],
   '/tracks/<t>/finalQa/cells': ['cells'], '/tracks/<t>/finalQa/cells/<T>': ['cells'],
+  '/artCorrection/backup': ['correctionBackup'], '/artCorrection/backupCell': ['correctionBackup'],
+  correctionBackup: ['assignment','cells','roleHome','E01','E02','E06','AR-05','render:playbook','render:config'],
   '/artCorrection': ['C1', 'C6', 'AR-05', 'assignment', 'cells'], '/artCorrection/provider': ['C1', 'C6', 'AR-05', 'assignment', 'cells'], '/artCorrection/model': ['C6', 'cells'], '/artCorrection/effort': ['cells'],
   '/toolDelegates': ['C1', 'C5', 'assignment', 'cells'], '/toolDelegates/<i>': ['C1', 'C5', 'assignment', 'cells'], '/toolDelegates/<i>/route/model': ['cells'], '/toolDelegates/<i>/route/effort': ['cells'],
   '/recommendationPolicy': ['recommend', 'cells', 'derivedBackup'],
@@ -26,7 +28,7 @@ export const GRAPH = {
   // existing customTracks index (value = replace, remove = delete) and <x> a tier of its cells. A field edit needs its parent (never a silent create).
   '/art3d': ['extraTracks'], '/art3d/*': ['extraTracks'], '/audioProduction': ['extraTracks'], '/audioProduction/*': ['extraTracks'],
   '/customTracks': ['extraTracks'], '/customTracks/<c>': ['extraTracks'], '/customTracks/<c>/*': ['extraTracks'], '/customTracks/<c>/cells/<x>': ['extraTracks'],
-  extraTracks: ['E01', 'E02', 'B1', 'W2', 'W5', 'roleHome', 'summary:cells', 'render:playbook', 'render:config'],
+  extraTracks: ['assignment','cells','E01', 'E02', 'B1', 'W2', 'W5', 'roleHome', 'summary:cells', 'render:playbook', 'render:config'],
   '/homes/allowlist': ['C7', 'scope', 'links'], '/externalSkills/selected': ['C8', 'links'], '/routing/*': ['C9', 'render:playbook'], '/runtime/*': ['O1', 'runtime-path'], '/developerOverrides': ['developer'],
   // v3.7.2: skills outside the pack. custom (personal skills that are on), systemOff (system skills switched off) and extraRoots (opt-in scan
   // roots) each take the whole array; personalFirst is the priority switch (boolean). All re-render the generated PLAYBOOK section 9 line.
@@ -55,7 +57,7 @@ export function checkPointer(ptr, cfg) {
     // v3.2 3.8: <o> needs an existing backupPolicy.overrides array (else USAGE.parent, never a silent create) and an in-range canonical index
     if (n === '<o>') { const o = cfg.backupPolicy && cfg.backupPolicy.overrides; if (!Array.isArray(o)) e.push('USAGE.parent'); else if (!/^(0|[1-9][0-9]*)$/.test(v) || Number(v) >= o.length) e.push('USAGE.index'); }
   });
-  if (!e.length && /^\/artCorrection\/(provider|model|effort)$/.test(k) && cfg.artCorrection === null) e.push('USAGE.parent');
+  if (!e.length && /^\/artCorrection\/(provider|model|effort|backup|backupCell)$/.test(k) && cfg.artCorrection === null) e.push('USAGE.parent');
   if (!e.length && /^\/(art3d|audioProduction)\/\*$/.test(k) && !cfg[k.split('/')[1]]) e.push('USAGE.parent');
   if (!e.length && k === '/customTracks/<c>/cells/<x>' && !cfg.customTracks[Number(vals[0])].cells) e.push('USAGE.parent');
   if (!e.length && /^\/toolDelegates\/<i>\/route\//.test(k) && cfg.toolDelegates[Number(vals[0])].route.kind !== 'provider') e.push('USAGE.parent');
@@ -72,8 +74,10 @@ export const reach = (ptr, cfg) => { const e = cfg ? checkPointer(ptr, cfg) : (r
 /** v3.7.2: an extra track borrows its reviewer, backup and unset owner cells from the base cells and the pools (tracks.mjs borrowCell), so in a
  *  config that has an extra track an edit under /tracks or /providers that reaches the cells also reaches the extraTracks node (derived.extraTracks
  *  in config.json and the PLAYBOOK section 11 lines are re-rendered). Without an extra track the result is reach(ptr). */
-export const reachFor = (ptr, hasExtra) => {
-  const r = reach(ptr);
+export const reachFor = (ptr, hasExtra, correction = false) => {
+  let r = reach(ptr);
+  if (correction && /^\/(providers|artCorrection|tracks)\b/.test(ptr))
+    r = [...new Set([...r,'correctionBackup',...closure('correctionBackup')])].sort();
   if (!hasExtra || r.includes('extraTracks') || !/^\/(tracks|providers)\//.test(ptr) || !r.some((n) => n === 'cells' || n === 'allowedPool')) return r;
   return [...new Set([...r, 'extraTracks', ...closure('extraTracks')])].sort();
 };
@@ -86,18 +90,21 @@ export const CHANGED_NODES = /^(render:|runtime-path|TX-09|assignment|models|dev
 const unesc = (s) => s.replace(/~1/g, '/').replace(/~0/g, '~');
 export const parsePointer = (p) => p.split('/').slice(1).map(unesc);
 export function getAt(obj, ptr) { let o = obj; for (const k of parsePointer(ptr)) { if (o === null || typeof o !== 'object' || !(k in o)) return undefined; o = o[k]; } return o; }
+/** A refused pointer as text: a segment that no allowed root declares is shown as * (it can hold anything). */
+const KNOWN = new Set([...PROVIDERS, ...TRACKS, 'S', 'M', 'L', ...ROOTS.flatMap((r) => r.split('/')).filter((s) => /^[A-Za-z0-9]+$/.test(s))]);
+const shown = (p) => (typeof p === 'string' ? p.split('/').slice(0, 12).map((s) => (s === '' || KNOWN.has(s) || /^\d{1,4}$/.test(s) ? s : '*')).join('/') : '(none)');
 /** Apply edits [{pointer, value} | {pointer, remove: true}] to a copy, in order, as one atomic multi-patch: every pointer is checked against the
  *  config as edited so far (index bounds, parents); any failure returns {usage} and applies nothing. Returns {config, edits:[{pointer,before,after}]}. */
 export function applyEdits(cfg, list) {
   const out = clone(cfg), edits = [];
   for (const e of list) {
-    if (!e || typeof e.pointer !== 'string' || !e.pointer.startsWith('/') || !rootOf(e.pointer)) return { usage: 'edit pointer outside the allowed roots: ' + (e && e.pointer) };
+    if (!e || typeof e.pointer !== 'string' || !e.pointer.startsWith('/') || !rootOf(e.pointer)) return { usage: 'edit pointer outside the allowed roots: ' + shown(e && e.pointer) };
     const bad = checkPointer(e.pointer, out);
-    if (bad.length) return { usage: 'edit pointer rejected (' + bad.join(', ') + '): ' + e.pointer };
-    if (!e.remove && !('value' in e)) return { usage: 'edit needs a value or remove: ' + e.pointer };
+    if (bad.length) return { usage: 'edit pointer rejected (' + bad.join(', ') + '): ' + shown(e.pointer) };
+    if (!e.remove && !('value' in e)) return { usage: 'edit needs a value or remove: ' + shown(e.pointer) };
     const keys = parsePointer(e.pointer), last = keys.pop();
     let o = out;
-    for (const k of keys) { if (o[k] === undefined || o[k] === null || typeof o[k] !== 'object') return { usage: 'edit pointer does not exist: ' + e.pointer }; o = o[k]; }
+    for (const k of keys) { if (o[k] === undefined || o[k] === null || typeof o[k] !== 'object') return { usage: 'edit pointer does not exist: ' + shown(e.pointer) }; o = o[k]; }
     const before = o[last] === undefined ? null : clone(o[last]);
     if (e.remove) { if (Array.isArray(o)) o.splice(Number(last), 1); else delete o[last]; } else o[last] = clone(e.value);
     edits.push({ pointer: e.pointer, before, after: e.remove ? null : clone(e.value) });

@@ -1,3 +1,5 @@
+import { secondaryRows, secondarySlots } from './tracks.mjs';
+const pinnedSlots = C => secondarySlots(C).filter(s=>s.cell).map(s=>s.path);
 // v3.2 read-only Q2 preset preview engine (card-v32-preset-preview-02, PLAN-r3 4-6). Pure functions over parsed values: no file system,
 // process, network or clock access. The CLI (tools/cli.mjs preset-preview) does every read and never writes. Nothing here changes C, O or P.
 import { PROVIDERS, EFFORTS, obsModels, isLegacy, aliasOf, usedProviders, canonBackupPolicy } from './recommend.mjs';
@@ -154,7 +156,8 @@ export function diffPreset(C, Y, O, bl, providers, blockedByValidate) {
       counts[kind === 'backup-mirror' ? 'backupMirror' : kind]++;
     }
   }
-  return { pools, cells, unchangedCells, counts, blockedByValidate: !!blockedByValidate };
+  const before = secondaryRows(C), after = secondaryRows(Y);
+  return { ...(before.length || after.length ? {secondary:{before,after}} : {}), pools, cells, unchangedCells, counts, blockedByValidate: !!blockedByValidate };
 }
 
 // ---------------- summaryKo (6): bounded Korean presentation of a computed preview ----------------
@@ -279,14 +282,10 @@ export function q1Error(q1) {
   if ('providers' in q1 && (!Array.isArray(q1.providers) || !q1.providers.length || !q1.providers.every((p) => typeof p === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(p)) || new Set(q1.providers).size !== q1.providers.length)) return 'Q1 providers must be a non-empty unique list of valid agent IDs';
   return null;
 }
-function defaultHomeFor(p, acct, homeDir) {
+function defaultHomeFor(p, homeDir) {
   const hd = (homeDir || '~').replace(/\\/g, '/').replace(/\/+$/, '');
-  if (p === 'claude') {
-    if (acct && acct.kind === 'orca-managed' && acct.home) {
-      return { id: 'claude-active', kind: 'orca-managed', provider: 'claude', accountId: acct.id || 'active', skillsDir: acct.home.replace(/\\/g, '/').replace(/\/+$/, '') + '/skills', links: ['entry', 'external'] };
-    }
-    return { id: 'claude-global', kind: 'global-claude', skillsDir: hd + '/.claude/skills', links: ['entry', 'external'] };
-  }
+  // v3.7.3: Claude always gets the default folder; no account is recorded, whatever the observations were taken for
+  if (p === 'claude') return { id: 'claude-global', kind: 'global-claude', skillsDir: hd + '/.claude/skills', links: ['entry', 'external'] };
   if (p === 'codex') return { id: 'codex-global', kind: 'global-agents', skillsDir: hd + '/.codex/skills', links: ['entry', 'external'] };
   if (p === 'antigravity') return { id: 'antigravity-global', kind: 'global-antigravity', skillsDir: hd + '/.gemini/config/skills', links: ['entry', 'external'] };
   return { id: p + '-global', kind: 'global-orca', skillsDir: hd + '/.orca/agent-skills/' + p, links: ['entry', 'external'] };
@@ -301,7 +300,7 @@ export function materializeQ1(template, q1, O = null, homeDir = null) {
   if (active.length) {
     for (const p of Object.keys(K.providers)) if (!active.includes(p)) delete K.providers[p];
     for (const p of active) {
-      const selAcct = O && O.providers && O.providers[p] && O.providers[p].account && O.providers[p].account.selected;
+      const selAcct = p === 'claude' ? { kind: 'global' } : O && O.providers && O.providers[p] && O.providers[p].account && O.providers[p].account.selected;
       if (!K.providers[p]) {
         const oms = (O && O.providers && O.providers[p] && O.providers[p].models || []).filter((m) => ['observed', 'declared'].includes(m.evidence.state) && m.efforts.length > 0);
         K.providers[p] = { agent: p, account: selAcct && typeof selAcct === 'object' ? JSON.parse(JSON.stringify(selAcct)) : { kind: 'global' }, allowedPool: oms.slice(0, 4).map((m) => ({ model: m.id, efforts: m.efforts.slice() })) };
@@ -309,7 +308,7 @@ export function materializeQ1(template, q1, O = null, homeDir = null) {
     }
     const isTestHomes = Array.isArray(K.homes && K.homes.allowlist) && K.homes.allowlist.some((h) => typeof h.skillsDir === 'string' && h.skillsDir.includes('/qa/tmp/'));
     if (!isTestHomes) {
-      K.homes.allowlist = active.map((p) => defaultHomeFor(p, K.providers[p].account, homeDir));
+      K.homes.allowlist = active.map((p) => defaultHomeFor(p, homeDir));
     } else if (active.length < tplProvs.length) {
       const filtered = K.homes.allowlist.filter((h) => !h.provider || active.includes(h.provider));
       if (filtered.length) K.homes.allowlist = filtered;
@@ -357,9 +356,9 @@ export function presetDraft(C, O, bl, providers, { resetManual = false } = {}) {
   if (resetManual) {
     const A = resolveCells(C, O, bl), reset = [];
     for (const x of [...A.cells, ...A.delegateCells]) if (!x.mirror && KEEP.includes(x.origin)) reset.push({ key: cellKey(x), reason: x.origin === 'out-of-range' ? 'out-of-range' : 'manual' });
-    return { K: buildPresetDraft(C, providers), manual: { kept: [], reset } };
+    return { K: buildPresetDraft(C, providers), manual: { kept: pinnedSlots(C), reset } };
   }
-  const A = resolveCells(C, O, bl), K = JSON.parse(JSON.stringify(C)), kept = [];
+  const A = resolveCells(C, O, bl), K = JSON.parse(JSON.stringify(C)), kept = pinnedSlots(C);
   delete K.derived;
   K.install = null;
   for (const [p, x] of Object.entries(providers)) if (x.status === 'set') K.providers[p].allowedPool = x.pool.map((e) => ({ model: e.model, efforts: e.efforts.slice() }));
@@ -381,7 +380,8 @@ export function conflictsOf(F) {
   for (const f of F) {
     if (!(f.code === 'B2.pool-range' || f.code.startsWith('E17.'))) continue;
     let key = null;
-    if (f.route === 'backup' && f.track && f.tiers) key = 'backup:' + f.track + '/' + f.role + '/' + f.tiers[0];
+    if (f.path) key = f.path;
+    else if (f.route === 'backup' && f.track && f.tiers) key = 'backup:' + f.track + '/' + f.role + '/' + f.tiers[0];
     else if (f.role === 'artCorrection') key = 'artCorrection';
     else if (f.role === 'delegate') { const m = String(f.message), i = m.indexOf('/toolDelegates/'); key = 'delegate#' + (i >= 0 ? parseInt(m.slice(i + 15), 10) : '?'); }
     else if (f.track && f.tiers) key = f.track + '/' + f.role + '/' + f.tiers[0];
@@ -393,7 +393,7 @@ export function conflictsOf(F) {
 }
 /** Reference port of rules-lite presetTransition (carry-over #3): old pool of C -> new pools; returns {config, findings (codes), res, manual}. */
 export function presetTransition(C, obs, bl, newPools, { resetManual = false } = {}) {
-  const res0 = resolveCells(C, obs, bl), K = JSON.parse(JSON.stringify(C)), kept = [], reset = [];
+  const res0 = resolveCells(C, obs, bl), K = JSON.parse(JSON.stringify(C)), kept = pinnedSlots(C), reset = [];
   for (const p of Object.keys(newPools)) if (K.providers[p]) K.providers[p].allowedPool = JSON.parse(JSON.stringify(newPools[p]));
   if (resetManual && K.backupPolicy) {
     for (const o of K.backupPolicy.overrides || []) reset.push({ key: ovKey(o), reason: 'override' });

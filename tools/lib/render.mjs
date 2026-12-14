@@ -3,8 +3,9 @@
 // preimage.recommendation and preimage.decisions only; then the v3.0 homes, links, operations, edits and grouped findings. An early BLOCK
 // (recommendation null or any E00) renders the bounded page (< 1,000 chars). Exact port of design/tools-check/rules-lite.cjs renderSummary.
 // Nothing here reads planHash, the challenge or the summary when rendering payload bytes.
+// v3.7.3 (E12): approval.mjs tries renderSummary first and shows a grouped page only when this one is over SUMMARY_MAX.
 import { canonical } from './canonical-json.mjs';
-import { SUMMARY_MAX, PLAYBOOK_MAX_BYTES, utf8Bytes } from './bytes.mjs';
+import { PLAYBOOK_MAX_BYTES, utf8Bytes } from './bytes.mjs';
 import { renderGateTable, RISK_LABEL, BUILTIN_EXTRA } from './gates.mjs';
 import { extraTracks, resolveExtra, extraTracksMap, extraTrackLines, cellsText, orderKo, FIT_LEVELS, FIT_DROPPED } from './tracks.mjs';
 import { skillLines } from './skillsets.mjs';
@@ -13,11 +14,10 @@ import { TRACKS, TIERS, EFFORTS, PROVIDERS, ABBR, TRK_KO, ROLE_KO, cellTxt } fro
 // v3.2 (V32_ENGINE_PLAN 3.6, D10/D11): gmmp-render-3. For a preimage without decisions.backupPolicy it is the gmmp-render-2 function byte for byte
 // (renderer parity, T-UP-01); with a policy it adds the backup cap and override marks, the legend, two bounded sections and the primary-change line.
 export const RENDER_RECIPE = 'gmmp-render-3';
-export const E12 = 'E12.summary-over-limit';
 const st = (s) => (s.state === 'file' ? 'file ' + s.sha256.slice(0, 12) + ' ' + s.bytes + 'B' : s.state === 'link' ? 'link -> ' + s.target : s.state === 'dir' ? 'dir ' + s.treeSha256.slice(0, 12) : s.state === 'other' ? 'other ' + s.detail : s.state);
 const parentOf = (p) => p.slice(0, p.lastIndexOf('/')), leafOf = (p) => p.slice(p.lastIndexOf('/') + 1);
 const gen = (s, n) => (s && s.state === 'link' && leafOf(s.target) === n ? { ...s, target: parentOf(s.target) + '/{name}' } : s);
-function linkEntries(pre) {
+export function linkEntries(pre) {
   const E = new Map();
   for (const k of pre.base.links) E.set(k.path, { path: k.path, prior: k.prior, ownership: k.ownership, ops: [] });
   for (const o of pre.operations) if (o.op === 'link' || o.op === 'unlink') {
@@ -66,20 +66,6 @@ function renderFindings(pre, L, sets, countOnly) {
     L.push(head + ' x' + fs.length + ': ' + f.message + (parts.length ? ' (' + parts.join('; ') + ')' : '') + (noPath ? ' (경로 없음 ' + noPath + '건)' : ''));
   }
 }
-/** Strictly bounded E12 diagnostic (review r5 Q5): only fixed-width fields, never home paths, link paths or edit values. */
-function renderOverLimit(pre, planHash) {
-  const f = pre.findings.find((x) => x.code === E12), n = (k) => { const m = new RegExp(k + ' (\\d+)').exec(f.message); return m ? m[1] : '?'; }, cls = {};
-  for (const x of pre.findings) cls[x.class] = (cls[x.class] || 0) + 1;
-  return ['# GMMP 승인 요약 (BLOCK)', '- 모드: ' + pre.modeId + ' (' + pre.kind + (pre.previousModeId ? ', 이전 ' + pre.previousModeId : '') + '), installId ' + pre.installId,
-    '- 판정: ERROR E12.summary-over-limit (승인 불가, 계획을 나눠야 함)', '- 전체 요약 길이: ' + n('length') + '자, 한도 ' + SUMMARY_MAX + '자',
-    '- 개수: 홈 ' + n('homes') + ', 링크 경로 ' + n('links') + ', 작업 ' + n('operations') + ', 편집 ' + n('edits') + ', 판정 ' + n('findings'),
-    '- 판정 분류: ' + ['BLOCK', 'ERROR', 'WARN', 'INFO'].map((c) => c + ' ' + (cls[c] || 0)).join(', '), '- 상세: plan.json preimage (planHash ' + planHash + ')', '- 승인 토큰: none (BLOCK)'].join('\n') + '\n';
-}
-/** Counts for the bounded E12 finding message (fixed-width numbers only). */
-export function overLimitMessage(pre, length) {
-  const homes = pre.decisions && pre.decisions.homes ? pre.decisions.homes.allowlist.length : 0;
-  return 'complete approval summary would be length ' + length + ' chars (limit ' + SUMMARY_MAX + '); homes ' + homes + ', links ' + linkEntries(pre).length + ', operations ' + pre.operations.length + ', edits ' + pre.edits.length + ', findings ' + pre.findings.length + '; split the plan into fewer homes or skills';
-}
 /** Early BLOCK page (recommendation null: any E00, E01, E02 or E14): every variable field has a fixed width, so it is under EARLY_MAX by construction. */
 export const EARLY_MAX = 1000, EARLY_FINDINGS = 3, EARLY_MSG = 90, EARLY_INPUTS = 4;
 const cut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -102,7 +88,7 @@ const LINE_MAX = 120;
 const ctext = (x) => (x.mirror ? '=SR 새 창' : (ABBR[x.provider] || String(x.provider).slice(0, 2)) + ' ' + (x.model ? x.model + '/' + x.effort : '미정') + (MARK[x.origin] || ''));
 const clabel = (x) => (x.role === 'artCorrection' ? '아트 보정' : x.role === 'delegate' ? '위임#' + x.delegateIndex : TRK_KO[x.track] + ' ' + x.tier + ' ' + ROLE_KO[x.role] + (x.route === 'backup' ? ' 예비' : ''));
 const BOUND_KO = { lower: '허용 하한', upper: '허용 상한', nearest: '가장 가까운 허용값' };
-function renderCells(pre, L) {
+export function renderCells(pre, L) {
   const D = pre.decisions, rec = pre.recommendation;
   L.push('## 허용 범위 (기준 ' + rec.baselineVersion + ')');
   const provOrder = [...PROVIDERS, ...Object.keys(D.providers).filter((p) => !PROVIDERS.includes(p)).sort()];
@@ -112,12 +98,20 @@ function renderCells(pre, L) {
   const col = (t, r, T) => { const p = rec.cells.find((x) => x.track === t && x.role === r && x.tier === T); if (!p) return '-'; const b = rec.backupCells.find((x) => x.track === t && x.role === r && x.tier === T); return ctext(p) + (b && !p.mirror ? ' → ' + ctext(b) : ''); };
   for (const t of TRACKS) for (const T of TIERS) L.push('| ' + TRK_KO[t] + ' ' + T + ' | ' + col(t, 'owner', T) + ' | ' + col(t, 'stageReviewer', T) + ' | ' + col(t, 'finalQa', T) + ' |');
   const ac = rec.cells.find((x) => x.role === 'artCorrection');
-  L.push('- 2D 아트 보정: ' + (ac ? ctext(ac) + (D.artCorrection && D.artCorrection.backup ? ' (백업: ' + D.artCorrection.backup + ')' : '') : '없음 (2단계 일시정지)'));
+  const a = D.artCorrection, b = a?.backupCell;
+  const hint = b ? ' · 명시적 보정 백업 / explicit correction backup ' + b.provider + ' ' + b.model + '/' + b.effort +
+    ' (시작 전 한도, 담당과 다른 모델 및 기능 확인 / pre-start quota, different owner model and capabilities required)'
+    : a?.backup ? ' · ' + a.backup + ' (모델·강도 미선택 · 실행 안 함 / model and effort not selected · inactive)' : '';
+  L.push('- 2D 아트 보정: ' + (ac ? ctext(ac) + hint : '없음 (2단계 일시정지)'));
   // v3.7.2: extra tracks show the resolved owner cells (S/M/L for a tiered custom track), the reviewer and backup providers and the review order.
   for (const x of extraTracks(D)) {
     const r = resolveExtra(D, x), o = D[x.id === 'audio' ? 'audioProduction' : x.id] || {};
     const head = x.id === 'art3d' ? '- 3D·애니: ' : x.id === 'audio' ? '- 오디오: ' : '- 추가 트랙 ' + x.nameKo + '(' + x.id + ', ' + (x.scale === 'tiered' ? '난이도별 3단계' : '단일 모델') + '): ';
-    L.push(head + x.provider + ' ' + cellsText(r.owner.cells, '미정') + (x.reviewer ? ' · ' + (x.id === 'audio' ? '독립검수 ' : '검수 ') + x.reviewer : '') + (x.backup ? ' · 백업 ' + x.backup : '')
+    const show = (o, pinned) => o ? (pinned ? '직접 / manual ' : '자동 / auto ') + o.provider + ' ' + cellsText(o.cells, '미정') +
+      (pinned && x.scale === 'tiered' ? ' (S·M·L 모두 동일 / same model and effort for S, M and L)' : '') : '없음 / None';
+    L.push(head + x.provider + ' ' + cellsText(r.owner.cells, '미정') +
+      ' · 독립검수 / review ' + (x.reviewer ? '' : '담당 회사 새 세션 / fresh owner-provider session ') + show(r.stageReviewer,x.reviewerCell) +
+      (r.finalQa ? ' · QA = 검수 새 세션 / fresh review mirror' : '') + ' · 백업 / backup ' + show(r.ownerBackup,x.backupCell)
       + (x.id === 'audio' ? ' [BGM:' + (o.bgmMode === 'api-auto' ? 'API자동' : '웹반자동') + ', SFX:' + (o.sfxMode === 'web-semi-auto' ? '웹반자동' : 'API자동') + ']' : '') + ' · 검수 순서: ' + orderKo(x));
   }
   (D.toolDelegates || []).forEach((g, i) => {
@@ -150,7 +144,7 @@ function renderPolicy(rec, BP, L) {
  *  user approves agrees with the installed PLAYBOOK line: only a name that is on as a personal skill is shown as one (with the priority switch);
  *  a picked system skill (I22.skill-system), a name found in no scan root (W4.skill-missing) and a reserved name (W4.skill-name) are listed apart.
  *  All of it is read from the sealed findings, so the page is still a function of the preimage alone. */
-function skillChoices(es, findings = []) {
+export function skillChoices(es, findings = []) {
   const a = (k) => (Array.isArray(es[k]) ? es[k] : []), out = [], at = (code) => new Set(findings.filter((f) => f.code === code && f.path).map((f) => leafOf(f.path)));
   const sys = at('I22.skill-system'), miss = at('W4.skill-missing'), res = at('W4.skill-name'), picked = a('custom'), sub = (set) => picked.filter((n) => set.has(n));
   const per = picked.filter((n) => !sys.has(n) && !miss.has(n) && !res.has(n));
@@ -165,7 +159,6 @@ function skillChoices(es, findings = []) {
 /** The approval page. planHash is passed only for the bounded pointers; it never feeds a hashed field. */
 export function renderSummary(pre, ch, planHash = '') {
   if (pre.recommendation === null || pre.findings.some((f) => /^E00\./.test(f.code))) return renderEarly(pre, planHash);
-  if (pre.findings.some((f) => f.code === E12)) return renderOverLimit(pre, planHash);
   const D = pre.decisions || {}, L = ['# GMMP 승인 요약'], over = false;
   L.push('- 모드: ' + pre.modeId + ' (' + pre.kind + (pre.previousModeId ? ', 이전 ' + pre.previousModeId : '') + '), installId ' + pre.installId);
   L.push('- 입력: ' + pre.inputs.map((i) => i.role + ' ' + i.sha256.slice(0, 12)).join(', '));
@@ -201,7 +194,7 @@ export const pretty = (x) => { const s = (v, ind) => (v === null || typeof v !==
 // so a config without one renders the v3.7.1 bytes.
 export function renderConfig(dec, installId, rec) {
   const { install, derived, ...d } = dec, xt = extraTracksMap(d);
-  return pretty({ ...d, derived: { baselineVersion: rec.baselineVersion, backupCells: backupMapOf(rec.backupCells), ...(Object.keys(xt).length ? { extraTracks: xt } : {}) }, install: { owner: 'gmmp-v3', installId } });
+  return pretty({ ...d, derived: { baselineVersion: rec.baselineVersion, backupCells: backupMapOf(rec.backupCells), ...(d.artCorrection?.backupCell ? {artCorrectionBackup:d.artCorrection.backupCell} : {}), ...(Object.keys(xt).length ? { extraTracks: xt } : {}) }, install: { owner: 'gmmp-v3', installId } });
 }
 export function backupMapEqual(installedCfg, rec) { return canonical(installedCfg.derived && installedCfg.derived.backupCells) === canonical(backupMapOf(rec.backupCells)); }
 
@@ -212,8 +205,10 @@ const fill = (tpl, vars) => tpl.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => { if (!(
  *  while the track is off). A config without an extra track renders the v3.7.1 section. When the page would pass the hard limit the generated lines
  *  are shortened level by level (tracks.mjs FIT_LEVELS); the first level that fits is used, the last one otherwise (E10 then blocks the plan).
  *  playbookAt renders the page at one fit level (0 = full). */
-export function playbookAt(tpl, cfg, level = 0, skills = null) {
+import { gm3Page } from './gm3-page.mjs';
+export function playbookAt(tpl, cfg, level = 0, skills = null, pin = null) {
   // v3.7.2 (BL-1a): the skill-names line moved to skills/worker-routing (renderModeSkill); skills is kept in the signature for callers
+  if (cfg.mode.id === 'gm3') tpl = gm3Page(tpl, pin);
   const out = fill(tpl, { MODE_ID: cfg.mode.id, GATE_TABLE: renderGateTable(), RISK_LABEL, NEW_PROJECT_ENGINE: cfg.routing.newProjectEngine, VENDOR_TOOLS: cfg.routing.vendorTools });
   const lv = FIT_LEVELS[level], full = level === 0;
   const extra = [], xt = extraTrackLines(cfg, { ...lv, full }), meta = [];
@@ -226,12 +221,12 @@ export function playbookAt(tpl, cfg, level = 0, skills = null) {
 /** The page at the first fit level that is within the hard limit (the last level otherwise), with what the choice cost: {text, level, levels,
  *  shortened, dropped}. shortened is true only when the page differs from the full one (a config without an extra track renders one page at every
  *  level). plan.mjs turns it into the I10/W5.playbook-shortened finding, so a shortened section is never silent. */
-export function playbookFit(tpl, cfg, skills = null) {
+export function playbookFit(tpl, cfg, skills = null, pin = null) {
   let text = '', level = 0;
-  for (; level < FIT_LEVELS.length; level++) { text = playbookAt(tpl, cfg, level, skills); if (utf8Bytes(text) <= PLAYBOOK_MAX_BYTES || level === FIT_LEVELS.length - 1) break; }
-  return { text, level, levels: FIT_LEVELS.length, shortened: level > 0 && text !== playbookAt(tpl, cfg, 0, skills), dropped: FIT_DROPPED[level] };
+  for (; level < FIT_LEVELS.length; level++) { text = playbookAt(tpl, cfg, level, skills, pin); if (utf8Bytes(text) <= PLAYBOOK_MAX_BYTES || level === FIT_LEVELS.length - 1) break; }
+  return { text, level, levels: FIT_LEVELS.length, shortened: level > 0 && text !== playbookAt(tpl, cfg, 0, skills, pin), dropped: FIT_DROPPED[level] };
 }
-export function renderPlaybook(tpl, cfg, skills = null) { return playbookFit(tpl, cfg, skills).text; }
+export function renderPlaybook(tpl, cfg, skills = null, pin = null) { return playbookFit(tpl, cfg, skills, pin).text; }
 /** v3.7.2 (BL-1a): a templated mode skill (bytes.mjs RENDERED_SKILLS): skills/worker-routing gets the worker rules of section 9 and the generated
  *  skill-names line, skills/mode-settings the settings and notify procedure. Both keep PACK_MARKER right after their front matter. */
 export function renderModeSkill(tpl, cfg, modeDir, skills = null) {

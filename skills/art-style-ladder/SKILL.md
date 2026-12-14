@@ -27,7 +27,7 @@ No alpha or not a PNG: label the result `judged` and decide by the checklist alo
 
 ## The 4-step ladder
 1. Local fix by the owner, then visual review.
-2. Code correction by `artCorrection` with its own model and effort (a model different from the owner, including a backup owner), then visual review. Check readiness first: configured, different model, not waiting on quota (or switch to `artCorrection.backup` if configured and available), code.exec and image.view available. Not ready: pause with three choices (configure via partial-edit, skip to step 3, stop); issue no paid call just to try.
+2. Code correction by `artCorrection` with its own model and effort (a model different from the owner, including a backup owner), then visual review. Check readiness first: configured, different model, not waiting on quota (on quota before any start, only switch per PLAYBOOK §7 to the approved `artCorrection.backupCell` matching `derived.artCorrectionBackup`, never a provider alone, recheck the actual owner model, quota and capabilities on that route), code.exec and image.view available. Not ready: pause with three choices (configure via partial-edit, skip to step 3, stop); issue no paid call just to try.
 3. One clean regeneration after a written diagnosis, at the next tier (S to M, M to L; L stays L). A card that started at L gets exactly one regeneration.
 4. Stop: deliver the best version and the defect list; the user picks manual fix, relaxed criteria or placeholder first.
 

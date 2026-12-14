@@ -59,8 +59,7 @@
       "properties": {
         "summaryMarkdown": {
           "type": "string",
-          "maxLength": 16000,
-          "description": "One-page approval summary rendered by gmmp-render-3 from the preimage only (SCHEMAS.md 6.1 step 6 and 12.9): pools, the 22-cell table and the 1:1 backup map from preimage.recommendation, grouped clamp lines, link paths grouped per skills dir with explicit exception lines, never truncated. An early E00 BLOCK (recommendation null) renders only the bounded E00 page. A plan whose complete summary would exceed maxLength is built as BLOCK with E12.summary-over-limit. gmmp-render-3 equals gmmp-render-2 for a preimage without backupPolicy; with a policy it adds the cap and per-cell override sections and the line 기본 22칸 변화 0건 (V32_ENGINE_PLAN 3.6)."
+          "description": "Approval summary rendered by gmmp-render-3 from the preimage only (SCHEMAS.md 6.1 step 6 and 12.9): pools, the 22-cell table and the 1:1 backup map from preimage.recommendation, grouped clamp lines, link paths grouped per skills dir with explicit exception lines, never truncated and without a length limit: up to 16,000 UTF-16 units the full page, above that the complete grouped page (v3.7.3). An early E00 BLOCK (recommendation null) renders only the bounded E00 page. gmmp-render-3 equals gmmp-render-2 for a preimage without backupPolicy; with a policy it adds the cap and per-cell override sections and the line 기본 22칸 변화 0건 (V32_ENGINE_PLAN 3.6)."
         },
         "summarySha256": {
           "$ref": "#/$defs/sha256"

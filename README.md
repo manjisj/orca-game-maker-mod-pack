@@ -1,109 +1,341 @@
-# Game Maker Mod Pack (GMMP) v3.7.2 for Orca
+# Game Maker Mod Pack (GMMP) v3.7.3 for Orca
 
-**English summary.** An unofficial, dependency-free Node.js 20+ coordinator mode pack and local HTML setup wizard for **Orca**, built for multi-agent game development workflows. Supports **dynamic Orca-supported AI agents** (Claude, Codex, Antigravity, DeepSeek Harness `dsh`, Pi, OMP, and more), a **built-in EN / KR language switcher** (Korean system language defaults to KR; all other languages default to EN), **Track Editor Mode** (6 built-in tracks + up to 3 custom tracks), **2D/3D Art separation & Audio slot** (Suno ToS-compliant web semi-auto ready), **router-safe personal local skills**, **1-click open-session update notices**, **10-minute idle auto-close with live countdown**, a **read-only update check with a one-click hand-off to a git update run by your agent session** (git clones, new major versions too after a warning and the release link; ZIP installs get the release link and unpack steps), atomic backup/rollback installs, and read-only symlink integration with [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0, installed globally via `-g` and not bundled in this repo).
+Orca에서 게임 제작을 담당자와 독립 검수자에게 나누고, 역할별 모델과 백업을 설정하는 비공식 도구입니다. 3.7.3은 긴 설치 계획 검토와 계정 전환, 백업 편집, 같은 대화에서의 작업 재개를 개선합니다.
 
-> Unofficial personal-use tool. Not affiliated with Anthropic, OpenAI, Google, DeepSeek, or Orca.
+This unofficial Orca mode pack coordinates game development across authors and independent reviewers. Version 3.7.3 improves long approval pages, account changes, backup editing and session continuity.
 
----
+## 설치 전 확인 · Before installation
 
-**게임메이커 모드 팩(GMMP) v3.7.2**는 오르카(Orca)에서 게임 개발 작업을 여러 AI 에이전트 트랙으로 나눠 진행하고, 교차 검수 · 1:1 쿼터 백업 · 트랙 커스텀 편집 · 게임개발 전문 스킬 및 개인 스킬 연결을 한 번에 구성해 주는 비공식 모드 팩 및 로컬 HTML 설치 마법사입니다.
+[정식 릴리스 / Official release](https://github.com/manjisj/orca-game-maker-mod-pack/releases/tag/v3.7.3) · [버전별 설치 절차 / Tagged extraction guide](https://github.com/manjisj/orca-game-maker-mod-pack/blob/v3.7.3/README.md)
 
-> 비공식 개인용 도구입니다. Anthropic, OpenAI, Google, DeepSeek, Orca 및 각 제품과 무관합니다.
-
-## 주요 기능 (v3.7.2)
-
-- **업데이트 확인 & 세션 업데이트 (v3.7+)**: 설치 마법사 상단에 현재 버전과 최신 공개 릴리스를 표시하고, 새 버전이 있으면 `업데이트` 버튼으로 에이전트 세션에 git 업데이트를 맡깁니다. v3.7.1부터는 새 주 버전(예: v4)도 경고와 릴리스 링크를 보여 준 뒤 같은 버튼으로 맡길 수 있습니다(아래 '업데이트' 참고).
-- **무의존 로컬 HTML 설치 마법사 & 상단 `EN / KR` 전환**: 별도 npm 패키지 없이 Node.js 20 이상만으로 로컬 브라우저(`127.0.0.1` + 1회용 세션 토큰)에서 실행됩니다. 시스템 언어가 한국어일 때만 `KR`, 그 외 언어는 `EN`으로 자동 시작하며 상단에서 즉시 전환할 수 있습니다.
-- **미조작 10분 자동 종료 & 상단 실시간 카운트다운**: 화면 상단에 남은 자동 종료 시간과 `↺ 리셋` 버튼이 표시되며, 클릭·키 입력 시 자동 연장되고 10분간 미조작 시 백그라운드 서버가 깔끔하게 자동 종료됩니다.
-- **오르카 정식 지원 AI 제공업체 동적 지원 (v3.4+)**: `Claude`, `Codex`, `Antigravity`는 물론 오르카가 지원하는 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등)를 환경 관측(`probe`)으로 자동 인식합니다. 1개만 켜면 단독 모드, 2개 이상이면 교차 검수 · 1:1 백업 모드로 구성됩니다.
-- **2D / 3D 아트 분리 · 2D 코드 보정 백업 · 독립 검수 오디오 슬롯 (v3.5+)**:
-  - 2D 아트와 3D 모델링·애니메이션 슬롯을 분리하고, 2D 코드 보정에도 1:1 백업을 제공합니다.
-  - 오디오(효과음 · BGM)는 제작·검수 세션을 분리하며, 수노(Suno) 등 유료 웹 구독을 약관 준수 반자동 흐름으로 협업할 수 있습니다.
-- **전용 트랙 편집 모드 (v3.6+)**:
-  - 기본 6개 트랙(난이도별 3단계: 구현 · 기획 · 2D 아트 / 단일 모델: 2D 아트 코드 보정 · 3D 모델링·애니메이션 · 오디오 제작)의 표시명과 담당 범위를 확인·수정할 수 있습니다.
-  - 4개 유형 템플릿(코드·엔진형, 문서·기획형, 시각·아트형, 오디오·미디어형)에서 **사용자 추가 트랙을 최대 3개**까지 추가할 수 있으며, **단일 모델(간단) ↔ 난이도별 3단계(단순 S · 보통 M · 복잡 L)** 전환과 `PLAYBOOK.md` 자동 반영을 지원합니다.
-  - v3.7.2부터 추가 트랙 · 3D · 오디오 트랙의 검수 순서와 담당 모델이 진행 지침(`PLAYBOOK.md`)과 카드 기록 형식에 연결됩니다. 추가 트랙은 같은 유형 기본 트랙의 검수 순서를 따르고, 오디오는 제작 검수 → 이용자 청취 확인 순서로 진행합니다.
-- **외부 게임개발 스킬팩 전역 설치(`-g`) & 개인 보유 스킬 무개조 연결**:
-  - 공식 스킬팩(`gamedev-skills/awesome-gamedev-agent-skills`)을 전역(`-g`)으로 원클릭 설치·업데이트하고 분야별로 온/오프합니다.
-  - `~/.agents/skills/`에서 공식 스킬팩 밖의 스킬을 찾아 **시스템 스킬**과 **개인 스킬**로 나눠 보여 줍니다. 시스템 스킬(Orca와 에이전트 도구가 넣어 둔 `orca-cli`, `orchestration`, `find-skills` 등)은 기본으로 켜져 있고, 개인 스킬은 고른 것만 켜집니다.
-  - 켠 스킬은 각 AI 스킬 폴더에 링크로 연결되고 작업자용 스킬(`skills/worker-routing/SKILL.md`)의 "router 다음 확인" 줄에 들어갑니다. 공식 `router` 원본은 건드리지 않으며, AI 폴더에 이미 들어 있는 시스템 스킬은 그대로 둡니다.
-  - **개인 스킬 우선** 스위치(기본 켬) 하나로, 개인 스킬과 외부 게임개발 스킬의 내용이 부딪칠 때 어느 쪽을 따를지 정합니다. 시스템 스킬에는 적용되지 않습니다. 개인 스킬을 찾을 폴더는 고급 설정에서 최대 4곳까지 더할 수 있습니다(기본은 `~/.agents/skills/` 한 곳).
-- **설치 완료 요약 & 열린 세션 원클릭 알림**:
-  - 설치 완료 화면에서 적용 경로, 백업 경로, 연결된 트랙·스킬 요약을 확인하고, 현재 열려 있는 동일 모드 세션들에 작업 중단 없는 상태 알림(`--type status`)을 버튼 한 번으로 발송할 수 있습니다.
-
-## 요구 사항
-
-- **Node.js 20 이상** (외부 npm 패키지 의존성 없음)
-- **Orca** 및 사용할 AI CLI 1개 이상 (`claude`, `codex`, `agy`, `dsh` 등)
-
-## 빠른 시작
-
-### 1. 저장소 내려받기
-```bash
-git clone https://github.com/manjisj/orca-game-maker-mod-pack.git
-cd orca-game-maker-mod-pack
+```text
+manifest.json SHA-256 aa03fa72a9a17eb287b0a6f9cd055addde62ce359370a5ab2e39a17c38751dd8
+treeSha256 0ea93fe76063b0138da818fb6b11ce2ecaaa4048cab31f9748eacea2473328f9
 ```
 
-### 2. 현재 PC 환경 관측 (`probe`)
+- 정식 릴리스가 없거나 README만 확인할 수 있으면 중단하세요. 공식 태그의 README와 같은 버전의 릴리스 본문에 적힌 두 해시가 모두 일치하는지 확인하세요. 서명이 없으며 같은 출처의 해시 일치만으로 제작자 신원을 증명할 수 없습니다.
+- Stop if the published release is missing or only the README is available. Compare both hashes in the official tagged README and the matching release body. These unsigned, same-origin hashes detect differences and cannot authenticate the publisher.
+
+정식 v3.7.3 태그와 커밋이 일치하는지 확인하세요. 초안, 시험판, main, latest 또는 내려받은 manifest.json만으로 판단하지 마세요.
+
+Check that the stable v3.7.3 release and tag identify the same commit. Reject drafts and prereleases. Do not rely on main, latest or the downloaded manifest alone.
+
+- 검증된 K 추출 절차와 gm3 실행은 Windows에서만 안내하고 시험합니다. Node.js 20 이상이 필요합니다. macOS와 Linux는 검증하지 않았습니다. UPDATE.md의 POSIX 명령은 Git 갱신 절차에만 해당합니다.
+- The verified K extraction and gm3 procedure is documented and tested on Windows only. Node.js 20 or later is required. macOS and Linux are unverified. POSIX commands in UPDATE.md cover the Git update procedure only.
+
+**v3.7.2에서 업데이트 버튼이나 git clone으로 갱신할 때**
+
+R은 업데이트를 받는 저장소 폴더이고 K는 검증한 새 버전 전용 폴더입니다. UPDATE.md 7단계까지 마쳐도 설치된 모드는 그대로입니다. 다시 적용하기로 했다면 정식 릴리스와 해시를 확인하고 새 K에 배포팩을 추출하세요. K로 이동한 뒤 마법사에 --mode-id gm3를 지정하고 --config는 생략하세요. 기존 설정을 자동으로 불러왔는지 확인하고 새 설치 계획을 검토한 뒤 승인하세요. R에서는 설정을 적용하지 마세요.
+
+B4.gm3-pack(배포본 검증 실패)이 뜨면 승인이 차단되고 설치 작업은 0건입니다. 저장소나 ZIP을 푼 폴더에서 바로 실행했거나 배포팩의 파일이 바뀌었는지 확인하세요. 새 K에 다시 추출하고 거기서 계획을 다시 만드세요. K를 옮기면 기존 실행 경로가 끊길 수 있으므로 핀을 직접 수정하지 마세요. K에는 .git이 없어 ZIP 방식의 업데이트 안내가 표시됩니다. Git 사용자는 업데이트 요청을 전달할 때만 R로 돌아가세요. 다른 모드도 K에서 설치하세요. 실행 경로 고정 검사는 gm3에만 적용됩니다.
+
+**Updating from v3.7.2 with the update button or git clone**
+
+R is the update clone. K is a new verified version folder. UPDATE.md step 7 leaves your installed mode unchanged. If you agree to reapply settings, verify the published release and hashes, extract a new K, switch to K and launch the wizard with --mode-id gm3. Omit --config to load the installed settings automatically. Confirm they loaded, review a fresh plan and approve it before installing. Never apply settings from R.
+
+B4.gm3-pack (“배포본 검증 실패”) means pack verification failed. Approval is blocked with zero operations. A clone, ZIP root or changed pack can cause this. Extract a new K and plan again there. Moving K can break the installed launcher even if the copy still verifies. Never edit the pin. K has no .git and shows ZIP update guidance. Return to R only for Git update handoff. Use K for other mode IDs too. Only gm3 enforces the pin.
+
+### Windows 준비와 재시도 · Windows setup and retry
+
+README의 첫 PowerShell 블록은 사용자 폴더 아래 GMMP-Check, GMMP-Packs, GMMP-Inputs를 모두 검사한 뒤 없는 폴더만 만듭니다. 파일이나 링크가 그 자리를 차지하면 중단합니다. 표시된 R과 K를 확인하세요. 상위 경로까지 검사한 뒤 대소문자만 바로잡습니다. `redirect`는 링크, 정션 또는 예상과 다른 경로를 뜻합니다. 우회하지 말고 실제 로컬 폴더에서 다시 시작하세요.
+
+The first PowerShell block in the README checks GMMP-Check, GMMP-Packs and GMMP-Inputs under your profile before creating only missing folders. A file or link in their place stops setup. Inspect the displayed R and K. Only spelling case is corrected after checking every ancestor. `redirect` indicates a link, junction or unexpected path. Stop and use a physical local folder.
+
+추출이 중단되면 원인을 해결하고 정식 태그와 두 해시를 다시 대조하세요. 기존 설치, 일부만 만든 K, 검증 파일과 옆의 `gmmp-v3-3.7.3-LICENSE`는 그대로 두세요. 고지 파일이 없어도 같습니다. 새 PowerShell 창에서 R로 돌아가 첫 블록의 `$Suffix = ''`만 `$Suffix = '-retry-1'`로 바꾸고 두 블록을 순서대로 다시 실행하세요. 이미 사용한 번호라면 다음 빈 번호를 쓰세요. 새 검증 파일과 K, 고지 파일에만 접미사가 붙습니다. 검증에 성공한 새 K만 사용하고 기존 설치 경로나 핀은 바꾸지 마세요.
+
+After an interruption fix the cause and revalidate the official tag and both hashes. Leave the installed pack, partial K, verifier and sibling `gmmp-v3-3.7.3-LICENSE` untouched, even if the notice was never written. In a fresh PowerShell window return to R, change only `$Suffix = ''` in the first block to `$Suffix = '-retry-1'` and run both blocks again in order. Choose the next unused number if needed. Only the new verifier, K and notice names change. Use the new K only after verification. Never move an installed path or edit a pin.
+
+## 배포팩 추출 · Extract the pack
+
+정식 태그를 받은 깨끗한 폴더 R에서 시작하세요. ZIP을 쓴다면 새 릴리스를 새 폴더에 풀고 그 안에서 manifest.json이 있는 폴더를 R로 사용하세요. R의 긴 안내문 대신 PACK-README.md가 K의 README.md가 됩니다. K에는 매니페스트와 66개 파일만 둡니다. 옆에 생성한 MIT 라이선스도 보관하세요.
+
+Start in R, a clean copy of the official tag or a fresh source ZIP folder containing manifest.json. The manifest describes K. Its README.md comes from PACK-README.md. Keep only the manifest and its 66 files inside K, with the MIT notice alongside it.
+
+Windows PowerShell 5.1에서 아래 블록이 만들 로컬 폴더 세 곳을 본인만 쓸 수 있는지 확인하세요. 사용자 폴더 아래 GMMP-Check는 검증 코드, GMMP-Packs는 고정 배포팩, GMMP-Inputs는 비공개 관측 자료용입니다. 세 폴더는 R, Orca 홈, 임시 폴더, build, 동기화 폴더 밖에 두세요. 링크, 재분석 지점, 공유 드라이브를 피하고 실행 중에는 폴더를 변경하지 마세요. 새 버전 경로와 검증 파일이 이미 있다면 덮어쓰지 마세요. 확인한 Node.js가 PATH에서 첫 번째인지 점검하세요.
+
+Use Windows PowerShell 5.1. Ensure only you can write the three local folders created under your profile, GMMP-Check for the verifier, GMMP-Packs for permanent installations and GMMP-Inputs for private observations. Keep them outside R, Orca home, build, temp and synced folders. Use physical directories without links, reparse points or shared drives. Avoid concurrent edits. Never reuse an existing verifier or destination. Verify the first Node executable on PATH before proceeding.
+
+아래 코드를 검토한 뒤 첫 번째 PowerShell 블록으로 README에서 추출하세요. 줄바꿈을 LF로 통일하고 BOM 없는 UTF-8로 저장한 파일의 SHA-256을 확인합니다. 실패하면 중단하고 원본을 확인하세요. 다음 단계는 검증에 성공한 같은 창에서만 진행하세요.
+
+Review the code below. The first PowerShell block reads it from README, normalizes line endings to LF and checks the SHA-256 of the UTF-8 file without BOM. Stop on any failure. Continue only in the same verified shell.
+
+```js
+'use strict';
+const fs = require('node:fs'), p = require('node:path');
+const sha = b => require('node:crypto').createHash('sha256').update(b).digest('hex');
+function need(ok, why) { if (!ok) throw Error(why); }
+function exact(x, keys) { need(Object.keys(x).join(',') === keys, 'keys'); }
+function local(x) {
+  need(p.isAbsolute(x) && x === p.resolve(x) && !/^[\\/]{2}|[\x00-\x1f]/.test(x), 'path');
+  const tail = x.slice(p.parse(x).root.length);
+  need(!tail.includes(':') && !tail.split(p.sep).some(s => /[. ]$/.test(s)), 'alias');
+}
+function safe(x, file = false) {
+  local(x);
+  if (p.dirname(x) !== x) safe(p.dirname(x));
+  const s = fs.lstatSync(x);
+  need(!s.isSymbolicLink() && fs.realpathSync.native(x) === x, 'redirect');
+  need(file ? s.isFile() && s.nlink === 1 : s.isDirectory(), 'type');
+}
+function read(x) { safe(x, true); return fs.readFileSync(x); }
+function name(n) {
+  need(typeof n === 'string' && n.split('/').every(x =>
+    /^[a-z0-9_-][a-z0-9._-]*$/i.test(x) && !x.endsWith('.') &&
+    !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(x)), 'name');
+}
+function extract(R, K, digest, tree, status) {
+  local(K); safe(R); safe(p.dirname(K));
+  const rel = p.relative(R, K);
+  need(rel && (rel.startsWith('..'+p.sep) || p.isAbsolute(rel)), 'overlap');
+  const raw = read(p.join(R, 'manifest.json'));
+  need(sha(raw) === digest, 'manifest');
+  if (status === 'ACCEPTED release')
+    need(!process.env.GMMP_CANDIDATE_MODE && !/(^|[\\/])build[\\/]/i.test(K), 'location');
+  const m = JSON.parse(raw);
+  exact(m, 'tool,version,status,fileCount,treeSha256,files');
+  need(m.tool === 'gmmp-v3' && m.version === '3.7.3' && m.status === status &&
+    m.fileCount === 66 && Array.isArray(m.files) && m.files.length === 66, 'identity');
+  const contents = new Map(), seen = new Set();
+  let last = '', rows = '';
+  for (const f of m.files) {
+    exact(f, 'path,sha256,bytes'); name(f.path);
+    need(f.path > last && !seen.has(f.path.toLowerCase()), 'order');
+    last = f.path; seen.add(last.toLowerCase());
+    const b = read(p.join(R, last === 'README.md' ? 'PACK-README.md' : last));
+    need(b.length === f.bytes && sha(b) === f.sha256, 'content');
+    contents.set(last, b); rows += last + '\0' + f.sha256 + '\n';
+  }
+  need(sha(rows) === tree && m.treeSha256 === tree, 'tree');
+  contents.set('manifest.json', raw);
+  const license = read(p.join(R, 'LICENSE'));
+  need(sha(license) === '1630b0d1ab480ad397df39b26696426febf3d72854ab5d8d7bc7e768d5896c7d', 'license');
+  const notice = p.join(p.dirname(K), p.basename(K) + '-LICENSE');
+  need(!fs.existsSync(notice), 'notice');
+  safe(p.dirname(K)); fs.mkdirSync(K); safe(K);
+  const dirs = new Set([K]);
+  for (const [n,b] of contents) {
+    let d = K;
+    for (const part of n.split('/').slice(0,-1)) {
+      safe(d); d = p.join(d,part);
+      if (!dirs.has(d)) { fs.mkdirSync(d); dirs.add(d); }
+    }
+    safe(d); fs.writeFileSync(p.join(K,n), b, {flag:'wx'});
+  }
+  safe(p.dirname(K)); fs.writeFileSync(notice, license, {flag:'wx'});
+  need(read(notice).equals(license), 'notice bytes');
+  function walk(d) {
+    safe(d); need(dirs.delete(d), 'extra directory');
+    for (const entry of fs.readdirSync(d)) {
+      const x = p.join(d,entry), n = p.relative(K,x).split(p.sep).join('/');
+      if (fs.lstatSync(x).isDirectory()) walk(x);
+      else {
+        need(contents.has(n) && read(x).equals(contents.get(n)), 'output');
+        contents.delete(n);
+      }
+    }
+  }
+  walk(K); need(!dirs.size && !contents.size, 'missing');
+  return {root:K,manifest:digest,tree};
+}
+const M = 'aa03fa72a9a17eb287b0a6f9cd055addde62ce359370a5ab2e39a17c38751dd8';
+const T = '0ea93fe76063b0138da818fb6b11ce2ecaaa4048cab31f9748eacea2473328f9';
+const [R,K,m,t] = process.argv.slice(2);
+need(process.argv.length === 6 && m === M && t === T, 'release arguments');
+console.log(JSON.stringify(extract(R,K,M,T,'ACCEPTED release')));
+```
+
 ```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\gmmp-observations" | Out-Null
-node tools/cli.mjs probe `
-  --orca-home "$env:USERPROFILE\.orca" `
-  --out "$env:USERPROFILE\gmmp-observations\observations.json"
+. {
+$ErrorActionPreference = 'Stop'
+$GmmpPrepared = $false
+$Suffix = ''
+if ($Suffix -cnotmatch '\A(?:-retry-[1-9][0-9]{0,5})?\z') { throw 'Retry number' }
+if ($env:NODE_OPTIONS -or $env:NODE_PATH -or $env:GMMP_CANDIDATE_MODE) { throw 'Use a clean shell' }
+$Node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+function Get-GmmpPhysicalDirectory([string]$Dir) {
+    if ($Dir -notmatch '^[a-zA-Z]:\\' -or $Dir.Substring(2).Contains(':') -or
+        [IO.Path]::GetFullPath($Dir) -cne $Dir -or
+        [IO.DriveInfo]::new($Dir.Substring(0,3)).DriveType -ne 'Fixed') { throw 'redirect' }
+    $Part = $Dir
+    while ($Part) {
+        $Attrs = [IO.File]::GetAttributes($Part)
+        if (($Attrs -band [IO.FileAttributes]::ReparsePoint) -or
+            !($Attrs -band [IO.FileAttributes]::Directory)) { throw 'redirect' }
+        $Part = [IO.Path]::GetDirectoryName($Part)
+    }
+    $Result = & "$Node" -e "console.log(JSON.stringify(require('node:fs').realpathSync.native(process.argv[1])))" "$Dir"
+    if ($LASTEXITCODE -ne 0 -or @($Result).Count -ne 1) { throw 'redirect' }
+    $Physical = $Result | ConvertFrom-Json
+    if (![string]::Equals($Physical,$Dir,[StringComparison]::OrdinalIgnoreCase)) { throw 'redirect' }
+    return $Physical
+}
+function Test-GmmpEntry([string]$Dir,[string]$Leaf) {
+    return [IO.Directory]::GetFileSystemEntries($Dir,$Leaf).Length -gt 0
+}
+$R = Get-GmmpPhysicalDirectory (Get-Location).ProviderPath
+$UserRoot = Get-GmmpPhysicalDirectory $env:USERPROFILE
+$Parents = @{}
+$Names = @('GMMP-Check','GMMP-Packs','GMMP-Inputs')
+foreach ($Name in $Names) {
+    if (Test-GmmpEntry $UserRoot $Name) {
+        $Parents[$Name] = Get-GmmpPhysicalDirectory (Join-Path $UserRoot $Name)
+    }
+}
+$VerifierName = "extract-gmmp$Suffix.cjs"
+$PackName = "gmmp-v3-3.7.3$Suffix"
+if (($Parents['GMMP-Check'] -and (Test-GmmpEntry $Parents['GMMP-Check'] $VerifierName)) -or
+    ($Parents['GMMP-Packs'] -and ((Test-GmmpEntry $Parents['GMMP-Packs'] $PackName) -or
+    (Test-GmmpEntry $Parents['GMMP-Packs'] "$PackName-LICENSE")))) { throw 'Existing output' }
+foreach ($Name in $Names) {
+    $Dir = Join-Path (Get-GmmpPhysicalDirectory $UserRoot) $Name
+    if (!$Parents[$Name]) {
+        & "$Node" -e "require('node:fs').mkdirSync(process.argv[1])" "$Dir"
+        if ($LASTEXITCODE -ne 0) { throw 'Directory creation failed' }
+    }
+    $Parents[$Name] = Get-GmmpPhysicalDirectory $Dir
+}
+$K = Join-Path $Parents['GMMP-Packs'] $PackName
+$ScriptPath = Join-Path $Parents['GMMP-Check'] $VerifierName
+Write-Host "R = $R"
+Write-Host "K = $K"
+$ReadmePath = Join-Path $R 'README.md'
+if ([IO.File]::GetAttributes($ReadmePath) -band [IO.FileAttributes]::ReparsePoint) { throw 'redirect' }
+$Expected = '058e8358f1435a956ee14694deca7eaa2c878385d54774cfdd36bddfb83ffddc'
+$Utf = [Text.UTF8Encoding]::new($false,$true)
+$Doc = [IO.File]::ReadAllText((Join-Path $R 'README.md'),$Utf).Replace("`r`n","`n")
+$Blocks = [regex]::Matches($Doc,'(?ms)^```js\n(.*?\n)^```$')
+if ($Blocks.Count -ne 1) { throw 'Verifier block' }
+$Bytes = $Utf.GetBytes($Blocks[0].Groups[1].Value)
+$File = [IO.File]::Open($ScriptPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+try { $File.Write($Bytes,0,$Bytes.Length) } finally { $File.Dispose() }
+if ((Get-FileHash -LiteralPath $ScriptPath -Algorithm SHA256).Hash -ne $Expected) { throw 'Verifier hash' }
+$GmmpPrepared = $true
+}
 ```
-관측 파일은 Orca 홈(`.orca`)과 이 저장소 폴더 **밖**의 전용 폴더에 둡니다(안에 두면 USAGE 오류로 멈춥니다).
 
-### 3. 로컬 설치 마법사 실행 (`wizard`)
+정식 릴리스 본문과 위 두 값이 일치할 때만 실행하세요. 중단되면 일부만 생성된 폴더를 사용하지 마세요. 승인 전에 K가 확인되어야 합니다.
+
+Run only after matching both values against the published release body. Never use a partial destination after interruption. Verify K before proceeding.
+
 ```powershell
-node tools/cli.mjs wizard `
-  --orca-home "$env:USERPROFILE\.orca" `
-  --observations "$env:USERPROFILE\gmmp-observations\observations.json" `
-  --mode-id gm3
+. {
+if (!$GmmpPrepared) { throw 'Complete the first block' }
+$GmmpPrepared = $false
+foreach ($Dir in @($R,$UserRoot) + @($Parents.Values)) {
+    if ((Get-GmmpPhysicalDirectory $Dir) -cne $Dir) { throw 'redirect' }
+}
+if ([IO.File]::GetAttributes($ScriptPath) -band [IO.FileAttributes]::ReparsePoint) { throw 'redirect' }
+$Manifest = 'aa03fa72a9a17eb287b0a6f9cd055addde62ce359370a5ab2e39a17c38751dd8'
+$Tree = '0ea93fe76063b0138da818fb6b11ce2ecaaa4048cab31f9748eacea2473328f9'
+if ((Get-FileHash -LiteralPath $ScriptPath -Algorithm SHA256).Hash -ne $Expected) { throw 'Verifier hash' }
+$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$Receipt = & "$Node" "$ScriptPath" "$R" "$K" "$Manifest" "$Tree"
+if ($LASTEXITCODE -ne 0 -or @($Receipt).Count -ne 1) { throw 'Extraction failed' }
+$Proof = $Receipt | ConvertFrom-Json
+if ($Proof.root -cne $K -or $Proof.manifest -cne $Manifest -or $Proof.tree -cne $Tree) { throw 'Wrong pack' }
+Set-Location -LiteralPath $K
+& "$Node" --input-type=module -e "import {verifyPack} from './build-pack.mjs'; import {planPin} from './tools/lib/gm3-pin.mjs'; import fs from 'node:fs'; if(verifyPack('.').length || planPin('.',fs.readFileSync('payload/PLAYBOOK.md','utf8')).split(' ')[1]!==process.argv[1]) process.exit(2)" "$Tree"
+if ($LASTEXITCODE -ne 0) { throw 'Pack verification failed' }
+}
 ```
-브라우저가 자동으로 열리지 않으면 터미널에 출력된 `http://127.0.0.1:<포트>/#token=...` 주소를 브라우저에 붙여 넣어 열어 주세요. 이 주소에는 1회용 토큰이 있으니 채팅에 붙여 넣지 마세요.
 
-마법사의 `업데이트` 버튼으로 마법사가 닫히면, 닫힌 화면에 표시된 요청 문장을 복사해 에이전트 세션(예: Claude, Codex)에 붙여 넣으세요(아래 '업데이트' 참고).
+### 설정 · Setup
 
-## 업데이트
+Orca와 사용할 AI 명령줄 도구가 필요합니다. 아래 두 명령은 K에서 실행합니다. 관측 파일은 매번 새 이름을 두 곳에 동일하게 쓰세요. Codex 또는 Antigravity 계정을 고정했다면 첫 명령에만 `--config "$env:USERPROFILE\.orca\gm3\config.json"`을 추가하세요. 관측 결과가 예상과 다르면 설치하지 마세요.
 
-- **확인만 합니다**: 설치 마법사가 열릴 때 공개 릴리스 정보를 한 번 읽기 전용으로 확인합니다(GitHub 공개 API, 5초 제한). 아무것도 내려받거나 바꾸지 않으며, `--no-update-check`로 끌 수 있습니다.
-- **업데이트 버튼**: 새 버전이 있으면 `업데이트` 버튼이 보입니다. v3.7.1부터는 새 주 버전(예: v4)도 마찬가지입니다.
-- **새 주 버전(예: v4)**: 버튼 옆에 `릴리스 보기` 링크(https://github.com/manjisj/orca-game-maker-mod-pack/releases)가 함께 보이고, 확인 창에 '새 주 버전은 설정과 동작이 바뀔 수 있습니다. 먼저 릴리스 노트를 읽어 주세요.' 경고와 `릴리스 노트 보기` 링크가 나옵니다. 에이전트 세션도 폴더와 버전을 확인받을 때 같은 경고와 릴리스 링크를 보여 주고, 주 버전이 바뀌는 데 대한 명확한 동의를 따로 받습니다.
-- **버튼을 누른 뒤**: 누르면 마법사가 닫히고 닫힌 화면에 요청 문장이 표시됩니다. 에이전트 세션이 마법사를 실행했다면 그 세션이 이어받고, 터미널에서 직접 실행했다면 이 문장을 복사해 에이전트 세션에 붙여 넣으세요. 에이전트 세션은 먼저 폴더 경로와 버전을 확인받은 뒤 저장소의 `UPDATE.md` 절차대로 **같은 폴더**를 git으로 새 릴리스 태그로 전환합니다. 문제가 있으면 이전 커밋으로 되돌립니다. 새 폴더·백업 폴더를 만들지 않고, 사용자가 만든 파일(설정 초안, 관측 파일, 무시된 출력 등)은 지우거나 덮어쓰지 않습니다. 다만 새 릴리스에서 빠진 팩 파일은 버전 전환 과정에서 git이 지울 수 있습니다.
-- **지원 설치 방식**: `업데이트` 버튼은 `.git` 폴더가 있는 폴더(위 `git clone`)에서만 보입니다. 세션은 이어서 원격 주소가 공식 저장소인지 확인하고, 아니면 멈춥니다. 저장소 파일을 직접 고친 경우에도 세션이 멈추고 알려 줍니다.
-- **ZIP으로 받은 경우**: 마법사는 릴리스 링크와 함께(새 주 버전도 같습니다) '새 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행하세요' 안내를 보여 줍니다. 릴리스 페이지에서 새 버전 ZIP을 받아 **새 폴더**에 풀고, 그 폴더에서 위 빠른 시작 2·3단계를 실행합니다. 지금 폴더는 그대로 두며, 필요 없으면 나중에 직접 지웁니다.
-- **설치된 버전별 안내**: 버튼은 지금 설치된 마법사의 버전에 따라 다르게 동작합니다.
-  - v3.6.3 이하를 `git clone`으로 받았다면 버튼이 없으므로, 저장소 폴더에서 한 번만 `git pull`을 실행해 최신 버전으로 올려 주세요.
-  - v3.7.0이 설치된 `git clone` 폴더에서는 마법사의 `업데이트` 버튼으로 v3.7.2(같은 주 버전)로 올릴 수 있습니다. 다만 이미 설치된 v3.7.0은 새 주 버전(예: v4)에는 버튼 없이 링크만 보여 줍니다. 이때는 릴리스 페이지를 읽은 뒤 에이전트 세션에 직접 업데이트를 요청하거나, ZIP 방식처럼 새 폴더에 받아 설치합니다.
-  - ZIP으로 받았다면 위 'ZIP으로 받은 경우'처럼 새 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행합니다.
-- **그 밖의 안내(`git clone` 폴더)**: 업데이트 뒤 폴더는 해당 릴리스에 고정(분리된 HEAD)됩니다. 다음 업데이트도 버튼으로 하면 되고, `git pull`을 쓰려면 먼저 업데이트 때 세션이 기록한 원래 브랜치로 `git checkout --no-overwrite-ignore "<기록된 브랜치>"`를 실행합니다(무시된 로컬 파일을 덮어쓰지 않음). 처음부터 분리된 HEAD였다면 기록된 이전 커밋(OLD)으로만 되돌릴 수 있습니다. 설치된 모드 설정은 바뀌지 않으므로, 필요하면 새 마법사를 다시 실행해 적용합니다.
+Use Orca and your chosen provider CLIs. Run both commands in K with the same fresh output filename. For pinned Codex or Antigravity add `--config "$env:USERPROFILE\.orca\gm3\config.json"` to the first command only. Inspect the results before launching the wizard.
 
-## 알려진 문제 (v3.7.2)
+```powershell
+if (Test-Path -LiteralPath "$env:USERPROFILE\GMMP-Inputs\obs-373.json") { throw 'Choose a fresh name' }
+node tools/cli.mjs probe --orca-home "$env:USERPROFILE\.orca" --out "$env:USERPROFILE\GMMP-Inputs\obs-373.json"
+if ($LASTEXITCODE -ne 0) { throw 'Probe failed' }
+```
 
-- 특정 Claude 계정(Orca 관리 계정)을 기록해 설치한 경우, 설정 파일 없이 `probe`만 실행한 관측 결과로 `validate`나 `plan`을 하면 `B1.account`로 막힙니다. 이때는 `probe`에 설치된 모드의 설정 파일을 붙여 다시 관측하세요: `--config "<Orca 홈>\<모드 ID>\config.json"` (예: `$env:USERPROFILE\.orca\gm3\config.json`). 다음 버전(v3.7.3)에서 고칩니다.
-- **English:** an install that recorded a managed Claude account gets `B1.account` at `validate`/`plan` when they use observations from a plain `probe`; run `probe` again with `--config <Orca home>/<mode id>/config.json`. A fix is planned for v3.7.3.
+```powershell
+node tools/cli.mjs wizard --orca-home "$env:USERPROFILE\.orca" --observations "$env:USERPROFILE\GMMP-Inputs\obs-373.json" --mode-id gm3
+```
 
-## 안전 장치 및 원복(롤백)
+브라우저에서 세부 설정과 경고를 검토하세요. 주소에 세션 토큰이 있으므로 채팅에 붙여 넣지 마세요. K의 짧은 README에 적힌 예전 1쪽 요약, 시험 묶음 수와 후보 경로 예시보다 이 버전의 절차를 따르세요.
 
-- 마지막 설치 버튼을 누르기 전까지 실제 `~/.orca` 폴더나 AI 스킬 폴더는 전혀 수정되지 않습니다.
-- 설치 시 기존 파일은 `~/.orca/.backups/<모드ID>/<트랜잭션ID>/`에 자동 백업되며, 완료 화면에 표시되는 롤백 명령 1줄로 이전 상태로 복원할 수 있습니다.
-- 외부 게임개발 스킬 원본(`~/.agents/skills`)은 읽기 전용으로 취급하며, AI 도구 폴더에는 바로가기(링크)만 연결·정리합니다.
+Review detailed settings and warnings in the browser. Keep its token URL private. This guide supersedes the compact README’s historical one-page, suite-count and candidate-path examples.
 
-## 버전 이력
+## 업데이트와 복구 · Updates and recovery
 
-- **v3.7.2 (현재)**: 추가 트랙 · 3D · 오디오 트랙을 진행 지침과 카드 기록 형식에 연결(추가 트랙은 같은 유형 기본 트랙의 검수 순서, 오디오는 제작 검수 → 이용자 청취 확인, 설치 뒤 `partial-edit`로 수정 가능), 시스템 스킬(기본 켬)과 개인 스킬(골라서 켬) 구분 표시와 **개인 스킬 우선** 스위치, 여러 줄로 쓴 스킬 설명 읽기 수정, 진행 지침을 줄여 큰 설정에서도 설치가 막히지 않게 함(작업자용 규칙은 `skills/worker-routing`, 설정 변경 절차는 `skills/mode-settings`로 이동, 10,240바이트를 넘으면 경고만), 대화 압축·재개 뒤 진행 지침 다시 읽기, 사용량 한도 때 같은 세션을 이어서 쓰는 규칙, 설치 마법사 1단계의 기본 선택을 **세부 설정**으로 변경(빠른 설치는 그대로 고를 수 있음)
-- **v3.7.1**: 새 주 버전(예: v4)도 `업데이트` 버튼으로 맡김(릴리스 링크 유지, 확인 창과 세션 확인에 주 버전 경고 추가), Windows에서 npm으로 설치한 Claude·Codex 감지와 Antigravity 로그인 확인 수정
-- **v3.7.0**: 설치 마법사 업데이트 확인과 `업데이트` 버튼(세션이 확인 후 git으로 같은 폴더 전환, `UPDATE.md`), 작성자·단계 검수자 세션 재사용 규칙(같은 디스패치로 다음 게이트 전달)
-- **v3.6.3**: 외부 스킬팩 전역 설치(`-g`) 적용, 공개 README 출처·문서 정비
-- **v3.6.2**: 화면 상단 미조작 자동 종료 실시간 카운트다운 및 `↺ 리셋` 버튼 추가
-- **v3.6.1**: 미조작 10분 자동 종료, 상단 `EN / KR` 언어 전환(시스템 언어 자동 감지), 트랙 편집 모드 기본 단일 트랙 3종 표시 및 상하단 완료/취소 버튼 보강
-- **v3.6.0**: 전용 트랙 편집 모드(단일 ↔ 난이도별 3단계 전환), 한글 난이도 표기(`단순 S · 보통 M · 복잡 L`), `router` 무개조 개인 로컬 스킬 연결, 설치 완료 상세 요약 및 열린 세션 원클릭 업데이트 알림
-- **v3.5.0**: 2D / 3D 아트 분리, 2D 코드 보정 1:1 백업, 독립 검수 오디오 슬롯(웹 반자동 지원)
-- **v3.4.0**: 오르카 정식 지원 추가 AI 에이전트(`DeepSeek Harness(dsh)`, `Pi`, `OMP` 등) 동적 확장
-- **v3.3.0**: 외부 스킬팩 최신 업데이트·동적 동기화, 1-3개 제공자 통합 토글, 3·4단계 부분 되돌리기, 플로팅 툴팁
+- Git 사용자는 업데이트 전에 변경 사항을 보존하고 UPDATE.md를 읽으세요. v3.6.3 이하의 깨끗한 공식 git clone에서만 처음 한 번 `git pull`을 사용합니다. 이후 R의 마법사는 `.git` 폴더를 확인하고 에이전트는 원격 주소를 따로 확인합니다. 직접 열었다면 닫힌 화면에 표시된 요청 문장을 복사해 에이전트 세션에 전달하세요. 새 주 버전은 설정과 동작이 바뀔 수 있습니다. 릴리스 노트를 읽고 별도로 동의하세요. 이미 설치된 v3.7.0은 새 주 버전에 링크만 표시합니다.
+- ZIP은 새 릴리스를 새 폴더에 풀고 새 K를 만드세요. Git 전환이 거부되면 사용자가 만든 파일을 보존하고 중단하세요. 버전에서 빠진 추적 파일은 git이 지울 수 있습니다. 전환 검증 실패 시 UPDATE.md 6단계에서 원래 브랜치가 있었다면 `git checkout --no-overwrite-ignore "<기록된 브랜치>"`로, 없었다면 `git checkout --no-overwrite-ignore --detach "<OLD>"`로 복원하고 커밋을 확인하세요.
+- Save edits and read UPDATE.md before updating. For v3.6.3 or earlier use `git pull` once only in a clean official git clone. The R wizard checks for a .git folder and your agent verifies the origin separately. Paste the closed page’s request into your agent session. Review the release notes and explicitly approve new major versions too, as settings and behavior can change. An installed v3.7.0 shows only a link for major upgrades. ZIP installs get the release link and unpack steps. Unpack into a new folder and extract a new K.
+- Follow UPDATE.md for folder and version consent, clean status, recorded branch and OLD commit, exact tag and protected switch. Stop on refusal and preserve user files. Obsolete tracked files may disappear. If validation fails, restore the recorded branch or detached OLD in step 6 and confirm HEAD. A launcher waits for exit 0 and the exact last stderr line `wizard closed (update-requested X.Y.Z)` before asking for consent.
 
-## 라이선스 및 출처 (License & Attribution)
+[릴리스 노트 / Release notes](https://github.com/manjisj/orca-game-maker-mod-pack/releases)
 
-- 본 모드 팩 코드: **MIT License** ([LICENSE](./LICENSE))
-- 외부 게임개발 스킬 팩 (별도 설치 · 링크 연동): [`gamedev-skills/awesome-gamedev-agent-skills`](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (**Apache-2.0**)
-  - Optional game-development skills are installed separately by the user directly from the official repository and linked read-only without modification. No files from that repository are bundled or redistributed in this repository.
+3.7.2 설정은 불러올 수 있지만 이전 계획은 B5.plan-version으로 거부됩니다. 재점검하거나 경로가 달라지면 새 계획을 만들고 다시 승인하세요. 기존 설정과 백업을 따로 보관하고 설치 후 적용 결과와 백업을 대조하세요. 설치를 되돌릴 때 K에서 아래 명령의 거래 번호를 실제 값으로 바꾸세요. 최근 거래부터 미리보기 결과를 확인한 뒤 안전할 때만 --dry-run을 빼세요. 충돌 시 보존하고 멈추세요. E22.journal-unreadable이면 해당 파일을 제자리에 둔 채 원래 내용으로 되돌리거나 읽을 수 있게 고친 뒤 다시 실행하세요. 이전 버전을 덮어 설치하지 마세요.
+
+Import 3.7.2 settings but recreate old plans rejected with B5.plan-version. Replan and approve again after a refresh or path change. Preserve settings and backups, then compare installed files and backups. In K substitute the actual transaction ID, newest first. Review the preview and omit --dry-run only for safe recovery. Preserve conflicts and stop. For E22.journal-unreadable restore the verified original or make the journal readable, keeping the file in place, then run the command again. Avoid direct downgrades.
+
+```powershell
+node tools/cli.mjs rollback --orca-home "$env:USERPROFILE\.orca" --mode-id gm3 --tx "<txId>" --dry-run
+```
+
+## 변경점과 한계 · Changes and limitations
+
+### 승인 화면 · Approval
+
+16,000자(JavaScript 문자열 길이 기준)를 넘으면 E12로 중단하는 대신 항목을 묶습니다. 짧은 요약에는 경로가 줄거나 중복될 수 있습니다. 승인 전 전체 상세 화면 또는 `details --plan F --page N`의 모든 쪽과 해시, 실제 대상을 확인하세요. 잠겨 있으면 기다리고 원인을 확인하세요. 설치·복구 중 폴더 교체, 충돌이나 정전까지 보호하지 못합니다.
+
+Above 16,000 JavaScript string units the summary groups entries instead of blocking on E12. Short summaries may shorten or duplicate path labels. Before approval inspect the complete details, digest and targets. If locked, wait and diagnose. There is no guarantee against crashes, power loss or concurrent folder swaps.
+
+### 계정과 스킬 · Accounts and skills
+
+Claude 계정 고정을 해제하고 세션 폴더부터 확인한 뒤 기본 폴더를 봅니다. 직접 뺀 기본 연결은 다시 추가하지 않으며 이전 계정 폴더의 바로가기는 더 이상 관리하지 않습니다. 고정 계정이 남은 관측은 B1.account로 막힙니다. 새로 관측하고 Claude에는 --accounts를 쓰지 마세요. 고정하지 않은 Codex는 Orca 선택 계정을 확인하며 식별하지 못하면 이전 방식을 씁니다. 선택 계정의 캐시가 비어 있을 수 있습니다. Codex·Antigravity 고정은 probe --config로 유지하세요.
+
+Claude pins are removed. Lookup checks the session folder then the default. Removed default rows stay removed and old account-folder shortcuts remain unmanaged. Replace observations naming a Claude pin after B1.account. Do not pass Claude via --accounts. Unpinned Codex uses the resolved Orca selection or the previous lookup if unresolved. The selected cache may be empty. Keep explicit Codex and Antigravity pins with probe --config.
+
+공용 폴더의 시스템 스킬과 직접 고르는 개인 스킬을 구별합니다. 추가 폴더는 선택 사항이며 세션에만 있는 한정 스킬은 이름만 전달합니다. 목록에 없으면 작업자가 `.agents/skills/<name>/SKILL.md`를 사용자 홈에서 찾습니다. router 누락은 B3, 선택 항목 누락은 W4를 확인하세요. 검색·편집 이력·관측 기록에서 계정 정보를 가려도 과거 파일이나 직접 입력한 값은 남습니다. 승인 전에 민감한 이름을 빼세요.
+
+Distinguish shared system skills from selected personal skills. Extra roots are opt-in. Limited session-only skills pass names without links. Workers try the shared home path `.agents/skills/<name>/SKILL.md` before recording a gap. Check B3 for missing router and W4 for missing selections. Discovery, edit history and probe records mask account-derived data, without retroactive cleanup or guaranteed anonymity. Remove sensitive choices before approval.
+
+- 명령줄 probe는 모델 캐시나 Claude 설정을 읽지 못해도 형식이 유효하면 PASS(0)를 반환하고 --out 파일을 교체할 수 있습니다. 읽기 실패가 출력에 표시되지 않을 수 있습니다. 마법사의 ‘모델 다시 확인’은 이전 정보가 사라지는지 검사합니다.
+- CLI probe can return PASS (0) and replace --out with schema-valid observations even when a model cache or Claude settings could not be read. Its output does not list those read failures. The wizard checks for loss of prior evidence when you use Check models again.
+- 이후 세션에서 원래 계정 고정 정보가 없으면 저장한 직접 입력 항목이 작업자 지침에 다시 나타날 수 있습니다.
+- In a later session without the original account pin, a retained typed choice can reappear in worker instructions.
+
+### 모델 관측 · Model refresh
+
+성공하면 승인이 무효화되므로 새 계획을 검토하세요. 실패로 확인되면 이전 정보와 계획을 유지합니다. 결과가 불확실하면 상태부터 확인하세요. Claude 설정이 없으면 기본 모델만 보일 수 있습니다. 새 경로에 관측하고 비교하세요. 종료가 늦거나 임시 파일이 남을 수 있습니다.
+
+Success invalidates approval and requires a new plan. A confirmed failure retains prior evidence and plan. Verify uncertain status before retrying. Missing Claude settings can yield built-ins only. Compare fresh outputs. Shutdown may be delayed and temporary files can remain.
+
+### 검수자와 백업 · Reviewers and backups
+
+지원되는 역할에서 검수자와 백업의 회사·모델·강도를 직접 고르거나 자동으로 두고, 필요 없으면 백업을 끄세요. 사용 가능한 조합과 기본·백업 범위 오류를 따로 확인하세요. W2 중복은 새 세션이 필요합니다. 회사만 남은 기존 2D 보정 백업은 모델과 강도를 지정해야 켜지며 L로 자동 배정되지 않습니다. 회사 변경 후 호환되지 않는 수동값이 사라질 수 있습니다. 편집이 거부돼도 미리보기를 새로 만드세요. 영어 화면에도 일부 3D·오디오 범위와 이름, 요약은 한글로 남습니다.
+
+Choose eligible reviewer and backup providers, models and effort manually or automatically where offered, or disable a backup. Primary and backup range errors are separate. W2 overlap needs a fresh session. Legacy provider-only 2D correction backup hints stay inactive until model and effort are explicit, with no automatic L assignment. Provider changes can drop incompatible overrides. Even rejected edits can invalidate preview. Some 3D/audio scopes, names and summaries remain Korean.
+
+마법사의 백업 편집은 공식 설치 목록을 검증합니다. 시험에서는 기존 고정 목록 밖의 7개를 포함한 선택 43개와 기본 22칸을 유지했습니다. 누락·오래된 정보·비공식·가짜 항목은 차단됩니다. 명령줄 backup-rule, 관측만 제공한 validate 및 마법사 포함 프리셋은 고정 목록만 씁니다. 실제 목록은 validate에 --orca-home을 지정해 확인하세요.
+
+Wizard backup edits verify the official inventory. The fixture retained 43 selections including seven beyond the pin and all 22 primary cells. Missing, stale, unofficial or invented entries remain blocked. CLI backup-rule, observations-only validate and presets including wizard presets still use the pin only. Use validate with --orca-home for live inventory.
+
+### 외부 스킬 팩 · External skill pack
+
+GMMP와 외부 팩을 따로 확인합니다. 설치 여부, 최신·더 새 버전, 갱신 가능, 불완전·복구 필요, 확인 불가, 요청 한도 표시는 각각 쓰기 허가와 다릅니다. 두 페이지에서 커밋 최대 200개를 보며 더 깊거나 갈라진 이력은 단정하지 않습니다. 예전 비고정 항목은 설치 잠금 기록과 흔적에 의존합니다. 편집·부분 설치 폴더는 직접 복구하고 검사해야 할 수 있습니다. 전역 npm 작업은 변하는 원본을 따라 파일을 덮어쓸 수 있어 특정 버전이나 복원을 보장하지 않습니다. 시간 초과 후 하위 프로세스를 확인하세요. GitHub 익명 한도는 공유됩니다. --no-update-check는 두 조회를 끄지만 수동 첫 설치는 가능합니다.
+
+GMMP and external pack checks are separate. Installed, current, newer, update available, absent, incomplete, repair, unknown and rate-limited states do not by themselves authorize writes. Two pages return up to 200 commit nodes, with no guarantee for deeper or divergent histories. Older non-pin membership relies on installer lock and traces. Edited or partial folders may need manual restoration and inspection. Explicit global npm actions follow a moving source and may overwrite files, without a pinned result or rollback guarantee. Inspect surviving descendants after timeout before writing again. Anonymous GitHub quota is shared. --no-update-check disables both checks while allowing manual first installation.
+
+### gm3 배정 · gm3 dispatch
+
+검증한 K를 고정하고 ORCA_CLI_COMMAND에 신뢰한 orca.exe의 실제 절대 경로를 대소문자와 역슬래시까지 정확히 지정하세요. 이동했다면 새 계획을 승인해 안내서를 다시 만드세요. GM3PIN을 고치지 마세요. 담당자 한 명과 별도 검수자를 유지하고 최종 시험은 새 세션에서 합니다. 한도 초기화 뒤 기록을 대조해 같은 대화로 재연결하세요. 최초 배정 증거는 필수입니다. 같은 대화·배정 칸·모델이 확인되고 재개 강도만 빠지면 최초 강도를 ‘재확인 안 됨’으로 표시합니다. 불일치는 중단하고 근거가 부족하면 대기하세요. 결과가 불분명하면 재시도 전에 reconcile로 확인하세요. 직접 명령과 이름을 바꾼 모드는 보호되지 않습니다. 우회하지 마세요. 외부 서비스와의 동시 복구를 보장하지 않습니다.
+
+Keep K immutable and set ORCA_CLI_COMMAND to the trusted real absolute orca.exe path with exact casing and backslashes. Regenerate the guide through a newly approved plan after moving. Never edit GM3PIN. Keep the same owner and separate reviewer, with fresh final QA. After quota reset reconnect using evidence. Initial proof is required. Only a proven same conversation, cell and model missing resumed effort may continue with original effort marked “not reconfirmed”. Stop on mismatch, pause for missing proof and reconcile uncertainty before retrying. Direct commands and renamed modes bypass the guard. Do not use them as workarounds. No distributed crash recovery guarantee.
+
+### 검증 범위와 라이선스 · Verification and license
+
+미등록 모델의 회사 순서를 일정하게 했습니다. 회귀 시험과 검증기 수정 대부분은 시험 자료와 기준에 해당합니다. Windows와 Node.js 24.21.0에서 격리 시험했습니다. 실제 Orca 배정, 제공자 응답, 모든 Git 경로·플랫폼은 검증하지 않았습니다. 엔진별 스킬 범위는 Unity이며 새 엔진 지원은 없습니다. 비공식 무서명 도구입니다. 코드에는 MIT 라이선스가 적용됩니다. 외부 게임 개발 스킬 팩 gamedev-skills/awesome-gamedev-agent-skills(Apache-2.0)는 따로 설치하며 제삼자 스킬 본문과 미디어·에셋은 포함하지 않습니다.
+
+Unregistered model providers have deterministic ordering. Most regression and validator corrections concern tests and fixtures. Isolated evidence covers Windows with Node.js 24.21.0. Live Orca dispatch, provider responses and all Git flows and platforms have not been verified. Engine skills cover Unity with no new engine support. Unofficial, unsigned MIT code. Install [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) (Apache-2.0) separately. No third-party skill bodies, media or assets are bundled.
+
+## 버전 이력 · History
+
+- **v3.7.3 (현재)** 계정 전환, 승인, 검수·백업 편집, 배정 연속성 / Account conversion, approvals, reviewer and backup edits, continuity
+- **v3.7.2**: 추가 트랙과 스킬 구분 / Extra tracks and skill categories
+- **v3.7.1**: 새 주 버전 갱신 안내 / Major update handoff

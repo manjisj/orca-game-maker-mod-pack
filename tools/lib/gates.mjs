@@ -20,7 +20,7 @@ export const BUILTIN_EXTRA = { art3d: { key: 'art3d', kind: 'visual-art' }, audi
 export const RESERVED_TRACK_IDS = [...TRACKS, ...Object.keys(BUILTIN_EXTRA), 'art-correction'];
 /** finalQaMode keeps final_qa only at the listed tiers; it never adds a gate the base order does not have. Absent = the base order as it is. */
 export const QA_MODE_TIERS = { 'M,L': ['M', 'L'], L: ['L'], none: [], 'review-only': [], listening: [] };
-const descOf = (id, o, kind, extra) => ({ id, kind, base: KIND_BASE[kind], scale: 'single', provider: o.provider, model: o.model, effort: o.effort, reviewer: o.reviewer || null, backup: o.backup || null, ...extra });
+const descOf = (id, o, kind, extra) => ({ id, kind, base: KIND_BASE[kind], scale: 'single', provider: o.provider, model: o.model, effort: o.effort, reviewer: o.reviewer || null, backup: o.backup || null, ...(o.reviewerCell && { reviewerCell: o.reviewerCell }), ...(o.backupCell && { backupCell: o.backupCell }), ...extra });
 /** Extra tracks of a config in a fixed order: art3d, audio, then customTracks in array order. A disabled (null) built-in is not a track. */
 export function extraTracks(cfg) {
   const out = [], meta = (cfg && cfg.trackMeta) || {};

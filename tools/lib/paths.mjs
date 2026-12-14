@@ -128,6 +128,55 @@ export function checkOutput(p, { orcaHome } = {}) {
   if (orcaHome && isAbs(orcaHome)) { let h; try { h = physical(orcaHome); } catch { h = fwd(orcaHome); } if (within(r, h)) return { error: 'output inside the Orca home: ' + r }; }
   return { path: r };
 }
+/** True when p is in one of the roots or passes through one on the way to its destination: as written, at every path visited while links are
+ *  followed one hop at a time (so a link chain cannot jump over a root), and by folder identity (another name of the same folder).
+ *  Throws when the route cannot be proved; callers must then refuse p. Windows hides some redirections: a junction that names its volume by id is
+ *  not reported as a link, and a substituted or mapped drive has no readable target. They show only as a real path that differs from the path
+ *  walked so far, and the folders in between stay unknown, so such a step is never followed. */
+export function crossesRoot(p, roots) {
+  const id = (x) => { try { const s = fs.statSync(x, { bigint: true }); return s.ino ? s.dev + ':' + s.ino : null; } catch { return null; } };
+  const at = roots.flatMap((r) => [fwd(path.resolve(r)), physical(r)]), ids = new Set(at.map(id).filter(Boolean));
+  const hit = (x) => at.some((r) => within(x, r)) || ids.has(id(x)), real = (x) => fwd(fs.realpathSync.native(x)), itself = (x) => cmpKey(real(x)) === cmpKey(x);
+  const unproved = (why) => { throw new Error('route not proved: ' + why); };
+  // a ':' after the drive names a stream, which can be another name of a folder
+  const named = (segs) => (PLATFORM === 'win32' && segs.some((s) => s.includes(':')) ? unproved('stream name') : segs);
+  const start = (x) => { const r = rootAndSegs(x); if (!itself(r.root)) unproved('substituted or mapped drive'); return { root: r.root, segs: named(r.segs) }; };
+  const entries = (d) => fs.readdirSync(d, { withFileTypes: true });
+  // the folder listing shows every redirecting entry as a link, also one that lstat follows silently
+  const hidden = (d) => entries(d).some((e) => { if (!e.isSymbolicLink()) return false; const x = joinP(d, e.name); try { return !fs.lstatSync(x).isSymbolicLink() && !itself(x); } catch { return true; } });
+  if (hit(fwd(path.resolve(p)))) return true;
+  let { root: cur, segs: todo } = start(p), hops = 0, missing = false;
+  while (todo.length) {
+    const s = todo.shift(), dir = cur;
+    if (s === '.') continue;
+    if (s === '..') { cur = parentP(cur); continue; }
+    cur = joinP(dir, s);
+    if (hit(cur)) return true;
+    if (missing) continue;
+    let st; try { st = fs.lstatSync(cur); } catch (e) {
+      if (e.code === 'ENOTDIR') { missing = true; continue; }
+      if (e.code !== 'ENOENT') throw e;
+      // a hidden redirection to a missing target also looks absent, but the folder lists it; a short name is never listed
+      if (entries(dir).some((x) => cmpKey(x.name) === cmpKey(s)) || (s.includes('~') && hidden(dir))) unproved('redirection to a missing target');
+      missing = true; continue;
+    }
+    if (st.isSymbolicLink()) {
+      if (++hops > 40) unproved('link loop');
+      const t = fwd(fs.readlinkSync(cur)).replace(/^\/\/\?\/(?=[A-Za-z]:\/)/, PLATFORM === 'win32' ? '' : '$&');
+      if (isAbs(t)) { const r = start(t); cur = r.root; todo = [...r.segs, ...todo]; continue; }
+      if (t.startsWith('//')) unproved('link to a volume id or a share');
+      cur = t.startsWith('/') ? rootAndSegs(dir).root : dir;
+      todo = [...named(t.split('/').filter((x) => x !== '')), ...todo];
+      continue;
+    }
+    // not a link: the real path may differ only in the name (short name, letter case), and only when no hidden redirection beside it can explain that
+    const r = real(cur);
+    if (cmpKey(r) !== cmpKey(cur) && (cmpKey(parentP(r)) !== cmpKey(dir) || hidden(dir))) unproved('redirection without a readable target');
+    cur = r;
+    if (hit(cur)) return true;
+  }
+  return false;
+}
 /** Lock key: canonical parent plus literal leaf, lower-cased on win32 (SCHEMAS.md 1). */
 export const pathKey = (p) => 'path:' + cmpKey(physical(parentOf(p))) + '|' + (PLATFORM === 'win32' ? leafOf(p).toLowerCase() : leafOf(p));
 export const nfcLower = (s) => s.normalize('NFC').toLowerCase();

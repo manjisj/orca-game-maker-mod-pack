@@ -8,6 +8,7 @@ export const SKILL_MAX = { 'art-style-ladder': 4096, 'planning-content-ko': 4096
 /** v3.7.2: installed-skill safety cap: a rendered mode skill over its SKILL_MAX only warns (W5.skill-bytes) up to this size. */
 export const SKILL_INSTALL_CAP = 8192;
 export const QUICK_COMMAND_MAX = 1024;
+/** Display only (UTF-16 units): the longest full approval page before the grouped form, and one page of CLI details. Never a reason to refuse a plan. */
 export const SUMMARY_MAX = 16000;
 export const UNIQUE_SKILLS = ['art-style-ladder', 'planning-content-ko', 'review-verdict', 'worker-routing', 'mode-settings'];
 // v3.7.2 (BL-1a): mode skills that are templates (filled per install by render.mjs renderModeSkill) and carry PACK_MARKER. They are new in 3.7.2, so an
