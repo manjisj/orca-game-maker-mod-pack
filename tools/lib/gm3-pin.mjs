@@ -22,7 +22,7 @@ function verify(root, expected) {
   }
   walk(root,'');
   const raw = fs.readFileSync(files.get('manifest.json'),'utf8'), m = JSON.parse(raw);
-  must(JSON.stringify(m,null,2)+'\n' === raw && m.tool === 'gmmp-v3' && m.version === '3.7.3' &&
+  must(JSON.stringify(m,null,2)+'\n' === raw && m.tool === 'gmmp-v3' && m.version === '3.7.4' &&
     ['ACCEPTED release','UNACCEPTED candidate'].includes(m.status) && Array.isArray(m.files) &&
     m.fileCount === m.files.length && files.size === m.fileCount + 1);
   files.delete('manifest.json');

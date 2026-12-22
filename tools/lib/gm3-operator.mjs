@@ -11,10 +11,15 @@ import { planPin } from './gm3-pin.mjs';
 import { renderPlaybook } from './render.mjs';
 import { assertDispatchable, taskTitle, workerKey, normRole } from './runtime.mjs';
 import { collect,json } from './gm3-collect.mjs';
+import {
+  FILTERS, PERSISTENT_HOLDS, envelopeOk, launchInput, preJudge, hasPostShowConflict,
+  mergeShown, mergeSeen, seenCheck, journalNext, startRecord, diag, codeOf, fail,
+} from './gm3-orca.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const pause='기존 배정의 처리 결과를 확인 중입니다. 다시 보내지 말고 같은 요청으로 reconcile을 실행하세요.';
 const block='배정 기록이 일치하지 않습니다. 원래 작업과 배정 번호를 확인한 뒤 기록을 다시 대조하세요.';
+const noReservationMsg='대조할 예약이 없습니다.';
 const disabled='이 배포본에서는 배정할 수 없습니다. 승인된 배포본(ACCEPTED release)에서 안내서를 다시 생성한 뒤 확인하세요.';
 const help={
   runtime:'조율자 환경 변수 ORCA_CLI_COMMAND에 신뢰할 수 있는 orca.exe의 실제 절대 경로를 설정한 뒤 다시 확인하세요.',
@@ -30,7 +35,7 @@ const help={
   reference:'같은 대화와 모델이 확인되고 현재 강도만 없으면 최초 강도를 재확인 안 됨으로 표시합니다. 최초 배정은 두 값이 모두 필요합니다.',
   recovery:pause, blocked:block
 };
-function need(value,reason) { if(!value) throw Error('GM3.'+reason); }
+function need(value,reason,detail) { if(!value) throw fail('GM3.'+reason,detail); }
 function local(base,name,dir=false) {
   need(typeof name==='string' && name && !/[\x00-\x1f]|^(?:\\\\|\/\/)|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(name),'path');
   const p=path.resolve(base,name), rel=path.relative(base,p);
@@ -57,7 +62,7 @@ function readInputs(requestFile,info) {
     page.split('\n').includes('GM3PIN '+info.pin),'binding');
   const cfgBytes=fs.readFileSync(local(mode,'config.json')), cfg=json(cfgBytes);
   need(sha256(cfgBytes)===q.configSha256 && cfg.mode.id==='gm3' && cfg.install.owner==='gmmp-v3' &&
-    cfg.packVersion==='3.7.3' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
+    cfg.packVersion==='3.7.4' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
   const tpl=fs.readFileSync(path.join(root,'payload','PLAYBOOK.md'),'utf8').replace(/\r\n/g,'\n');
   need(planPin(mode,tpl)===info.pin && renderPlaybook(tpl,cfg,null,info.pin)===page,'binding');
   const session=local(worktree,q.sessionRecordDir,true), cards=local(session,'cards',true);
@@ -134,14 +139,18 @@ function finish(input,record,events) {
   project(input,next);
   return persist(input.ledger,events,{...record,status:record.result});
 }
-function answer(e,status=e.status) {
+function answer(e,status=e.status,extra=null) {
   const {intentId,taskId,dispatchId,handle,model,effort,requestId,originalEffort,effectiveEffort,effortStatus,
     continuationAllowed,verified,rootDispatchId,modelSource}=e;
-  return {status,intentId,taskId,dispatchId,handle,model,effort,requestId,originalEffort,effectiveEffort,effortStatus,
+  const detail=diag(e.diagnostic??e.hold);
+  const out={status,intentId,taskId,dispatchId,handle,model,effort,requestId,originalEffort,effectiveEffort,effortStatus,
     continuationAllowed,verified,rootDispatchId,modelSource,reason:e.status==='unverified-paused'?'GM3.evidence-missing':undefined,
     message:effortStatus===label?'같은 대화와 모델을 확인했습니다. 최초 강도 '+originalEffort+' ('+label+'). 현재 강도는 확인할 수 없습니다.':
       status==='mismatch-stop'?'실행 정보가 다릅니다. 작업을 중지하고 확인하세요.':
       status==='eligible'?'실행 직전에 다시 검사합니다.':accepted(e)?'확인된 배정을 체크포인트와 대조하세요.':pause};
+  if(detail) out.detail=detail;
+  if(extra?.checkpointStart) out.checkpointStart=extra.checkpointStart;
+  return out;
 }
 function live(info) {
   need(info.status==='ACCEPTED release','live-disabled');
@@ -172,11 +181,24 @@ function effect(q,decision,cfg,inv) {
   return [...start,'--worktree','current','--spec-file','-','--task-title',title,'--agent',agent,'--model',cell.model,
     '--effort',cell.effort,...common];
 }
-function parseResult(raw) {
+function parseResult(raw,{expectedFormat=null,expectedRun=null,operation='start',parent=null}={}) {
   need(typeof raw==='string' && Buffer.byteLength(raw)<=2097152,'result');
   const e=json(Buffer.from(raw));
-  need(e.ok===true&&!e.error&&!e.truncated&&!e.partial&&e.result&&!e.result.truncated&&!e.result.partial,'envelope');
-  return observation(e.result);
+  need(envelopeOk(e),'envelope');
+  const parsed=launchInput(e.result,{expectedRun,operation,parent});
+  if(expectedFormat && parsed.format!==expectedFormat) throw fail('WAIT.incomplete','format-mixed');
+  const obs=observation(parsed.input);
+  obs.conflict=obs.conflict || Boolean(parsed.conflict);
+  return {...parsed,obs};
+}
+function cleanBase(record) {
+  const out={};
+  for(const k of ['version','cardId','runId','coordinator','worktree','pack','config','request','checkpoint',
+    'key','intentId','operation','parent','role','route','revision','gate','specSha256','at',
+    'tier','cell','judge','before','bindings','replacement','deliveryId']) {
+    if(Object.hasOwn(record,k)) out[k]=record[k];
+  }
+  return out;
 }
 // A show of the same dispatch may repeat its launch receipt. Only this turn's
 // delivery can supply a new actual effort. Require a fresh bound model projection.
@@ -313,7 +335,41 @@ export function operator(verb,requestFile,info,runner) {
         need(old.checkpoint===base.checkpoint,'changed');
         if(verb!=='reconcile')return answer(old,old.status==='reserved'?'unknown':old.status);
       }
-    } else need(verb!=='reconcile','no-reservation');
+    } else if(verb==='reconcile') {
+      // DESIGN 5.10: Read-only proof for unreserved start intent
+      need(q.operation==='start','no-reservation');
+      const pend=input.ck.startIntents.filter(x=>x.intentId===q.intentId && x.outcome==='pending');
+      const allPend=input.ck.startIntents.filter(x=>x.outcome==='pending');
+      const roleRows=input.ck.roles.filter(r=>r.intentId===q.intentId);
+      need(pend.length===1 && allPend.length===1 && roleRows.length===1 && roleRows[0].status==='intent' && !roleRows[0].start,'no-reservation');
+      const view=materialize(input.ck,events,q,cfg);
+      let inv;
+      try {
+        inv=collect(view,q,adapter,{recovery:false});
+      } catch(err) {
+        if(err.message==='WAIT.duplicate-task') throw fail('GM3.no-reservation','card-task-present');
+        throw err;
+      }
+      unchanged();
+      const ev=inv.evidence;
+      const evOk=inv.format==='NEW' && ev?.format==='NEW' && ev.fullRead===true &&
+        ev.tasks.brief===ev.tasks.full && ev.tasks.full===ev.tasks.after &&
+        ev.cardTasks===0 && ev.markerTasks===0 &&
+        FILTERS.every(s=>ev.listings?.[s] && ev.listings[s].rows===ev.listings[s].total) &&
+        ev.calls===inv.hashes.length &&
+        Array.isArray(ev.readLog) && ev.readLog.length===inv.hashes.length &&
+        ev.readLog.every((x,i)=>x.index===i && x.sha256===inv.hashes[i]);
+      need(evOk,'no-reservation');
+      return {
+        status:'not-reserved',
+        reason:'GM3.no-reservation',
+        next:'check',
+        intentId:q.intentId,
+        reads:[...inv.hashes],
+        evidence:ev,
+        message:'예약·실행 기록이 없고 이 실행에 이 카드의 Task·작업자가 0건입니다(관찰 시점 기준). 같은 요청으로 check를 실행하세요.'
+      };
+    }
     const recovery=!!old && !settled && old.status!=='prepared';
     const ck=child&&!settled?prepare(input,events,base,old,'check'):input.ck;
     const view=materialize(ck,events,q,cfg),h=historyOf(view);
@@ -362,9 +418,188 @@ export function operator(verb,requestFile,info,runner) {
     base.judge=decision.judge;
     if(child&&!old)prepare(input,events,base,null,'run');
     const {tier,cell,judge,before,at}=decision;
-    const proposal={...base,tier,cell,judge,before,at,bindings:h.bindings,reads:[...inv.hashes],replacement:q.replacement??null};
+    const proposal={...base,tier,cell,judge,before,at,bindings:h.bindings,reads:[...inv.hashes],replacement:q.replacement??null,...(inv.format==='NEW'?{format:'NEW'}:{})};
     const reserved=recovery?old:persist(ledger,events,{...proposal,status:'reserved'});
-    let d,deliveryId=reserved.deliveryId;
+
+    // IR2: Preserve prior NEW hold/seen evidence across NEW -> LEGACY format switches (before branching on inv.format)
+    if(recovery && (old.hold || old.seen || old.format==='NEW')) {
+      const prevHold=old.hold??null, prevSeen=old.seen??null;
+      const recBase=cleanBase(reserved);
+      const deliveryId=reserved.deliveryId;
+      if(prevHold && PERSISTENT_HOLDS.has(prevHold)) {
+        unchanged();
+        return answer(persist(ledger,events,{...recBase,reads:[...inv.hashes],deliveryId,
+          ...(old.format==='NEW'?{format:'NEW'}:{}),
+          observation:inv.recovered??old.observation??null,status:'unverified-paused',hold:prevHold,
+          ...(prevSeen?{seen:prevSeen}:{})}));
+      }
+      if(inv.format!=='NEW') {
+        const dLeg=resume?inv.shows.get(q.parent):inv.recovered;
+        if(!dLeg) return {status:'WAIT',message:pause};
+        const sc=seenCheck(prevSeen,dLeg);
+        if(!sc.ok) {
+          unchanged();
+          if(sc.hold) {
+            return answer(persist(ledger,events,{...recBase,reads:[...inv.hashes],deliveryId,
+              ...(old.format==='NEW'?{format:'NEW'}:{}),
+              observation:dLeg,status:'unverified-paused',hold:sc.hold,...(prevSeen?{seen:prevSeen}:{})}));
+          }
+          return answer(persist(ledger,events,{...recBase,reads:[...inv.hashes],deliveryId,
+            ...(old.format==='NEW'?{format:'NEW'}:{}),
+            observation:{...dLeg,conflict:true},status:'mismatch-stop',...(prevSeen?{seen:prevSeen}:{})}));
+        }
+        return {status:'WAIT',reason:'WAIT.incomplete',detail:'format-mixed',message:pause};
+      }
+    }
+
+    if(inv.format==='NEW') {
+      const recBase={...cleanBase(reserved),format:'NEW'};
+      let d=null, deliveryId=reserved.deliveryId, diagnostic=null, seen=null;
+
+      if(recovery) {
+        const prevHold=old.hold??null, prevSeen=old.seen??null;
+        d=inv.recovered;
+        if(!d) return {status:'WAIT',message:pause};
+        // 5.9a Identifier pinning before preJudge/assess
+        const sc=seenCheck(prevSeen,d);
+        if(!sc.ok) {
+          if(sc.hold) {
+            unchanged();
+            return answer(persist(ledger,events,{...recBase,reads:[...inv.hashes],deliveryId,
+              observation:d,status:'unverified-paused',hold:sc.hold,...(prevSeen?{seen:prevSeen}:{})}));
+          }
+          if(sc.conflict) d={...d,conflict:true};
+        }
+        const e={...recBase,reads:[...inv.hashes],deliveryId,observation:d};
+        const pre=preJudge(d,{conflict:d.conflict});
+        let proof, diagCode=null;
+        if(pre.action==='stop') {
+          proof={status:pre.status};
+          diagCode=pre.diagnostic??null;
+        } else {
+          proof=assess(e,d,tip,h);
+          if(accepted(proof)&&proof.requestId && input.ck.startIntents.some(i=>i.intentId!==e.intentId && i.requestId===proof.requestId))
+            proof.status='mismatch-stop';
+        }
+        // 5.9b Journal transition guard (R5-J1 scope: NEW start recovery when prior is unverified-paused)
+        if(q.operation==='start' && old.status==='unverified-paused') {
+          const jn=journalNext(old.status,proof.status,{prevHold,prevSeen});
+          if(jn.action==='wait') return {status:'WAIT',reason:'WAIT.incomplete',detail:jn.detail,message:pause};
+          if(jn.status!==proof.status) {
+            unchanged();
+            return answer(persist(ledger,events,{...e,status:jn.status,
+              ...(jn.hold?{hold:jn.hold}:{}),...(jn.seen?{seen:jn.seen}:{}),
+              ...(jn.diagnostic?{diagnostic:jn.diagnostic}:{})} ));
+          }
+        }
+        unchanged();
+        if(!accepted(proof)) {
+          const nextSeen=mergeSeen(prevSeen,d?.handle?{taskId:d.taskId,dispatchId:d.dispatchId,shownHandle:d.handle}:null);
+          return answer(persist(ledger,events,{...e,...proof,
+            ...(nextSeen?{seen:nextSeen}:{}),...(diagCode?{diagnostic:diagCode}:{})}));
+        }
+        const result={...e,...proof};
+        if(q.operation==='start' && result.status==='verified') {
+          const intent=input.ck.startIntents.find(i=>i.intentId===q.intentId);
+          const sr=startRecord(result,intent,{ck:input.ck,validateCk:x=>check('card-checkpoint',x)});
+          if(sr.requestIdSource==='local-intent') result.requestIdSource='local-intent';
+          const saved=persist(ledger,events,result);
+          if(sr.error) return {status:'BLOCK',reason:sr.error,message:block};
+          return answer(saved,saved.status,{checkpointStart:sr.checkpointStart});
+        }
+        if(child||resume) return answer(finish(input,result,events));
+        return answer(persist(ledger,events,result));
+      }
+
+      // NEW fresh launch (start / followup)
+      const args=effect(q,decision,cfg,inv);
+      unchanged();
+      let parsed=null;
+      try {
+        const raw=adapter(args,{input:q.operation==='reconnect'?undefined:spec,timeout:30000,maxBuffer:2097152});
+        parsed=parseResult(raw,{expectedFormat:'NEW',expectedRun:q.runId,operation:q.operation,parent:q.parent});
+      } catch(error) {
+        d=null;
+        diagnostic=codeOf(error);
+      }
+      if(!parsed) {
+        const e={...recBase,reads:[...inv.hashes],deliveryId,observation:null};
+        unchanged();
+        return answer(persist(ledger,events,{...e,status:'unknown',...(diagnostic?{diagnostic}:{})}));
+      }
+      seen=Object.keys(parsed.seen).length?parsed.seen:null;
+      d=parsed.obs;
+      deliveryId=d.messageId??deliveryId;
+      // 5.8-1 Pre-judge before post-show and assess (IR3: observed receipt cell contradiction fails closed immediately)
+      const receiptContradictsCell=disagrees(d,reserved);
+      const pre=preJudge(d,{conflict:d.conflict||receiptContradictsCell,hold:parsed.hold,diagnostic});
+      if(pre.action==='stop') {
+        const e={...recBase,reads:[...inv.hashes],deliveryId,observation:receiptContradictsCell?{...d,conflict:true}:d};
+        unchanged();
+        return answer(persist(ledger,events,{...e,status:pre.status,
+          ...(pre.hold?{hold:pre.hold}:{}),...(seen?{seen}:{}),
+          ...(pre.diagnostic?{diagnostic:pre.diagnostic}:{})}));
+      }
+      // 5.8-2 Always call post-show for NEW start and reopened followup
+      let shownRes=null;
+      try {
+        shownRes=inv.show(d.dispatchId);
+      } catch(error) {
+        // 5.8-2-1 Keep receipt `seen` even when post-show throws
+        d=null;
+        diagnostic=codeOf(error);
+      }
+      if(!shownRes) {
+        const e={...recBase,reads:[...inv.hashes],deliveryId,observation:null};
+        unchanged();
+        return answer(persist(ledger,events,{...e,status:'unknown',...(seen?{seen}:{}),...(diagnostic?{diagnostic}:{})}));
+      }
+      // 5.8-2-2 Non-NEW show format
+      if(shownRes.format!=='NEW') {
+        const e={...recBase,reads:[...inv.hashes],deliveryId,observation:d};
+        unchanged();
+        return answer(persist(ledger,events,{...e,status:'unverified-paused',hold:'not-active',...(seen?{seen}:{})}));
+      }
+      // 5.8-2-3 Conflict check FIRST (before state hold check, including IR3 cardId/role/mode/cell contradictions)
+      if(hasPostShowConflict(d,shownRes,{operation:q.operation,parent:q.parent,runId:q.runId,cardId:q.cardId,role:q.role,seen,handleHint:parsed.handleHint,receiptMode:parsed.mode}) || disagrees(shownRes.obs,reserved)) {
+        const seenWithShow=mergeSeen(seen,shownRes.obs?.handle?{shownHandle:shownRes.obs.handle}:null);
+        const e={...recBase,reads:[...inv.hashes],deliveryId,observation:{...d,conflict:true}};
+        unchanged();
+        return answer(persist(ledger,events,{...e,status:'mismatch-stop',...(seenWithShow?{seen:seenWithShow}:{})}));
+      }
+      // 5.8-2-4 Non-ACTIVE state -> not-active hold
+      if(shownRes.state!=='ACTIVE') {
+        const seenWithShow=mergeSeen(seen,shownRes.obs?.handle?{shownHandle:shownRes.obs.handle}:null);
+        const e={...recBase,reads:[...inv.hashes],deliveryId,observation:d};
+        unchanged();
+        return answer(persist(ledger,events,{...e,status:'unverified-paused',hold:'not-active',...(seenWithShow?{seen:seenWithShow}:{})}));
+      }
+      // 5.8-2-5 ACTIVE -> mergeShown + assess
+      d=mergeShown(d,shownRes.obs,{operation:q.operation,parent:q.parent,handleHint:parsed.handleHint,effectIds:parsed.effectIds,receiptMode:parsed.mode});
+      const seenWithShow=mergeSeen(seen,shownRes.obs?.handle?{shownHandle:shownRes.obs.handle}:null);
+      const e={...recBase,reads:[...inv.hashes],deliveryId,observation:d};
+      const proof=assess(e,d,tip,h);
+      if(accepted(proof)&&proof.requestId && input.ck.startIntents.some(i=>i.intentId!==e.intentId && i.requestId===proof.requestId))
+        proof.status='mismatch-stop';
+      unchanged();
+      if(!accepted(proof)) {
+        return answer(persist(ledger,events,{...e,...proof,...(seenWithShow?{seen:seenWithShow}:{})}));
+      }
+      const result={...e,...proof};
+      if(q.operation==='start' && result.status==='verified') {
+        const intent=input.ck.startIntents.find(i=>i.intentId===q.intentId);
+        const sr=startRecord(result,intent,{ck:input.ck,validateCk:x=>check('card-checkpoint',x)});
+        if(sr.requestIdSource==='local-intent') result.requestIdSource='local-intent';
+        const saved=persist(ledger,events,result);
+        if(sr.error) return {status:'BLOCK',reason:sr.error,message:block};
+        return answer(saved,saved.status,{checkpointStart:sr.checkpointStart});
+      }
+      if(child||resume) return answer(finish(input,result,events));
+      return answer(persist(ledger,events,result));
+    }
+
+    // LEGACY path (v3.7.3 exact behavior preserved for legacy test fixtures)
+    let d,deliveryId=reserved.deliveryId,diagnostic=null;
     if(recovery){
       d=resume?inv.shows.get(q.parent):inv.recovered;
       if(!d)return {status:'WAIT',message:pause};
@@ -373,7 +608,9 @@ export function operator(verb,requestFile,info,runner) {
       const args=effect(q,decision,cfg,inv);
       unchanged();
       try {
-        d=parseResult(adapter(args,{input:q.operation==='reconnect'?undefined:spec,timeout:30000,maxBuffer:2097152}));
+        const parsed=parseResult(adapter(args,{input:q.operation==='reconnect'?undefined:spec,timeout:30000,maxBuffer:2097152}),
+          {expectedFormat:'LEGACY',expectedRun:q.runId,operation:q.operation,parent:q.parent});
+        d=parsed.obs;
         deliveryId=d.messageId;
         if(resume || (child && d.dispatchId && (!d.models.length || !d.efforts.length || !d.followUpOf))) {
           const id=resume?q.parent:d.dispatchId;
@@ -383,9 +620,9 @@ export function operator(verb,requestFile,info,runner) {
             shown.conflict=true;
           d=resume?resumed(shown,d):{...d,...shown,models:[...shown.models,...d.models],efforts:[...shown.efforts,...d.efforts]};
         }
-      } catch {d=null;}
+      } catch(error) {d=null; diagnostic=codeOf(error);}
     }
-    const e={...reserved,reads:[...inv.hashes],deliveryId,observation:d};
+    const e={...reserved,reads:[...inv.hashes],deliveryId,observation:d,...(diagnostic?{diagnostic}:{})};
     if(d?.noLaunch===true && typeof d.requestId==='string' && d.requestId && d.outcome==='failed' && d.residual===false && d.runId===q.runId &&
        !d.taskId && !d.dispatchId && !d.messageId && q.operation==='start') {
       unchanged();
@@ -409,8 +646,11 @@ export function operator(verb,requestFile,info,runner) {
     const reason=/^(GM3|WAIT)\.[\w-]+$/.test(error.message)?error.message:'WAIT.unknown';
     if(reason==='GM3.runtime'||reason==='GM3.live-disabled')
       return {status:'BLOCK',reason,message:reason==='GM3.runtime'?help.runtime:disabled};
-    return {status:reason.startsWith('WAIT.')?'WAIT':'BLOCK',reason,
-      message:(reference?.message??'')+(reason.startsWith('WAIT.')?pause:block)};
+    const detail=diag(error.detail);
+    const body={status:reason.startsWith('WAIT.')?'WAIT':'BLOCK',reason,
+      message:(reference?.message??'')+(reason==='GM3.no-reservation'?noReservationMsg:reason.startsWith('WAIT.')?pause:block)};
+    if(detail) body.detail=detail;
+    return body;
   }finally{
     if(fd!==undefined){fs.closeSync(fd);fs.unlinkSync(lock);}
   }

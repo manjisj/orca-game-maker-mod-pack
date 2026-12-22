@@ -1,14 +1,14 @@
 {
   "tool": "gmmp-v3",
-  "version": "3.7.3",
+  "version": "3.7.4",
   "status": "ACCEPTED release",
-  "fileCount": 66,
-  "treeSha256": "0ea93fe76063b0138da818fb6b11ce2ecaaa4048cab31f9748eacea2473328f9",
+  "fileCount": 67,
+  "treeSha256": "68f67a8e5aed3b2028ca4fbbdceb443df617d8b9642cc22b4c30422b518b706f",
   "files": [
     {
       "path": "README.md",
-      "sha256": "acf3e059c5ead414774adaa8ce6064fc5e7f5e02b561ac29f28566aeaf48356f",
-      "bytes": 4017
+      "sha256": "c58044fa7820a1dfdadd84f450945acb35a91a16b49992043fb22fa4b40b63fa",
+      "bytes": 4047
     },
     {
       "path": "SKILL.md",
@@ -32,7 +32,7 @@
     },
     {
       "path": "payload/config.template.json",
-      "sha256": "703e32ff4ae311dbc6e2bf2ac1bdd85e78c5b107f7188bed3ac2fd959b416931",
+      "sha256": "755f4270dcc4908dbf20cdb6dd298c027712b171516ddd971d1a84fc66ed8e29",
       "bytes": 7079
     },
     {
@@ -52,8 +52,8 @@
     },
     {
       "path": "payload/recommendation-baseline.json",
-      "sha256": "427a1c71855069750e68c9401c5f3e56fbdd8d4731566798a90752ec4216a3ef",
-      "bytes": 7474
+      "sha256": "f8f91366984d411f8126586c465da6693c63d35682a410133ca4c6d4d1929c9a",
+      "bytes": 8017
     },
     {
       "path": "payload/wizard-ui.html",
@@ -132,7 +132,7 @@
     },
     {
       "path": "tools/gm3-dispatch.mjs",
-      "sha256": "af124485e785273e1f9bc61095178b1d2c17a0cdd3c3535f0299e8ff230b9642",
+      "sha256": "0dd89c96e384b87f84f8ae1836bf5454a570f08693b05e0996d1e61e02084596",
       "bytes": 2916
     },
     {
@@ -202,8 +202,8 @@
     },
     {
       "path": "tools/lib/gm3-collect.mjs",
-      "sha256": "1005272a016dc586da072eba65f11048b3f67da997fa40a1f7f3239ef909d7ce",
-      "bytes": 8126
+      "sha256": "d46178a820b60405730c4513feab0523c60cc60cc5d5af5f0d184c880092bd07",
+      "bytes": 14648
     },
     {
       "path": "tools/lib/gm3-history.mjs",
@@ -212,8 +212,13 @@
     },
     {
       "path": "tools/lib/gm3-operator.mjs",
-      "sha256": "38f3b0957421224710506ec5560dbf68e6f8bde79650b2a770c57ca6d7eade56",
-      "bytes": 26293
+      "sha256": "68daa96bda1abf0c1fc69505f1976ad6280be8f44ab38c75b1a5c3f2f3e5c8f5",
+      "bytes": 39133
+    },
+    {
+      "path": "tools/lib/gm3-orca.mjs",
+      "sha256": "a6ac4c0d500d2b3cba8adad859876ed22588177c0188c1b9b622acb431d70265",
+      "bytes": 45399
     },
     {
       "path": "tools/lib/gm3-page.mjs",
@@ -222,7 +227,7 @@
     },
     {
       "path": "tools/lib/gm3-pin.mjs",
-      "sha256": "60685b4f6a36f3be5c4e0698cd5e69b50e93bcc8f7ceaa26d2e4f0e4584d7d4c",
+      "sha256": "524d95fddfdcbc6032459468b74f4a2751dc64c64bdb040c0e709d18b0288f07",
       "bytes": 3205
     },
     {
@@ -252,7 +257,7 @@
     },
     {
       "path": "tools/lib/plan.mjs",
-      "sha256": "5130ad940cc09d6e198deea728fd2f574b7e339b4ed786bc16d6f75e3bb9cbcd",
+      "sha256": "2062b909e705f2a2ee16c9fe4e2c4b7a308ed8e4dccbaa77bf8d2dce11ee7823",
       "bytes": 53717
     },
     {
@@ -267,8 +272,8 @@
     },
     {
       "path": "tools/lib/probe.mjs",
-      "sha256": "778ec2158ff90a58b15d1eedda2bd0443616aa93a37b453620286f4d91159293",
-      "bytes": 47486
+      "sha256": "b571e5c4d5eb5ff856153e5e9cb363edf9817bb5a1538d7c36968542c9e60f8c",
+      "bytes": 47526
     },
     {
       "path": "tools/lib/recommend.mjs",

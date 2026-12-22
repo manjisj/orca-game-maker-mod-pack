@@ -38,7 +38,7 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
  *  Model sources: argv (run the exe with these args), help (run the exe with these args and parse --effort), file (read a file in the home). */
 export const ADAPTERS = {
   claude: { exe: 'claude', version: ['--version'], auth: { via: 'argv', argv: ['auth', 'status', '--json'] }, models: { via: 'help', argv: ['--help'], settingsFile: 'settings.json', defaultHome: '.claude' },
-    catalog: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'], homeEnv: 'CLAUDE_CONFIG_DIR', builtin: ['code.exec', 'image.view', 'web.search'] },
+    catalog: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6'], homeEnv: 'CLAUDE_CONFIG_DIR', builtin: ['code.exec', 'image.view', 'web.search'] },
   codex: { exe: 'codex', version: ['--version'], auth: { via: 'argv', argv: ['login', 'status'] }, models: { via: 'file', file: 'models_cache.json', defaultHome: '.codex' }, homeEnv: 'CODEX_HOME', builtin: ['code.exec', 'image.view', 'web.search'] },
   antigravity: { exe: 'agy', version: ['--version'], auth: { via: 'orca-account' }, models: { via: 'argv', argv: ['models'] }, homeEnv: 'GEMINI_CLI_HOME', builtin: ['code.exec', 'image.view', 'image.generate', 'web.search'] },
 };

@@ -1,6 +1,6 @@
 # GMMP v3.7 (ACCEPTED release)
 
-Game Maker Mod Pack `3.7.3` on top of v3.7.2 (long approval pages; no recorded Claude account).
+Game Maker Mod Pack `3.7.4` on top of v3.7.3: Orca 1.4.315 dispatch read compatibility (Hotfix 1) and Claude Sonnet/Opus 5.6.
 
 ## What it is
 A lean Orca coordinator mode: one `PLAYBOOK.md` (target 10,240 UTF-8 bytes; over it warns, over 32,768 blocks), five unique skills (`art-style-ladder`, `planning-content-ko`, `review-verdict`, `worker-routing`, `mode-settings`), a mode entry stub and a dependency-free Node.js 20+ CLI. v3.1 brought allowed pools, 22 cells, sealed 1:1 backups and the offline recommender. v3.2 adds an optional `backupPolicy` (role-group effort caps and per-cell backup overrides; the 22 primary cells never change), stateless preset apply with Q1 quick setup, one-line bulk backup rules, and a pure engine (`tools/lib/engine.mjs`) behind one I/O adapter (`engine-io.mjs`, `draft-io.mjs`) shared with the future wizard. External skill bodies are never copied.
