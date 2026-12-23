@@ -104,6 +104,19 @@ export const pinNames = (pin) => pin.skills.map((s) => s.name);
 /** v3.7.3: a candidate whose folder leads into an account folder has no target on the page. */
 const pageSkill = ({ hiddenTarget, target, ...x }) => (hiddenTarget ? x : { ...x, target });
 const candidates = (scan) => ({ customCandidates: scan.personal.map(pageSkill), systemCandidates: scan.system.map(pageSkill), skillRoots: scan.roots.filter((r) => !r.session || r.state === 'unreadable' || r.truncated).map((r) => ({ path: r.path, state: r.state, canonical: r.canonical, ...(r.truncated ? { truncated: true } : {}) })) });
+// v3.7.5: upstream now writes the bundle name "gamedev" into pluginName of every pack skill, so that field alone no longer names a category.
+const CATEGORY = /^[a-z0-9][a-z0-9_-]{0,63}$/, NOT_CATEGORY = ['gamedev', 'router', 'constructor'];
+const isCategory = (c) => typeof c === 'string' && CATEGORY.test(c) && !NOT_CATEGORY.includes(c);
+const CATEGORY_PATH = /^skills\/([a-z0-9][a-z0-9_-]*)\/(?:[a-z0-9][a-z0-9_-]*\/)+SKILL\.md$/;
+/** Category of one pack skill: router, then the pin, then the folder in skillPath. pluginName counts only in a lock row without skillPath (older
+ *  locks). Anything unusable is 'disciplines'; it never makes the lock unreadable. */
+function skillCategory(name, pinned, entry) {
+  if (name === 'router') return 'router';
+  if (isCategory(pinned?.plugin)) return pinned.plugin;
+  const p = entry?.skillPath;
+  const c = p === undefined ? entry?.pluginName : typeof p === 'string' && p.endsWith('/' + name + '/SKILL.md') ? CATEGORY_PATH.exec(p)?.[1] : null;
+  return isCategory(c) ? c : 'disciplines';
+}
 /** v3.3 dynamic skill catalog: reads official-source skills from lockFile (if present and on disk) so upstream additions/removals work automatically.
  *  v3.7.2: opts {extraRoots, orcaHome, pins} feed the scan of the skills outside the pack (system and personal candidates).
  *  lockState says whether the lock could be read at all: 'ok', 'missing' (no file) or 'unreadable' (no JSON with a skills object). Without a
@@ -124,7 +137,7 @@ export function readLiveSkillCatalog(pin, opts = {}) {
         if (!liveCommit && typeof entry.commit === 'string') liveCommit = entry.commit;
         liveEntries.push({
           name,
-          category: (typeof entry.pluginName === 'string' && entry.pluginName) || pinMap.get(name)?.category || (name === 'router' ? 'router' : 'disciplines'),
+          category: skillCategory(name, pinMap.get(name), entry),
           installed: true,
           added: !pinMap.has(name),
         });
@@ -154,7 +167,7 @@ export function readLiveSkillCatalog(pin, opts = {}) {
   }
   const fallbackSkills = (pin?.skills || []).map((s) => ({
     name: s.name,
-    category: s.category || (s.name === 'router' ? 'router' : 'disciplines'),
+    category: skillCategory(s.name, s),
     installed: Boolean(root && fs.existsSync(path.join(root, s.name, 'SKILL.md'))),
     added: false,
   }));

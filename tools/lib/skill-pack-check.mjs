@@ -12,6 +12,8 @@ const repo='https://github.com/'+source
 const api='https://api.github.com/repos/'+source
 const MAX=4*1024*1024
 function need(ok){if(!ok)throw Error('unverified')}
+// Only a proven local fault may lead to restore advice. Access and I/O errors are never proof.
+function fault(ok){if(!ok)throw Object.assign(Error('damaged'),{sure:true})}
 const sha=s=>typeof s==='string'&&/^[a-f0-9]{40}$/.test(s)&&!/^0+$/.test(s)
 const map=x=>x&&typeof x==='object'&&!Array.isArray(x)
 const sum=b=>crypto.createHash('sha256').update(b).digest('hex')
@@ -21,13 +23,15 @@ const skill=s=>safe(s)&&/^[a-z0-9][a-z0-9_-]{0,63}$/.test(s)
 const parse=b=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b))
 // Reject duplicate keys (including escaped equivalents) in a syntactically valid lock.
 function readLock(b){
- const lock=parse(b),stack=[]
+ let lock
+ try{lock=parse(b)}catch(e){fault(!(e instanceof SyntaxError||e instanceof TypeError));throw e}
+ const stack=[]
  for(const [tok] of b.toString().matchAll(/"(?:\\.|[^"\\])*"\s*:|"(?:\\.|[^"\\])*"|[{}]/g)){
   if(tok==='{')stack.push(new Set())
   else if(tok==='}')stack.pop()
   else if(tok.endsWith(':')){
    const k=JSON.parse(tok.slice(0,-1)),set=stack.at(-1)
-   need(!set.has(k));set.add(k)
+   fault(!set.has(k));set.add(k)
   }
  }
  need(lock?.version===3&&map(lock.skills))
@@ -72,7 +76,7 @@ function inventory(data,T){
  return out
 }
 
-function local({home,pin,stock,batch}){
+function local({home,pin,stock,batch},at){
  const real=fs.realpathSync.native(home),watch=new Map(),finger=crypto.createHash('sha256')
  function stat(p){
   let s
@@ -106,9 +110,10 @@ function local({home,pin,stock,batch}){
   const seg=v.skillPath.split('/')
   need(seg.every(safe)&&seg.at(-1)==='SKILL.md'&&seg.at(-2)===n)
   need(n==='router'?seg.length===2:seg[0]==='skills'&&seg.length>=4)
-  need(v.pluginName===undefined||v.pluginName===(n==='router'?'router':seg[1]))
+  need(v.pluginName===undefined||v.pluginName==='gamedev'||v.pluginName===(n==='router'?'router':seg[1]))
   rows.set(n,v);need(rows.size<=512)
  }
+ at.rows=true
  const known=new Set([...pin.skills.map(x=>x.name),'router',...(batch?.inv.keys()??[])])
  for(const n of known)if(!rows.has(n)){
   need(skill(n)&&!seen.has(n.toLowerCase())&&!stat(path.join(root,n)))
@@ -116,7 +121,7 @@ function local({home,pin,stock,batch}){
  function finish(local){
   for(const p of watch.keys())stat(p)
   need(fs.realpathSync.native(home)===real)
-  return {local,I,fingerprint:finger.digest('hex')}
+  return {local,I,fingerprint:finger.digest('hex'),sure:local==='missing'}
  }
  if(!rows.size)return finish('absent')
  need(rows.has('router'))
@@ -129,7 +134,7 @@ function local({home,pin,stock,batch}){
   if(head)need(expected?.path===row.skillPath&&expected.hash===row.skillFolderHash)
   if(frozen)need(old?.skillPath===row.skillPath&&old.skillFolderHash===row.skillFolderHash)
   const dir=path.join(root,name),s=stat(dir)
-  if(!s){missing=true;continue}
+  if(!s){at.sure=missing=true;continue}
   need(s.isDirectory())
   const files=new Map(),scripts=[]
   function walk(p,base,depth){
@@ -147,7 +152,8 @@ function local({home,pin,stock,batch}){
      const norm=b.includes(0)?b:Buffer.from(b.toString('latin1').replace(/\r\n/g,'\n'),'latin1')
      const item={name:n,mode:'100644',sha:git('blob',norm)}
      if(head){
-      const x=expected.files.get(rel);need(x?.sha===item.sha);item.mode=x.mode
+      const x=expected.files.get(rel);need(x)
+      fault(x.sha===item.sha||x.sha===git('blob',b));need(x.sha===item.sha);item.mode=x.mode
      }else if(b[0]===35&&b[1]===33)scripts.push(item)
      files.set(rel,sum(b));list.push(item)
     }
@@ -155,8 +161,8 @@ function local({home,pin,stock,batch}){
    return list
   }
   const items=walk(dir,'',1)
-  if(head&&files.size!==expected.files.size){missing=true;continue}
-  need(files.has('SKILL.md')&&scripts.length<=4)
+  if(head&&files.size!==expected.files.size){at.sure=missing=true;continue}
+  fault(files.has('SKILL.md'));need(scripts.length<=4)
   if(frozen){
    const raw=[...files.keys()].sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b))).map(p=>p+'\0'+files.get(p)+'\n').join('')
    need(sum(raw)===old.treeSha256)
@@ -172,7 +178,9 @@ function local({home,pin,stock,batch}){
  return finish(missing?'missing':'present')
 }
 if(workerData?.gmmpPackRead){
- try{parentPort.postMessage(local(workerData))}catch{parentPort.postMessage({local:'partial'})}
+ const at={}
+ try{parentPort.postMessage(local(workerData,at))}
+ catch(e){parentPort.postMessage({local:'partial',sure:!!(e.sure||at.sure),lock:!at.rows})}
 }
 
 function get(url,signal){
@@ -195,9 +203,10 @@ function tip(rows){
  need(Array.isArray(rows)&&rows.length&&sha(rows[0].sha)&&sha(rows[0].commit?.tree?.sha))
  return {H:rows[0].sha,T:rows[0].commit.tree.sha}
 }
-async function publicBatch(read){
- const first=await read('/commits?per_page=100&page=1'),{H,T}=tip(first)
- const [second,tree,tags]=await Promise.all(['/commits?sha='+H+'&per_page=100&page=2','/git/trees/'+T+'?recursive=1','/tags?per_page=100&page=1'].map(read))
+async function publicBatch(read,all,known){
+ const first=await read('/commits?per_page=100&page=1'),{H,T}=tip(first),old=known(H,T)
+ const routes=['/commits?sha='+H+'&per_page=100&page=2','/git/trees/'+T+'?recursive=1','/tags?per_page=100&page=1']
+ const got=await all((old?routes.slice(2):routes).map(r=>read(r))),tags=got.at(-1),second=old?old.second:got[0]
  for(const page of [first,second,tags])need(Array.isArray(page)&&page.length<=100)
  need(!second.length||first.length===100)
  const graph=new Map(),done=new Set(),pending=new Set()
@@ -219,7 +228,8 @@ async function publicBatch(read){
   seen.add(x.name)
   if(/^v?\d{1,10}\.\d{1,10}\.\d{1,10}$/.test(x.name))labels.set(x.commit.sha,labels.has(x.commit.sha)?null:x.name)
  }
- return {H,T,reachable,labels,inv:inventory(tree,T)}
+ return {H,T,reachable,labels,inv:old?old.inv:inventory(got[1],T),until:old?.until,
+  second:second.map(x=>({sha:x.sha,commit:{tree:{sha:x.commit.tree.sha}},parents:x.parents.map(p=>({sha:p.sha}))}))}
 }
 
 export function runAdd(start=spawn,timeout=120000,grace=2000){
@@ -246,6 +256,8 @@ export function runAdd(start=spawn,timeout=120000,grace=2000){
  })
 }
 
+const num=(v,n)=>typeof v==='string'&&v.length<=n&&/^\d+$/.test(v)?Number(v):NaN
+const dated=/^[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d GMT$/
 export function packService(opts,pin,callbacks){
  const enabled=opts.skillPackCheck===true||map(opts.skillPackCheck)
  const test=map(opts.skillPackCheck)?opts.skillPackCheck:{}
@@ -260,15 +272,52 @@ export function packService(opts,pin,callbacks){
   :pin.canonicalRoot==='~/.agents/skills'&&pin.lockFile==='~/.agents/.skill-lock.json'
  const valid=roots&&(stock||!!(opts.skillInstaller&&opts.skillPackHome))&&pin.source===source&&pin.sourceUrl===repo+'.git'
  const spent=[],workers=new Set()
- let epoch=0,grant,active,closed=false,fenced=false,backoff=0,next=0,presence='unknown'
+ const none={local:'unknown',sure:false}
+ let epoch=0,grant,active,closed=false,fenced=false,presence=none
+ // hold and next are our own limits. stopUntil and limitUntil come from GitHub answers.
+ let next=0,hold=0,stopUntil=0,limitUntil=0,quota=null
+ // kept: public data that may be reused. base: tree of the last verified tip, only for judging local files.
+ let kept=null,base=null
  function invalidate(){
   epoch++;grant=null;active?.ctl.abort();active=null
  }
- const state=()=>({enabled,local:presence})
+ const state=()=>({enabled,local:presence.local})
  const slots=n=>{
   while(spent.length&&now()-spent[0]>=3600000)spent.shift()
-  if(spent.length+n>12)backoff=Math.max(backoff,spent[spent.length+n-13]+3600000)
-  return now()>=backoff
+  if(spent.length+n>12)hold=Math.max(hold,spent[spent.length+n-13]+3600000)
+  return now()>=hold
+ }
+ const room=n=>{
+  if(!quota||now()>=quota.until||quota.left>=n)return true
+  if(quota.left)stopUntil=Math.max(stopUntil,quota.until)
+  else limitUntil=Math.max(limitUntil,quota.until)
+  return false
+ }
+ const until=()=>Math.max(hold,stopUntil,limitUntil)
+ const blocked=()=>until()>now()
+ const fresh=()=>!!kept&&now()<Math.min(next,kept.until)
+ function wait(){
+  const end=Math.max(until(),fresh()?0:next),left=end-now()
+  return left>0?{retryAfterMs:Math.ceil(left),reason:limitUntil>now()&&end-limitUntil<1000?'github':'wait'}:{}
+ }
+ function learn(status,headers){
+  const h=headers['retry-after'],left=num(headers['x-ratelimit-remaining'],6)
+  const retry=dated.test(h)?Date.parse(h)-Date.now():num(h,10)*1000
+  const at=num(headers['x-ratelimit-reset'],12),reset=at*1000-Date.now()
+  const end=(...hints)=>{
+   const ok=hints.filter(Number.isFinite)
+   return now()+Math.max(60000,...(ok.length?ok:[900000]))
+  }
+  if(left>=0){
+   // One quota window is one reset value. An older window never replaces a newer one.
+   const live=quota&&now()<quota.until
+   if(live&&(quota.at===at||!(at>0)))quota.left=Math.min(left,quota.left)
+   else if(!live||!(quota.at>at))quota={left,at,until:end(reset)}
+  }
+  if(status===403||status===429){
+   if(status===429||left===0||Number.isFinite(retry))limitUntil=Math.max(limitUntil,end(retry,reset))
+   else stopUntil=Math.max(stopUntil,end(reset))
+  }else if(left===0)limitUntil=Math.max(limitUntil,end(reset))
  }
  function inspect(batch,signal){
   if(!valid)return Promise.resolve({local:'unknown'})
@@ -295,19 +344,28 @@ export function packService(opts,pin,callbacks){
   const f=active={kind,ctl,clients:new Set(),epoch}
   const timer=setTimeout(()=>ctl.abort(),limit)
   const check=()=>{signal.throwIfAborted();need(!closed&&active===f&&performance.now()-start<limit)}
-  const answer=(state,extra={})=>({state,epoch:f.epoch,local:presence,...extra})
-  const limited=()=>answer('limited',{retryAfterMs:Math.ceil(Math.max(backoff,next)-now())})
-  let total=0
+  let total=0,halted=false,seen=presence=none
+  const found=x=>{seen=presence={local:x.local,sure:x.sure===true}}
+  const steady=(a,b)=>{if(a.local!==b.local||a.fingerprint!==b.fingerprint){seen=presence=none;need(false)}}
+  const answer=(state,extra={})=>({state,epoch:f.epoch,...seen,...wait(),...extra})
+  const halt=()=>{halted=true;throw Error('limited')}
+  const enough=n=>{if(!slots(n)||!room(n)||blocked())halt()}
+  // Every request already sent may still carry a longer wait. The round deadline bounds this.
+  const all=async list=>{
+   const done=await Promise.allSettled(list),bad=done.find(x=>x.status==='rejected')
+   check();if(bad)throw bad.reason
+   return done.map(x=>x.value)
+  }
+  // Another tip ends the comparison with the old tree, so its finding becomes unresolved.
+  const moved=(H,T)=>{
+   if(!base||base.H===H&&base.T===T)return
+   base=null;if(seen.local==='partial')found({local:'partial'})
+  }
   async function read(route){
-   check();need(slots(1));spent.push(now())
+   check();enough(1);spent.push(now())
    const {status,headers={},body}=await transport(api+route,signal)
-   check()
-   if(status===403||status===429){
-    const h=headers['retry-after'],retry=Number(h)*1000||Date.parse(h)-Date.now()
-    const reset=Number(headers['x-ratelimit-reset'])*1000-Date.now()
-    const hints=[retry,reset].filter(Number.isFinite)
-    backoff=now()+Math.max(60000,...(hints.length?hints:[900000]))
-   }
+   check();learn(status,headers)
+   if(status===403||status===429)halt()
    need(status===200)
    need(!headers['content-encoding']||headers['content-encoding']==='identity')
    const b=Buffer.from(body);total+=b.length
@@ -316,29 +374,45 @@ export function packService(opts,pin,callbacks){
   async function proof(){
    check();need(!fenced)
    const localOnly=kind==='inspect'||kind==='absent'||!enabled
-   const before=await inspect(saved,signal)
-   check();presence=before.local
+   const seed=saved??base,before=await inspect(seed,signal)
+   check();found(before)
    if(localOnly)return answer(enabled?'unknown':'off',{fingerprint:kind==='absent'?before.fingerprint:undefined})
-   if(!saved&&((kind==='check'&&now()<next)||!slots(4)))return limited()
    let batch=saved
-   if(!batch){next=now()+30000;batch=await publicBatch(read)}
+   if(saved){
+    // Taken out first: a failed, malformed or superseded live proof leaves nothing to reuse.
+    const old=kept;kept=null
+    const rows=await read('/commits?per_page=1&page=1'),{H,T}=tip(rows)
+    need(rows.length===1&&Array.isArray(rows[0].parents)&&rows[0].parents.every(p=>sha(p.sha)))
+    moved(H,T);if(H!==saved.H||T!==saved.T){next=0;need(false)}
+    kept=old
+    if(kind==='pre')enough(1)
+   }else if(before.lock||!valid)return answer(blocked()?'limited':'unknown')
+   else if(kind==='check'&&fresh())batch=kept
    else{
-    const rows=await read('/commits?per_page=1&page=1'),tipNow=tip(rows)
-    need(rows.length===1&&Array.isArray(rows[0].parents)&&rows[0].parents.every(p=>sha(p.sha))&&tipNow.H===batch.H&&tipNow.T===batch.T)
+    const old=kind==='check'&&kept&&now()<kept.until?kept:null
+    if((kind==='check'&&now()<next)||blocked()||!slots(old?2:4))return answer('limited')
+    const began=now()
+    kept=null;next=began+30000
+    batch=await publicBatch(read,all,(H,T)=>{
+     moved(H,T);const same=old?.H===H&&old.T===T
+     enough(same?1:3);return same?old:null
+    })
+    check();batch.until??=began+600000
+    kept=base=batch;next=Math.min(next,batch.until)
    }
    check()
    const after=await inspect(batch,signal)
    check()
    if(!saved){
-    const again=await inspect(undefined,signal)
-    check();need(before.local===again.local&&before.fingerprint===again.fingerprint)
+    const again=await inspect(seed,signal)
+    check();steady(before,again)
     if(!before.fingerprint&&after.fingerprint){
      const verified=await inspect(batch,signal)
-     check();need(verified.fingerprint===after.fingerprint)
+     check();steady(after,verified)
     }
-   }else need(before.fingerprint===after.fingerprint)
+   }else steady(before,after)
    const {local,I,fingerprint}=after
-   presence=local
+   found(after)
    if(!I||!batch.reachable.has(I))return answer('unknown')
    const equal=I===batch.H,missing=local==='missing'
    const label=id=>batch.labels.get(id)||id.slice(0,!equal&&I.slice(0,12)===batch.H.slice(0,12)?40:12)
@@ -346,13 +420,13 @@ export function packService(opts,pin,callbacks){
    if(kind==='pre')return {I,fingerprint,local}
    if(equal&&!missing)return answer('current',labels)
    if(kind!=='check')return answer('unknown')
-   if(!slots(2))return limited()
+   if(!slots(2)||!room(2)||blocked())return answer('limited')
    const intent=equal?'repair':missing?'update-missing':'update',ticket=crypto.randomBytes(16).toString('hex')
    grant={intent,ticket,batch,epoch,I,fingerprint,expires:now()+300000}
    return answer(equal?'repair':'newer',{...labels,intent,ticket,expiresInMs:300000})
   }
   const timeout=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}))
-  f.promise=Promise.race([proof(),timeout]).catch(()=>now()<backoff?limited():answer('failed')).finally(()=>{
+  f.promise=Promise.race([proof(),timeout]).catch(()=>answer(halted?'limited':'failed')).finally(()=>{
    clearTimeout(timer);if(active===f)active=null;ctl.abort()
   })
   return watch(f,res)
@@ -373,26 +447,26 @@ export function packService(opts,pin,callbacks){
    }else result=await runAdd(test.spawn,test.runnerMs,test.graceMs)
   }catch{result={ok:false}}finally{clearTimeout(timer)}
   fenced=!!result?.uncertain
-  presence='unknown'
-  const failed={state:fenced?'uncertain':'failed',local:presence,epoch}
+  presence=none
+  const failed={state:fenced?'uncertain':'failed',...none,epoch}
   if(closed)return failed
-  if(fenced||res.destroyed){try{failed.catalog=callbacks.catalog()}catch{}return failed}
+  if(fenced||res.destroyed){try{failed.catalog=callbacks.catalog()}catch{}return {...failed,...wait()}}
   const post=await round('post',res,first?undefined:g.batch)
   if(closed)return failed
   let catalog
-  try{catalog=callbacks.catalog()}catch{return failed}
+  try{catalog=callbacks.catalog()}catch{return {...failed,...wait()}}
   const verified=post.state==='current'&&catalog.liveSkillMeta.fromLock&&
    catalog.installedSkills.length>0&&(!g||catalog.liveSkillMeta.liveCommit===g.batch.H)
-  return {...(result?.ok&&verified?post:{...failed,local:presence,state:result?.ok?'unverified':'failed'}),catalog}
+  return {...(result?.ok&&verified?post:{...failed,local:post.local,sure:post.sure,state:result?.ok?'unverified':'failed'}),catalog,...wait()}
  }
  async function initial(){
-  if(!valid||presence!=='unknown'||active||closed||fenced)return
+  if(!valid||presence.local!=='unknown'||active||closed||fenced)return
   const ctl=new AbortController(),id=epoch,timer=setTimeout(()=>ctl.abort(),1000)
   try{
    const r=await inspect(null,ctl.signal)
-   if(id===epoch&&!closed)presence=r.local
+   if(id===epoch&&!closed)presence={local:r.local,sure:r.sure===true}
   }catch{}finally{clearTimeout(timer)}
  }
- return {state,initial,invalidate,round,action,get fenced(){return fenced},
+ return {state,wait,initial,invalidate,round,action,get fenced(){return fenced},
   close(){closed=true;invalidate();return Promise.allSettled([...workers].map(w=>w.terminate()))}}
 }

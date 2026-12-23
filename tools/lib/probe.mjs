@@ -264,6 +264,24 @@ export function orcaAuthProof(res, p, id) {
     return (isMap(um.readingAccount) && um.readingAccount.accountId === id) || um.authProvenance === 'profile:' + id;
   } catch { return false; }
 }
+/** Oldest Orca usage reading that still counts as a sign-in: Orca reads every 15 minutes and drops a reading after 30. */
+export const CLAUDE_READING_MAX_MS = 1800000;
+/** v3.7.5: login evidence for the Claude account Orca selected on this host, or null. Asked only when the native check found no login. Orca's own record
+ *  must show one host account that needs no sign-in and has its own login, and a recent usage reading made with exactly that account (orcaAuthProof).
+ *  Nothing is started and no account folder is read; the text names no account. Anything else is null, so the native evidence stands. */
+export function claudeLoginFromOrca(res, command, now = Date.now()) {
+  let r;
+  try { r = JSON.parse(res.stdout).result; } catch { return null; }
+  const sec = isMap(r) ? r.claude : null, by = isMap(sec) ? sec.activeAccountIdsByRuntime : null;
+  if (!isMap(by) || !Array.isArray(sec.accounts)) return null;
+  const same = sec.accounts.filter((x) => isMap(x) && x.id === by.host), a = same[0];
+  if (same.length !== 1 || a.managedAuthRuntime !== 'host' || (a.wslDistro ?? null) !== null) return null;
+  if ((a.needsSignIn ?? false) !== false || (a.runsOnSystemDefault ?? false) !== false) return null;
+  if (!orcaAuthProof(res, 'claude', by.host)) return null;
+  const at = r.rateLimits.claude.updatedAt;
+  if (!Number.isFinite(at) || at > now + 60000 || now - at > CLAUDE_READING_MAX_MS) return null;
+  return { state: 'observed', source: 'local-probe', at: iso(), command, exitCode: 0, durationMs: clampMs(res.durationMs || 0), outputSha256: sha256(res.stdout), detail: 'Orca account list: the Claude account Orca selected on this host is signed in' };
+}
 /** Orca `agent installed --json`: whether agent p is listed. null when Orca gave no usable answer. */
 export function orcaListsAgent(res, p) {
   if (!res || res.kind !== 'exit' || res.exitCode !== 0) return null;
@@ -277,7 +295,7 @@ export function orcaListsAgent(res, p) {
  *  callback injected by tests; the CLI wires no network adapter. lookupCalls counts lookups that actually executed; with no source the
  *  model evidence is inconclusive/not-run and lookupCalls stays 0.
  *  v3.7.3: a config is normalised first (accounts.mjs normalizeConfig), so no recorded Claude account or folder is probed or written. Claude login is
- *  read with the session's CLAUDE_CONFIG_DIR, then without it. Codex without a pinned account is read in the home of the account Orca has selected:
+ *  read with the session's CLAUDE_CONFIG_DIR, then without it; when neither is signed in, Orca's record of the account it selected decides (v3.7.5). Codex without a pinned account is read in the home of the account Orca has selected:
  *  login, version and models_cache.json all come from that one folder; when it cannot be resolved the v3.7.2 path is used unchanged. Children and readers
  *  get the real values; the returned calls and every evidence text are checked as a whole, before they are shortened, and name no account (DESIGN 5). Only
  *  an account given explicitly for Codex or Antigravity is shown, in its own fields. */
@@ -321,7 +339,7 @@ export function probe(opts) {
     return orcaMemo[key];
   };
   // the account list is read first when this probe needs it, so a text of one provider cannot name an account of another
-  if (provs.some((p) => p === 'antigravity' || acctOf(p).kind !== 'global' || (p === 'codex' && !hasFx))) {
+  const learnAccounts = () => {
     let listed = null;
     const response = orca('accounts');
     try { listed = JSON.parse(response.stdout).result; } catch { /* no usable list */ }
@@ -330,7 +348,9 @@ export function probe(opts) {
       priv.ids.push(...(Array.isArray(sec.accounts) ? sec.accounts : []).map((x) => isMap(x) && x.id), sec.activeAccountId, isMap(sec.activeAccountIdsByRuntime) && sec.activeAccountIdsByRuntime.host);
     }
     hidden = privateText(priv);
-  }
+    return response;
+  };
+  if (provs.some((p) => p === 'antigravity' || acctOf(p).kind !== 'global' || (p === 'codex' && !hasFx))) learnAccounts();
   const orcaCmd = (key) => 'orca ' + ORCA[key].join(' ');
   const lookupFn = hasFx ? (opts.fixture.online ? (m) => (Object.prototype.hasOwnProperty.call(opts.fixture.online, m) ? opts.fixture.online[m] : null) : null) : opts.lookup || null;
   const out = { schemaVersion: 2, probedAt: iso(), tool: { name: TOOL.name, version: TOOL.version }, host: { platform: process.platform, node: process.version }, timeoutMs, onlineLookup: { enabled: !!opts.onlineLookup, models: [] }, providers: {}, skills: { pinCommit: opts.pin.commit, perHome: [] } };
@@ -349,7 +369,7 @@ export function probe(opts) {
     const exec = (key, args, e = env) => { const argv = [A.exe, ...args]; calls.push({ provider: p, key, argv, env: Object.fromEntries(Object.entries(e).map(([k, v]) => [k, mask(v)])) }); return launched(runner(argv, { timeoutMs, env: e, provider: p, key })); };
     const read = (key, file) => { calls.push({ provider: p, key, argv: ['read', mask(file)], env: {} }); return launched(reader(file, { provider: p, key })); };
     const dev = (id) => resolveDeveloper(id, cfg ? cfg.developerOverrides : {});
-    const cliRes = exec('cli', A.version);
+    let cliRes = exec('cli', A.version);
     // login
     let loginEv;
     if (A.auth.via === 'orca-account') loginEv = antigravityLoginFromOrca(orca('accounts'), orcaCmd('accounts'), acct);
@@ -361,6 +381,11 @@ export function probe(opts) {
         const second = loginEv.state === 'observed' ? null : evidence(exec('login', A.auth.argv, { [A.homeEnv]: null }), A.exe + ' ' + A.auth.argv.join(' '), { auth: true });
         if (second && second.state === 'observed') { loginEv = withDetail(second, 'read in the default Claude folder'); env = { [A.homeEnv]: null }; }
         else loginEv = withDetail(loginEv, 'read in the Claude folder of this session');
+      }
+      // v3.7.5: no native login, and the CLI did start: workers run with the account Orca selected, so its record decides
+      if (p === 'claude' && loginEv.state !== 'observed' && !['not-found', 'spawn-error', 'not-run'].includes(loginEv.reason)) {
+        loginEv = claudeLoginFromOrca(learnAccounts(), orcaCmd('accounts')) || loginEv;
+        cliRes = launched(cliRes); // its text was checked before the account list was known
       }
       if (active) loginEv = withDetail(loginEv, active.state === 'active' ? 'read in the Codex home of the account Orca selected' : 'read in the default Codex home (' + (active.reason || 'Orca uses the system default') + ')');
       if (acct.kind === 'orca-managed') {

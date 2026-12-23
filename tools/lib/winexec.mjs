@@ -12,6 +12,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const W = path.win32;
+/** Caller handles the Orca CLI accepts as --from (v3.7.5 wizard notice): a terminal, a structured worker or a chat session. Format only; Orca decides if it is live. */
+export const SENDER = /^(?:term_[0-9a-f-]{32,36}|structworker_[\w-]{8,100}|orca_session_id:[0-9a-f-]{36})$/i;
 export const WIN_EXTS = ['.COM', '.EXE', '.BAT', '.CMD'];
 const MAX_WRAPPER_BYTES = 4096;
 const HEAD = '@ECHO off\nGOTO start\n:find_dp0\nSET dp0=%~dp0\nEXIT /b\n:start\nSETLOCAL\nCALL :find_dp0\n';

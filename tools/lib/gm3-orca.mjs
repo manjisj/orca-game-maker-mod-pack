@@ -12,6 +12,8 @@ const VALID_DIAG = new Set([
   'recovery-ambiguous', 'recovery-state', 'duplicate-marker', 'card-task-present',
   'ambiguous-effects', 'fresh-delivery', 'not-dispatch', 'not-active',
   'evidence-pending', 'journal-guard', 'transport', 'unknown',
+  // Hotfix 2 Card A: task history attribution diagnostics. WAIT.history-source is a reason, not a detail.
+  'history-link', 'history-ambiguous', 'history-live', 'same-card', 'same-spec', 'current-link',
 ]);
 
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -269,13 +271,25 @@ export function taskRows(briefResult, fullResult, run) {
     if (has(t, 'assignee_handle') && t.assignee_handle !== null && t.assignee_handle !== undefined && !nonEmptyStr(t.assignee_handle)) {
       throw fail('WAIT.incomplete', 'task-link');
     }
+    // Hotfix 2 Card A (DESIGN 4.2): spec is hashed, never kept; parent_id must be an id or absent/null.
+    if (has(t, 'spec') && t.spec !== null && t.spec !== undefined && typeof t.spec !== 'string') {
+      throw fail('WAIT.incomplete', 'task-full');
+    }
+    if (has(t, 'parent_id') && t.parent_id !== null && t.parent_id !== undefined && !id(t.parent_id)) {
+      throw fail('WAIT.incomplete', 'task-full');
+    }
     fullMap.set(t.id, t);
   }
   if (briefMap.size !== fullMap.size) throw fail('WAIT.incomplete', 'task-link');
+  const briefRaw = new Map(briefResult.tasks.map((t) => [t.id, t]));
   const joined = new Map(), dispatchIds = new Set();
   for (const [tid, full] of fullMap) {
     const brief = briefMap.get(tid);
     if (!brief || brief.status !== full.status) throw fail('WAIT.incomplete', 'task-link');
+    const specSha256 = typeof full.spec === 'string' ? sha256(full.spec) : null;
+    const parentTaskId = full.parent_id ?? null;
+    const briefParent = briefRaw.get(tid)?.parentId;
+    if (briefParent !== undefined && briefParent !== null && briefParent !== parentTaskId) throw fail('WAIT.incomplete', 'task-link');
     if (full.display_name != null && full.display_name !== full.task_title) {
       throw fail('WAIT.incomplete', 'task-title');
     }
@@ -297,6 +311,8 @@ export function taskRows(briefResult, fullResult, run) {
         status: full.status,
         dispatchId: full.dispatch_id,
         assignee: full.assignee_handle,
+        specSha256,
+        parentTaskId,
       });
     } else {
       if (brief.dispatchId != null || brief.assignee != null) throw fail('WAIT.incomplete', 'task-link');
@@ -308,6 +324,8 @@ export function taskRows(briefResult, fullResult, run) {
         status: full.status,
         dispatchId: null,
         assignee: null,
+        specSha256,
+        parentTaskId,
       });
     }
   }
@@ -355,6 +373,9 @@ export function workerPage(r, { run, state, pageIndex = 0, prevTotal, prevCount 
     if (!isObj(row.projection) || row.projection.runId !== run || row.projection.dispatchId !== row.dispatchId || row.projection.taskId !== row.taskId) {
       throw fail('WAIT.incomplete', 'worker-row');
     }
+    // Hotfix 2 Card A (D10): projection.parent is absent, null or {taskId:<id>}.
+    const par = row.projection.parent;
+    if (par !== undefined && par !== null && (!isObj(par) || !id(par.taskId))) throw fail('WAIT.incomplete', 'worker-row');
   }
   const totalRows = prevCount + workers.length;
   if (page.hasMore === false) {
@@ -424,7 +445,10 @@ export function showInput(r, { expectedRun = null, expectedDispatch = null } = {
 
   if (reqL?.model != null && effL?.model != null && reqL.model !== effL.model) conflict = true;
   if (reqL?.effort != null && effL?.effort != null && reqL.effort !== effL.effort) conflict = true;
-  const projModel = isObj(p.provider) ? (p.provider.model ?? null) : null;
+  // Orca may report the live Antigravity model as '<model>-<effort>'. Fold only that exact effective pair; anything else stays raw.
+  const rawProjModel = isObj(p.provider) ? (p.provider.model ?? null) : null;
+  const projModel = provider === 'antigravity' && nonEmptyStr(effL?.model) && nonEmptyStr(effL?.effort) &&
+    rawProjModel === `${effL.model}-${effL.effort}` ? effL.model : rawProjModel;
   if (projModel != null && effL?.model != null && projModel !== effL.model) conflict = true;
 
   // Parent (R4-A: canonical is dispatch.followUpOf; null secondary aliases mean no separate evidence)
@@ -502,7 +526,8 @@ export function showInput(r, { expectedRun = null, expectedDispatch = null } = {
     p.resource.releaseState === 'released' &&
     p.resource.terminalState === 'released' &&
     p.liveness.verdict === 'exited' &&
-    (ob.status === 'exited' || ob.status === 'identity_changed') &&
+    // Orca 1.4.318 reports a released terminal as missing after a restart. It is no proof by itself: every durable release field above must agree.
+    (ob.status === 'exited' || ob.status === 'identity_changed' || (ob.status === 'missing' && ob.exactWorker === false)) &&
     (r.terminal === null || (isObj(r.terminal) && r.terminal.handle === H));
 
   const state = isActive ? 'ACTIVE' : isReleased ? 'RELEASED' : 'UNSETTLED';
@@ -892,21 +917,41 @@ export function acceptNotReserved(stdout, request) {
     sumPages += l.pages;
     sumRows += l.rows;
   }
-  expectedSlots.push({ index: expectedSlots.length, kind: 'task-list-full', state: null, page: null });
+  // Hotfix 2 Card A (D8, DESIGN 4.3): fullIndex = 1 + P, optional released pages follow it.
+  const fullIndex = expectedSlots.length;
+  expectedSlots.push({ index: fullIndex, kind: 'task-list-full', state: null, page: null });
+  let relPages = 0;
+  if (has(ev, 'released')) {
+    const rel = ev.released;
+    if (ev.tasks.brief === 0) return false;
+    if (!isObj(rel) || !nonNegInt(rel.total) || !nonNegInt(rel.pages) || rel.pages < 1 || rel.pages > 4 ||
+        !nonNegInt(rel.rows) || rel.rows !== rel.total) return false;
+    if (rel.total === 0 && rel.pages !== 1) return false;
+    relPages = rel.pages;
+    for (let p = 1; p <= relPages; p++) {
+      expectedSlots.push({ index: expectedSlots.length, kind: 'worker-list-released', state: 'released', page: p });
+    }
+  }
   expectedSlots.push({ index: expectedSlots.length, kind: 'task-list-brief-after', state: null, page: null });
+  if (has(ev, 'history')) {
+    const h = ev.history, keys = ['attributed', 'idleBlocked', 'importLinks', 'retainedUnrelated', 'siblings'];
+    if (!isObj(h) || !Object.keys(h).every((k) => keys.includes(k)) || !keys.every((k) => has(h, k))) return false;
+    if (!['attributed', 'idleBlocked', 'importLinks', 'retainedUnrelated'].every((k) => nonNegInt(h[k]))) return false;
+    if (h.siblings !== null && !hex64(h.siblings)) return false;
+  }
   if (ev.tasks.brief === 0 && (sumRows !== 0 || sumPages !== 5)) return false;
   if (!Array.isArray(o.reads) || !o.reads.length || !o.reads.every(hex64)) return false;
   if (!nonNegInt(ev.calls) || o.reads.length !== ev.calls) return false;
   if (has(ev, 'shows') && ev.shows !== 0) return false;
   if (ev.tasks.brief === 0) {
     if (ev.calls !== 8) return false;
-  } else if (ev.calls !== sumPages + 3) {
+  } else if (ev.calls !== sumPages + 3 + relPages) {
     return false;
   }
   if (!Array.isArray(ev.readLog) || ev.readLog.length !== o.reads.length || ev.readLog.length !== expectedSlots.length) {
     return false;
   }
-  const byStateHashes = new Map();
+  const byStateHashes = new Map(), relHashes = [];
   for (let i = 0; i < expectedSlots.length; i++) {
     const exp = expectedSlots[i];
     const entry = ev.readLog[i];
@@ -920,17 +965,20 @@ export function acceptNotReserved(stdout, request) {
       if (!byStateHashes.has(exp.state)) byStateHashes.set(exp.state, []);
       byStateHashes.get(exp.state).push(entry.sha256);
     }
+    if (exp.kind === 'worker-list-released') relHashes.push(entry.sha256);
   }
-  const briefHashes = new Set([o.reads[0], o.reads[o.reads.length - 1]]);
-  const fullHash = o.reads[o.reads.length - 2];
+  const last = o.reads.length - 1;
+  const briefHashes = new Set([o.reads[0], o.reads[last]]);
+  const fullHash = o.reads[fullIndex];
   if (briefHashes.has(fullHash)) return false;
-  for (let i = 1; i < o.reads.length - 2; i++) {
+  for (let i = 1; i < last; i++) {
     const h = o.reads[i];
-    if (briefHashes.has(h) || h === fullHash) return false;
+    if (briefHashes.has(h) || (i !== fullIndex && h === fullHash)) return false;
   }
   for (const [, stateHashes] of byStateHashes) {
     if (stateHashes.length > 1 && new Set(stateHashes).size !== stateHashes.length) return false;
   }
+  if (new Set(relHashes).size !== relHashes.length) return false;
   return true;
 }
 

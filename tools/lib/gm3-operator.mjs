@@ -10,7 +10,7 @@ import { check } from './schema-lite.mjs';
 import { planPin } from './gm3-pin.mjs';
 import { renderPlaybook } from './render.mjs';
 import { assertDispatchable, taskTitle, workerKey, normRole } from './runtime.mjs';
-import { collect,json } from './gm3-collect.mjs';
+import { collect,json,siblingIndex } from './gm3-collect.mjs';
 import {
   FILTERS, PERSISTENT_HOLDS, envelopeOk, launchInput, preJudge, hasPostShowConflict,
   mergeShown, mergeSeen, seenCheck, journalNext, startRecord, diag, codeOf, fail,
@@ -20,6 +20,9 @@ const root=fileURLToPath(new URL('../../',import.meta.url));
 const pause='기존 배정의 처리 결과를 확인 중입니다. 다시 보내지 말고 같은 요청으로 reconcile을 실행하세요.';
 const block='배정 기록이 일치하지 않습니다. 원래 작업과 배정 번호를 확인한 뒤 기록을 다시 대조하세요.';
 const noReservationMsg='대조할 예약이 없습니다.';
+const cancelledMsg='보내기 직전에 다른 카드의 기록이 바뀌어 취소했습니다. 작업은 보내지 않았습니다. 새 의도 번호로 다시 요청하세요.';
+const cancelUnfinishedMsg='보내기 전에 취소했지만 체크포인트 정리가 끝나지 않았습니다. 작업은 보내지 않았습니다. 새 작업을 준비하지 말고 같은 요청으로 reconcile을 먼저 실행하세요.';
+const cancelBlockedMsg='취소를 정리하기 전에 체크포인트가 바뀌어 멈췄습니다. 작업은 보내지 않았고 바뀐 내용도 그대로 두었습니다. 취소 뒤에 바꾼 내용을 되돌린 다음 같은 요청으로 reconcile을 실행하세요.';
 const disabled='이 배포본에서는 배정할 수 없습니다. 승인된 배포본(ACCEPTED release)에서 안내서를 다시 생성한 뒤 확인하세요.';
 const help={
   runtime:'조율자 환경 변수 ORCA_CLI_COMMAND에 신뢰할 수 있는 orca.exe의 실제 절대 경로를 설정한 뒤 다시 확인하세요.',
@@ -62,7 +65,7 @@ function readInputs(requestFile,info) {
     page.split('\n').includes('GM3PIN '+info.pin),'binding');
   const cfgBytes=fs.readFileSync(local(mode,'config.json')), cfg=json(cfgBytes);
   need(sha256(cfgBytes)===q.configSha256 && cfg.mode.id==='gm3' && cfg.install.owner==='gmmp-v3' &&
-    cfg.packVersion==='3.7.4' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
+    cfg.packVersion==='3.7.5' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
   const tpl=fs.readFileSync(path.join(root,'payload','PLAYBOOK.md'),'utf8').replace(/\r\n/g,'\n');
   need(planPin(mode,tpl)===info.pin && renderPlaybook(tpl,cfg,null,info.pin)===page,'binding');
   const session=local(worktree,q.sessionRecordDir,true), cards=local(session,'cards',true);
@@ -72,6 +75,17 @@ function readInputs(requestFile,info) {
   need(ck.cardId===q.cardId && ck.resumer.coordinatorSession===q.coordinator && spec.length &&
     sha256(spec)===q.specSha256,'revision');
   return {q,ck,cfg,spec,file:path.join(cards,q.cardId+'.checkpoint.json'),checkpoint:sha256(ckBytes),cards,ledger:path.join(cards,q.cardId+'.dispatch.json')};
+}
+// Other cards' records in the same folder (Hotfix 2 Card B). Parsing, scope and digest rules belong to siblingIndex().
+function loadSiblings({cards,q}) {
+  const own=[q.cardId+'.checkpoint.json',q.cardId+'.dispatch.json'];
+  const names=fs.readdirSync(cards).filter(n=>/\.(?:checkpoint|dispatch)\.json$/.test(n) && !own.includes(n));
+  return siblingIndex(names.map(name=>({name,bytes:fs.readFileSync(local(cards,name))})),{runId:q.runId,cardId:q.cardId});
+}
+// True when the sibling records still equal the ones this request judged, or were never read.
+function siblingsSame(input,inv) {
+  if(!inv?.siblingsDigest) return true;
+  try { return loadSiblings(input).digest===inv.siblingsDigest; } catch { return false; }
 }
 
 function priorEvents({cards,ledger,q},info) {
@@ -151,6 +165,30 @@ function answer(e,status=e.status,extra=null) {
   if(detail) out.detail=detail;
   if(extra?.checkpointStart) out.checkpointStart=extra.checkpointStart;
   return out;
+}
+// The last check failed before the launch call, so nothing was sent. Uses the existing proven-not-launched record.
+function cancelledCheckpoint({ck,q}) {
+  const next=structuredClone(ck);
+  next.startIntents.find(i=>i.intentId===q.intentId).outcome='proven-not-launched';
+  const row=next.roles.find(r=>r.intentId===q.intentId);
+  if(row) Object.assign(row,{status:'failed',start:{requestId:'local-'+q.intentId,outcome:'failed'}});
+  return next;
+}
+// True when the checkpoint already shows this cancelled intent as settled, whatever was recorded after it.
+function cancelSettled({ck,q}) {
+  const row=ck.roles.find(r=>r.intentId===q.intentId);
+  return ck.startIntents.find(i=>i.intentId===q.intentId)?.outcome==='proven-not-launched' &&
+    (q.operation!=='start' || row?.status==='failed' && row.start?.outcome==='failed');
+}
+const cancelled=e=>({...answer(e),reason:'GM3.changed',message:cancelledMsg});
+function cancel(input,record,events) {
+  need(['start','followup'].includes(input.q.operation),'changed');
+  const next=cancelledCheckpoint(input);
+  need(!check('card-checkpoint',next).length,'schema');
+  const saved=persist(input.ledger,events,{...record,status:'proven-not-launched',diagnostic:'GM3.changed',after:sha256(encode(next)),
+    observation:{runId:input.q.runId,noLaunch:true,outcome:'failed',residual:false}});
+  project(input,next);
+  return cancelled(saved);
 }
 function live(info) {
   need(info.status==='ACCEPTED release','live-disabled');
@@ -237,14 +275,14 @@ function prepare(input,events,base,old,verb) {
   return input.ck;
 }
 
-function importHistory(input,base,runner) {
+function importHistory(input,base,runner,unchanged) {
   const {ck,q,cfg}=input;
   need(ck.schemaVersion===2 && ck.roles.length>0 && ck.roles.length===ck.startIntents.length &&
     ck.roles.length<=8 && ck.started===true,'manual');
   const byId=new Map(ck.startIntents.map(i=>[i.intentId,i]));
   const byDispatch=new Map(ck.roles.map(r=>[r.start.dispatchId,r]));
   need(byId.size===ck.roles.length && byDispatch.size===ck.roles.length,'manual-duplicate');
-  const inv=collect(ck,q,runner), projected=structuredClone(ck), entries=[];
+  const inv=collect(ck,q,runner,{siblings:()=>loadSiblings(input)}), projected=structuredClone(ck), entries=[];
   const roots=[], done=new Set();
   function add(row,stack=new Set()){
     if(done.has(row.intentId))return;
@@ -281,6 +319,7 @@ function importHistory(input,base,runner) {
   const view=materialize(projected,entries,q,cfg);
   for(const [role,tip] of historyOf(view).tips)need(!ck.coordinationPolicy?.[role] ||
     ck.coordinationPolicy[role]===tip.dispatchId,'manual-pointer');
+  unchanged(inv);
   atomic(input.ledger,encode(entries.map((e,i)=>({...e,sequence:i+1}))));
   return {status:'imported',count:entries.length,message:'원본을 보존하고 검증된 이력을 대조했습니다. 표준 체크포인트와 다시 대조하세요.'};
 }
@@ -301,13 +340,14 @@ export function operator(verb,requestFile,info,runner) {
     const events=priorEvents(input,info),base=baseOf(input,info);
     if(q.operation==='import'){
       need(verb==='reconcile' && !events.length,'manual-mode');
-      return importHistory(input,base,adapter);
+      return importHistory(input,base,adapter,unchanged);
     }
-    function unchanged(){
+    function unchanged(inv){
       const now=readInputs(requestFile,info);
       need(now.checkpoint===input.checkpoint && canonical(now.q)===canonical(q) &&
         canonical(events)===canonical(priorEvents(now,info)),'changed');
       if(!runner)need(JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8')).status==='ACCEPTED release','live-disabled');
+      need(siblingsSame(input,inv),'changed');
     }
     const latest=new Map();
     for(const e of events)if(e.status!=='released'&&!e.audit)latest.set(e.key,e);
@@ -327,6 +367,18 @@ export function operator(verb,requestFile,info,runner) {
         need(historyOf(restored).nodes.has(old.dispatchId),'unbound');
         return answer(finish(input,old,events));
       }
+      if(old.status==='proven-not-launched' && old.diagnostic==='GM3.changed') {
+        if(!cancelSettled(input)) {   // the request stopped between the ledger and the checkpoint
+          if(input.checkpoint!==old.checkpoint)
+            return {status:'BLOCK',reason:'GM3.changed',intentId:q.intentId,message:cancelBlockedMsg};
+          const next=cancelledCheckpoint(input);
+          need(sha256(encode(next))===old.after,'projection');
+          if(verb==='check')
+            return {status:'BLOCK',reason:'GM3.commit-required',next:'reconcile',intentId:q.intentId,message:cancelUnfinishedMsg};
+          project(input,next);
+        }
+        return cancelled(old);
+      }
       if(old.status==='mismatch-stop'||old.status==='proven-not-launched')return answer(old);
       if(settled && events.some(e=>e.status==='mismatch-stop' && normRole(e.role).role===normRole(q.role).role))
         throw Error('GM3.paused');
@@ -345,12 +397,12 @@ export function operator(verb,requestFile,info,runner) {
       const view=materialize(input.ck,events,q,cfg);
       let inv;
       try {
-        inv=collect(view,q,adapter,{recovery:false});
+        inv=collect(view,q,adapter,{recovery:false,siblings:()=>loadSiblings(input)});
       } catch(err) {
         if(err.message==='WAIT.duplicate-task') throw fail('GM3.no-reservation','card-task-present');
         throw err;
       }
-      unchanged();
+      unchanged(inv);
       const ev=inv.evidence;
       const evOk=inv.format==='NEW' && ev?.format==='NEW' && ev.fullRead===true &&
         ev.tasks.brief===ev.tasks.full && ev.tasks.full===ev.tasks.after &&
@@ -377,8 +429,9 @@ export function operator(verb,requestFile,info,runner) {
     if(tip?.effortStatus===label)reference=answer(tip);
     if(settled && !h.nodes.has(old.dispatchId))throw Error('GM3.unbound');
     const inspect=settled?{...q,inspect:old.dispatchId,operation:'audit',intentId:'audit'}:q;
-    const inv=collect(view,inspect,adapter,{recovery});
-    unchanged();
+    const inv=collect(view,inspect,adapter,{recovery,siblings:()=>loadSiblings(input)});
+    const pre=recovery||settled?null:inv;   // null: the launch already happened in an earlier request
+    unchanged(pre);
     for(const [dispatchId,d] of inv.shows){
       const e=h.nodes.get(dispatchId);
       if(!e)continue;
@@ -414,7 +467,7 @@ export function operator(verb,requestFile,info,runner) {
     if(verb==='check')return reference?answer(tip,'eligible'):{status:'eligible',intentId:q.intentId};
     if(old?.status==='prepared')prepare(input,events,base,old,'run');
     if(old?.status==='prepared' && verb==='reconcile')return {status:'WAIT',reason:'GM3.prepared',message:'예약 전입니다. 원래 요청만 실행하세요.'};
-    unchanged();
+    unchanged(pre);
     base.judge=decision.judge;
     if(child&&!old)prepare(input,events,base,null,'run');
     const {tier,cell,judge,before,at}=decision;
@@ -514,6 +567,7 @@ export function operator(verb,requestFile,info,runner) {
       // NEW fresh launch (start / followup)
       const args=effect(q,decision,cfg,inv);
       unchanged();
+      if(!siblingsSame(input,inv)) return cancel(input,{...recBase,reads:[...inv.hashes],deliveryId},events);
       let parsed=null;
       try {
         const raw=adapter(args,{input:q.operation==='reconnect'?undefined:spec,timeout:30000,maxBuffer:2097152});

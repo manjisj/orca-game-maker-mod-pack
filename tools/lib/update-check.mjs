@@ -1,5 +1,7 @@
 // v3.7 read-only release check (PLAN-r6 section 1). One GET to the fixed GitHub endpoint; nothing is downloaded, written or launched.
 // The transport is injectable for tests only (embedded opts); there is no URL override.
+import fs from 'node:fs';
+import path from 'node:path';
 export const RELEASE_API = 'https://api.github.com/repos/manjisj/orca-game-maker-mod-pack/releases/latest';
 export const RELEASES_URL = 'https://github.com/manjisj/orca-game-maker-mod-pack/releases';
 export const MAX_BODY = 262144;
@@ -40,6 +42,15 @@ export function classify(current, rel) {
   if (c === 0) return { state: 'current', latest: v, url };
   if (c < 0) return { state: 'ahead', latest: v, url };
   return { state: cmpNum(latest.nums[0], cur.nums[0]) > 0 ? 'major' : 'available', latest: v, url };
+}
+/** Standard install: this folder holds the release manifest of exactly this version (a regular file, not a link). Read-only; the caller checks .git first. */
+export function isReleasePack(root, version) {
+  try {
+    const p = path.join(root, 'manifest.json'), st = fs.lstatSync(p);
+    if (!st.isFile() || st.size > 65536) return false;
+    const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return typeof version === 'string' && version.length > 0 && m.tool === 'gmmp-v3' && m.version === version && Array.isArray(m.files);
+  } catch { return false; }
 }
 const failed = (reason, extra = {}) => ({ state: 'failed', reason, ...extra });
 /** One bounded request. Never throws; every outcome is a state object. */

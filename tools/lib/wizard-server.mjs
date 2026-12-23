@@ -12,7 +12,7 @@ import * as engine from './engine.mjs';
 import { readLiveSkillCatalog } from './pin.mjs';
 import { renumberTrackIds, secondaryRows } from './tracks.mjs';
 import * as upd from './update-check.mjs';
-import { spawnCliSync, driveAbs } from './winexec.mjs';
+import { spawnCliSync, driveAbs, SENDER } from './winexec.mjs';
 import { convertedFinding, mergePins } from './accounts.mjs';
 
 // Orca CLI launch: on Windows resolved by winexec.mjs (PATH x PATHEXT, no current directory, npm wrappers run directly, other wrappers skipped)
@@ -21,6 +21,200 @@ const presets={balanced:'균형형',economy:'절약형','max-performance':'최�
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const ok=(status,data,findings=[])=>({status,exitCode:0,findings,data});
 const failure=(r)=>({status:r.packError?'ERROR':'USAGE',exitCode:r.packError?70:64,findings:[r.packError??{class:'ERROR',code:r.code??'E00.usage',message:r.usage}],data:null});
+// v3.7.5 wizard texts. The page shows f.ko (KR) or f.en (EN, only when the message itself carries Korean) and falls back to f.message.
+// Added while a response is written, so the engine, the CLI, sealed plans and f.message never change. Never throws.
+const NAMES=new Map(Object.entries({implementation:'구현',planning:'기획',art:'아트',owner:'담당',stageReviewer:'단계 검수',finalQa:'최종 QA',artCorrection:'2D 아트 보정',
+  primary:'기본',backup:'백업',claude:'Claude',codex:'Codex',antigravity:'Antigravity'}));
+const nm=v=>NAMES.get(v)??String(v??'');
+const REPROBE=' 1단계의 모델 다시 확인을 눌러 주세요.';
+const KO=new Map(Object.entries({
+  'B1':x=>x.p+': 이 PC에서 확인한 기록이 없습니다.'+REPROBE,
+  'B1.cli':x=>x.p+(x.m.endsWith('missing')?': 프로그램이 설치되어 있지 않습니다. 설치한 뒤':': 프로그램 설치 여부를 확인하지 못했습니다. 실행되는지 확인한 뒤')+REPROBE,
+  'B1.login':x=>x.p+(x.m.endsWith('missing')?': 로그인이 필요합니다. 터미널에서 로그인한 뒤':': 로그인 상태를 확인하지 못했습니다. 로그인되어 있는지 확인한 뒤')+REPROBE,
+  'B1.account':x=>x.p+': 확인한 계정이 이 설정의 계정과 다릅니다. 사용할 계정으로 로그인한 뒤'+REPROBE,
+  'B2':'선택한 모델을 사용할 수 없습니다. 2단계에서 모델과 강도를 확인해 주세요.',
+  'B2.pool-empty':x=>x.p+': 사용할 수 있는 모델이 없습니다. 2단계에서 모델을 1개 이상 켜 주세요.',
+  'B2.pool-unranked':x=>x.p+': 켜 둔 모델이 모두 추천 순위에 없어 자동으로 배정할 수 없습니다. 2단계에서 다른 모델을 켜거나 3단계에서 직접 지정해 주세요.',
+  'B2.pool-range':x=>x.at+'배정이 2단계에서 켠 모델·강도 범위를 벗어났습니다. 다른 모델이나 강도를 골라 주세요.',
+  'B2.backup-cap':x=>x.at+'상한 안에서 쓸 수 있는 모델이 없습니다. 4단계에서 상한을 올리거나 백업 회사를 바꿔 주세요.',
+  'B3':x=>x.at+'필요한 기능을 이 회사의 도구에서 찾지 못했습니다. 3단계에서 다른 회사를 골라 주세요.',
+  'B3.router':'router 스킬을 찾을 수 없습니다. 5단계에서 router를 켜고 1단계에서 스킬 팩 설치 상태를 확인해 주세요.',
+  'B4':'모드 폴더에 GMMP가 만들지 않은 항목이 있어 덮어쓰지 않고 멈췄습니다. 1단계에서 다른 모드 ID를 쓰거나 폴더를 확인해 주세요.',
+  'B4.entry-foreign':'모드 입구 스킬 자리에 다른 항목이 있습니다. 그 항목을 다른 곳으로 옮긴 뒤 미리보기를 새로고침해 주세요.',
+  'B4.gm3-pack':'배포본 검증에 실패했습니다. 승인된 배포본의 위치와 무결성을 확인해 주세요.',
+  'B4.mode-id-collision':'같은 모드 ID를 이미 다른 모드가 쓰고 있습니다. 1단계에서 모드 ID를 바꿔 주세요.',
+  'B4.mode-skill-foreign':'모드 폴더 안의 스킬 파일이 GMMP가 쓴 파일이 아닙니다. 내용을 바꾸지 말고 모드 폴더 밖으로 옮긴 뒤 미리보기를 새로고침해 주세요.',
+  'B4.mode-skill-link':'모드 폴더 안의 스킬 자리에 링크나 다른 항목이 있습니다. 공유 폴더는 그대로 두고 그 항목만 모드 폴더 밖으로 옮긴 뒤 미리보기를 새로고침해 주세요.',
+  'B4.reserved-name':'이 모드 ID는 기본 스킬 이름과 겹칩니다. 1단계에서 다른 모드 ID를 입력해 주세요.',
+  'B4.trigger-collision':'같은 호출어를 다른 모드가 쓰고 있습니다. 1단계에서 호출어를 바꿔 주세요.',
+  'B5':'설치 계획이 승인한 내용과 맞지 않아 적용하지 않았습니다. 미리보기를 새로고침해 주세요.',
+  'E00':'설정 파일의 형식이 맞지 않습니다. 기존 설정으로 되돌리거나 마법사를 다시 열어 주세요.',
+  'E00.config-version':'예전 버전의 설정이라 그대로 쓸 수 없습니다. 새 설정으로 다시 만들어 주세요.',
+  'E00.observations-schema':'도구 확인 기록의 형식이 맞지 않습니다.'+REPROBE,
+  'E01':'설정에 없는 회사를 가리키는 항목이 있습니다. 1단계의 회사 선택과 3단계의 담당을 확인해 주세요.',
+  'E01.backup-self':'기본 회사와 백업 회사가 같습니다. 서로 다른 회사를 골라 주세요.',
+  'E01.track-id':'추가 트랙의 ID가 겹치거나 쓸 수 없는 이름입니다. 3단계에서 트랙을 지우고 다시 추가해 주세요.',
+  'E02':'비어 있는 모델 배정이 있습니다. 3단계에서 모델과 강도를 지정해 주세요.',
+  'E02.pool-duplicate':x=>x.p+': 같은 모델이 두 번 들어 있습니다. 2단계에서 모델 선택을 확인해 주세요.',
+  'E05':x=>x.at+'보조 도구의 회사가 담당 또는 백업 회사와 같습니다. 다른 회사를 골라 주세요.',
+  'E06':'아트 보정 모델이 아트 담당 모델과 같습니다. 새 세션으로 나눠 실행합니다.',
+  'E07':'스킬 폴더 경로를 사용할 수 없습니다. 5단계에서 폴더 경로를 확인해 주세요.',
+  'E07.managed-account':'스킬 폴더에 연결된 계정이 설정의 계정과 다릅니다. 5단계에서 폴더를 확인해 주세요.',
+  'E08':'선택한 외부 스킬 중 목록에 없는 것이 있습니다. 5단계에서 스킬 선택을 확인해 주세요.',
+  'E08.pin-sha':'외부 스킬 목록 확인 번호가 배포판과 다릅니다. 마법사를 다시 열어 주세요.',
+  'E09':'선택한 게임 엔진의 스킬이 목록에 없습니다. 스킬 팩 상태를 확인해 주세요.',
+  'E10':'만들어질 지침 파일이 최대 크기를 넘습니다. 추가 트랙이나 개인 스킬을 줄여 주세요.',
+  'E11':'지침 파일의 문자 형식이 맞지 않습니다. 배포판을 다시 받아 주세요.',
+  'E13':'모드 파일 자리에 폴더나 링크 같은 다른 항목이 있습니다. 그 항목을 옮긴 뒤 미리보기를 새로고침해 주세요.',
+  'E14':'추천 순위에 직접 넣은 모델 정보가 맞지 않습니다. 기존 설정으로 되돌리거나 모델을 다시 골라 주세요.',
+  'E15':'배포판 파일이 손상되었습니다. 배포판을 다시 받아 주세요.',
+  'E17':'백업을 직접 지정한 칸이 지금 설정과 맞지 않습니다. 4단계에서 백업 설정을 확인해 주세요.',
+  'E18':'일괄 규칙을 이해하지 못했습니다. 예: 담당 백업 상한 = 높음',
+  'E18.rule-no-match':'일괄 규칙에 맞는 백업 칸이 없습니다. 분야나 난이도 조건을 확인해 주세요.',
+  'E18.rule-target':'일괄 규칙은 백업 칸에만 쓸 수 있습니다. 규칙의 대상을 확인해 주세요.',
+  'E18.rule-model-unknown':'일괄 규칙의 모델을 찾지 못했습니다. 2단계에서 켠 모델 이름을 써 주세요.',
+  'E18.rule-model-ambiguous':'일괄 규칙의 모델 이름이 여러 모델과 맞습니다. 모델 이름을 더 자세히 써 주세요.',
+  'E20':'다른 설치나 복구 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
+  'E20.stale-lock':'중단된 설치 작업의 잠금이 남아 있습니다. 에이전트 세션에 복구를 맡겨 주세요.',
+  'E21':'끝나지 않은 이전 설치 기록이 있습니다. 먼저 되돌리기를 실행해야 합니다. 에이전트 세션에 복구를 맡겨 주세요.',
+  'E22':'이전 설치 기록을 읽을 수 없습니다. 파일을 지우지 말고 에이전트 세션에 복구를 맡겨 주세요.',
+  'E30':'미리보기 이후 설정이나 폴더가 바뀌어 적용하지 않았습니다. 미리보기를 새로고침해 주세요.',
+  'E31':'설치용 임시 파일이 승인한 내용과 달라 적용하지 않았습니다. 미리보기를 새로고침해 주세요.',
+  'E40':'되돌리는 중 다른 작업이 바꾼 항목을 발견해 그대로 보존했습니다. 에이전트 세션에 확인을 맡겨 주세요.',
+  'E41':'설치 중 오류가 나서 이전 상태로 되돌렸습니다. 다른 프로그램이 폴더를 쓰고 있지 않은지 확인한 뒤 다시 시도해 주세요.',
+  'E41.failure':'설치 중 오류가 발생했습니다. 아래 복구 안내를 함께 확인해 주세요.',
+  'E42':x=>'파일을 읽거나 쓰지 못했습니다'+x.os+'. 다른 프로그램이 파일을 쓰고 있지 않은지 확인한 뒤 다시 시도해 주세요.',
+  'E43':'되돌리기를 끝내지 못했습니다. 파일을 직접 지우지 말고 에이전트 세션에 복구를 맡겨 주세요.',
+  'E60':'화면과 마법사의 연결 정보가 맞지 않습니다. 마법사를 다시 열어 주세요.',
+  'E60.closing':'마법사가 종료되는 중입니다. 필요하면 다시 열어 주세요.',
+  'E60.request':'입력한 값을 처리할 수 없습니다. 값을 확인한 뒤 다시 시도해 주세요.',
+  'E61':'요청을 처리하지 못했습니다. 미리보기를 새로고침해 주세요.',
+  'E61.approve':'승인 정보가 이 계획과 맞지 않아 설치하지 않았습니다. 미리보기를 새로고침해 주세요.',
+  'E61.display-mismatch':'화면에 표시된 내용이 이 계획과 맞지 않아 설치를 막았습니다. 미리보기를 새로고침해 주세요.',
+  'E61.install-busy':'설치가 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
+  'E61.plan-consumed':'이미 사용한 계획입니다. 미리보기를 새로고침해 주세요.',
+  'E61.plan-not-ready':'해결할 오류가 남아 있어 설치할 수 없습니다. 빨간 항목을 먼저 해결해 주세요.',
+  'E61.plan-superseded':'더 새로운 미리보기가 있습니다. 미리보기를 새로고침해 주세요.',
+  'E61.plan-tampered':'임시 계획 파일이 바뀌어 설치하지 않았습니다. 미리보기를 새로고침해 주세요.',
+  'E61.refresh-busy':'모델을 다시 확인하는 중입니다. 끝난 뒤 다시 시도해 주세요.',
+  'E61.staging-acl':'임시 폴더의 접근 권한을 설정하지 못했습니다. 폴더 권한을 확인한 뒤 다시 시도해 주세요.',
+  'E61.staging-scope':'임시 폴더로 쓸 수 있는 위치를 찾지 못했습니다. 마법사를 다시 열어 주세요.',
+  'E62':'스킬 팩 정보가 바뀌었습니다. 버전을 다시 확인한 뒤 시도해 주세요.',
+  'E63':'업데이트 정보가 바뀌었습니다. 다시 확인을 누른 뒤 시도해 주세요.',
+  'E63.update-no-git':'이 폴더는 git으로 받은 폴더가 아니어서 여기서 바로 업데이트할 수 없습니다.',
+  'E64':'다시 확인하지 못했습니다. 기존 정보와 설치 계획은 그대로입니다. 잠시 뒤 다시 시도해 주세요.',
+  'E99':'마법사 내부 오류가 발생했습니다. 마법사를 다시 열어 주세요.',
+  'I03':x=>x.at+'최종 QA는 정해진 난이도에서만 실행됩니다.',
+  'I04':x=>x.at+'최종 QA가 비어 있어 단계 검수 담당이 새 세션으로 대신합니다.',
+  'I05':'2D 아트 보정을 쓰지 않습니다. 필요한 때에 진행 여부를 묻습니다.',
+  'I06':x=>x.p+': 켜 둔 모델 중 이 PC에서 확인하지 못한 것이 있습니다: '+x.list,
+  'I07':'설정 파일의 자동 계산 값은 쓰지 않고 다시 계산했습니다.',
+  'I08':x=>x.p+': 추천 순위에 없어 꺼 둔 모델이 있습니다: '+x.list,
+  'I10':'진행 지침이 권장 크기에 맞게 정리되었습니다. 설치에는 영향이 없습니다.',
+  'I11':'백업 설정(상한·직접 지정)이 적용되었습니다.',
+  'I20':'다른 파일이 들어 있는 폴더는 지우지 않고 남겨 두었습니다.',
+  'I21':'다른 모드가 함께 쓰는 링크는 남겨 두었습니다.',
+  'I22':'선택한 개인·시스템 스킬의 적용 상태입니다. 자세한 내용은 설치 상세 내역에 있습니다.',
+  'I22.skill-limited':'이 Claude 세션 폴더에만 있는 스킬이 있습니다. 이름만 안내하고 연결하지 않습니다.',
+  'I22.skill-system':'선택한 스킬은 시스템 스킬이라 시스템 스킬 스위치를 따릅니다.',
+  'I23':x=>x.m,
+  'I30':'설치는 끝났지만 임시 파일 일부를 지우지 못했습니다.',
+  'I61':'일부 이전 임시 파일을 정리하지 못했습니다. 설치에는 영향이 없습니다.',
+  'I64':'일부 정보를 확인하지 못했습니다.',
+  'I64.claude-settings-missing':'Claude 설정 파일이 없어 기본 모델만 확인했습니다.',
+  'W1':x=>x.at+(x.at?'':x.p+': ')+'도구 권한을 직접 확인하지 못했습니다. 설치는 할 수 있습니다.',
+  'W2':'개발사가 겹치는 역할이 있어 새 세션으로 나눠 실행합니다.',
+  'W2.overlap':x=>x.at+'다른 역할과 개발사가 겹쳐 새 세션으로 나눠 실행합니다.',
+  'W2.unknown':'개발사를 알 수 없는 모델이 있어 새 세션으로 나눠 실행합니다.',
+  'W2.single-vendor':'모든 역할이 같은 개발사 모델이라 새 세션으로 나눠 실행합니다.',
+  'W2.art-two-maker':'아트 담당과 보정의 개발사가 달라 독립 검수를 새 세션으로 진행합니다.',
+  'W2.correction-developer':'아트 보정과 아트 담당의 개발사가 같아 새 세션으로 나눠 실행합니다.',
+  'W3':x=>x.at+'백업 회사가 없는 역할이 있습니다. 한도에 걸리면 기다려야 할 수 있습니다.',
+  'W4':'스킬 폴더에 확인할 항목이 있습니다. 기존 항목은 바꾸지 않습니다.',
+  'W4.missing':'외부 스킬 일부가 스킬 폴더에 없습니다.',
+  'W4.foreign':'스킬 자리에 다른 항목이 있어 그대로 두었습니다.',
+  'W4.drift':'설치된 스킬이 기준 버전과 다릅니다.',
+  'W4.drift-inconclusive':'설치된 스킬을 읽지 못해 기준 버전과 비교하지 못했습니다.',
+  'W4.skill-lock':'스킬 설치 기록을 확인하지 못해 관련 링크를 그대로 두었습니다.',
+  'W4.skill-missing':'선택한 개인 스킬을 폴더에서 찾지 못했습니다.',
+  'W4.skill-name':'모드 스킬과 이름이 같은 스킬은 연결하지 않습니다. 쓰려면 스킬 폴더 이름을 바꿔 주세요.',
+  'W4.skill-root':'추가한 스킬 폴더 일부를 읽지 못했습니다. 5단계에서 경로를 확인해 주세요.',
+  'W5':'권장 범위를 벗어난 항목이 있습니다. 설치는 할 수 있습니다.',
+  'W5.extra-pool':'추가 트랙의 모델이 2단계에서 켠 범위를 벗어났습니다. 설치는 할 수 있습니다.',
+  'W5.unregistered':x=>x.p+': 추천 순위에 없는 모델은 자동 배정에서 빠집니다: '+x.list,
+  'W5.playbook-bytes':'진행 지침이 권장 크기보다 큽니다. 설치는 진행됩니다. 추가 트랙의 이름과 범위 문구를 줄여 주세요.',
+  'W5.playbook-shortened':'진행 지침이 길어 추가 트랙 설명을 줄였습니다. 개인 스킬이나 추가 트랙을 줄이면 모두 표시됩니다.',
+  'W5.skill-bytes':'작업자용 스킬이 권장 크기보다 큽니다. 설치는 진행됩니다. 필요 없는 개인·시스템 스킬을 꺼 주세요.'
+}));
+const BILINGUAL=new Set(['B1.account','B3.router','B4.mode-skill-foreign','B4.mode-skill-link','E22.journal-unreadable','W4.skill-lock','W5.playbook-bytes','W5.skill-bytes']);
+const EN_ONLY=new Map([['B4.gm3-pack','Release verification failed. Check the location and integrity of the approved release.'],
+  ['I23.claude-account-converted','The fixed Claude account was removed. Workers run with the account Orca selects. Links in the previous account folder are left as they are.']]);
+export function findingKo(f){
+  const code=String(f.code),m=String(f.message??'').split(/[\r\n]/)[0].slice(0,300);
+  const t=KO.get(code)??KO.get(code.split('.')[0]);
+  if(t===undefined)return '확인이 필요한 항목입니다.'+(m&&m!==code?' 원문: '+m:'');
+  if(typeof t==='string')return t;
+  const tail=m.indexOf(': ',m.indexOf(':')+1),os=/\bE[A-Z]{3,}\b/.exec(m);
+  const at=[f.track,f.role,Array.isArray(f.tiers)?f.tiers.join('·'):'',f.route].filter(Boolean).map(nm).join(' ');
+  return t({m,p:nm(/^[\w-]+(?=:)/.exec(m)?.[0]??'AI 도구'),at:at&&at+': ',list:m.slice(tail<0?m.indexOf(':')+1:tail+2).trim(),os:os?' ('+os[0]+')':''});
+}
+function localized(f){
+  if(!object(f)||typeof f.code!=='string')return f;
+  const cut=BILINGUAL.has(f.code)?String(f.message).search(/ \/ (?=[가-힣])/):-1,en=EN_ONLY.get(f.code)??(cut>0?f.message.slice(0,cut):undefined);
+  return {...f,ko:findingKo(f),...(en?{en}:{})};
+}
+// v3.7.5 display order of model ids: the provider's own family, then version (new to old), tier (strong to weak), name. Never used for a pick:
+// catalogModels keeps the ladder order because the page's tCf() picks by it.
+const FAMILY={claude:'claude',codex:'gpt',antigravity:'gemini'};
+const TIER=['haiku','sonnet','opus','fable','luna','terra','sol','astra','carbon','hydrogen','neon'];
+export function displayOrder(provider,ids){
+  const key=id=>{
+    const w=String(id).toLowerCase().split('-'),v=w.filter(x=>/^\d{1,3}(\.\d{1,3})*$/.test(x)).flatMap(x=>x.split('.').map(Number));
+    return {id:String(id),own:w[0]===(Object.hasOwn(FAMILY,provider)?FAMILY[provider]:w[0])?0:1,v,tier:Math.max(...w.map(x=>TIER.indexOf(x)))};
+  };
+  const cmp=(a,b)=>{
+    if(a.own!==b.own)return a.own-b.own;
+    for(let i=0;i<Math.max(a.v.length,b.v.length);i++){const d=(b.v[i]??-1)-(a.v[i]??-1);if(d)return d;}
+    return b.tier-a.tier||(a.id<b.id?-1:a.id>b.id?1:0);
+  };
+  return [...new Set(ids)].map(key).sort(cmp).map(x=>x.id);
+}
+// v3.7.5 sender of the post-install notice: only the identity this process inherited from Orca, or the caller's own --from. An empty result means
+// nothing is sent: without --from the Orca CLI may resolve the only terminal of the folder, which is another pane.
+export function noticeSender(env,from){
+  const id=(env.ORCA_AGENT_SESSION_ID||env.ORCA_SESSION_ID||'').trim(),own=[id&&'orca_session_id:'+id,(env.ORCA_TERMINAL_HANDLE||'').trim()].filter(v=>SENDER.test(v));
+  if(from!==undefined)return SENDER.test(from)&&(!own.length||own.includes(from))?from:'';
+  return own[0]??'';
+}
+// the caller's own address, never a target of its own notice: the inherited session, else the sender accepted above
+export function ownAddress(env,from){
+  return ((env.ORCA_AGENT_SESSION_ID||env.ORCA_SESSION_ID||'').trim()||noticeSender(env,from).replace(/^orca_session_id:/i,'')).toLowerCase();
+}
+const NO_SENDER=/^(?:no_active_sender_terminal|consumer_fenced|terminal_handle_stale|terminal_gone|terminal_not_found|runtime_source_\w+)$/;
+function sendCode(r){
+  let c;
+  try{c=JSON.parse(r.stdout).error?.code;}catch{}
+  c??=/^error: (\w+):/m.exec(r.stderr||'')?.[1]??r.error?.code;
+  return /^\w{1,60}$/.test(c??'')?String(c).toLowerCase():'unknown';
+}
+function noticeText({modeId,sent,failed,external,subject,body}){
+  const names=sent.map(x=>x.name+(x.messageId?' ('+x.messageId+')':'')).join(', '),n=failed.length,code=failed[0]?.error;
+  const to=failed.map(x=>x.addr).filter(v=>/^[\w:.-]{1,200}$/.test(v));
+  const ko=[],en=[];
+  if(sent.length){ko.push(sent.length+'개 세션에 발송 완료: '+names);en.push('Sent to '+sent.length+' session(s): '+names);}
+  if(external){
+    ko.push('이 마법사에는 보내는 쪽으로 쓸 Orca 세션이 없어 알림을 직접 보낼 수 없습니다. 설치는 정상적으로 끝났습니다. 아래 문구를 복사해 Orca 대화창에 붙여 넣으면 그 세션이 대신 보냅니다.');
+    en.push('This wizard has no Orca session of its own to send from, so it cannot send the notice. The installation is complete. Copy the text below into an Orca chat and that session will send it for you.');
+  }else if(n){
+    ko.push(n+'곳은 전달을 확인하지 못했습니다 ('+code+'). 아래 문구를 복사해 Orca 대화창에 붙여 넣으면 그 세션이 대신 보냅니다.');
+    en.push('Delivery to '+n+' session(s) could not be confirmed ('+code+'). Copy the text below into an Orca chat and that session will send it for you.');
+  }
+  if(!ko.length){ko.push('현재 열려 있는 다른 '+modeId+' 대화 세션이 없습니다.');en.push('No other open '+modeId+' sessions found.');}
+  const data='\n\nto:\n'+to.join('\n')+'\n\nsubject:\n'+subject+'\n\nbody:\n'+body;
+  return {note:{ko:ko.join(' '),en:en.join(' ')},copy:to.length?{
+    ko:'Orca에 열린 '+modeId+' 세션에 업데이트 알림을 보내 줘. 아래 to의 주소마다 orca orchestration send --type status를 한 번씩 실행하고 subject와 body는 그대로 써 줘. 보내는 쪽은 지금 이 세션이어야 하니 --from에 다른 창의 핸들을 넣지 마. 실패한 주소는 다시 보내지 말고 알려 줘.'+data,
+    en:'Send an update notice to the open '+modeId+' sessions in Orca. For each address under to, run orca orchestration send --type status once and use the subject and body as they are. The sender must be this session, so never pass another pane\'s handle to --from. Do not retry an address that fails; report it to me.'+data}:null};
+}
 const domain=(code,message)=>failure(code==='E61.staging-scope'?{usage:message,code}:{packError:{code,class:'ERROR',message}});
 const refuse=(httpCode,code,allow)=>{throw Object.assign(Error(code),{httpCode,code,allow});};
 const requireShape=v=>{if(!v)refuse(400,'E60.request');};
@@ -165,11 +359,13 @@ function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins
     }
     return [p,list];
   }));
+  // v3.7.5: display order only (step 2); a superset of what the page shows, which filters it
+  const modelOrder=Object.fromEntries(Object.entries(catalogModels).map(([p,list])=>[p,displayOrder(p,[...list,...(draft?.providers?.[p]?.allowedPool??[])].map(m=>m.model).concat((base.O.providers[p]?.models??[]).map(m=>m.id)))]));
   // v3.7.3: the pins the loaded config recorded stay in this process; the scan uses them to leave out what would name the account
   const cat=readLiveSkillCatalog(pl.pin,{orcaHome,extraRoots:scanRoots??draft?.externalSkills?.extraRoots,pins});
   const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
   const data={draft,existingConfig:draft,renumberedTracks,mode,upgrade,
-    observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
+    observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,modelOrder,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
     pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
     presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft}),converted).evaluation:null};
   return data;
@@ -205,11 +401,13 @@ export async function createWizardServer(opts){
   // v3.7 update check (PLAN-r6 1-2): on only when the CLI passes updateCheck:true (embedded tests may pass {transport,hasGit,timeoutMs}); read-only
   const updOn=opts.updateCheck===true||object(opts.updateCheck),updT=object(opts.updateCheck)?opts.updateCheck:{},updCtl=new AbortController();
   const hasGit=()=>typeof updT.hasGit==='function'?updT.hasGit()===true:typeof updT.hasGit==='boolean'?updT.hasGit:fs.existsSync(path.join(io.TOOL_ROOT,'.git'));
+  const isPack=()=>typeof updT.isPack==='function'?updT.isPack()===true:typeof updT.isPack==='boolean'?updT.isPack:upd.isReleasePack(io.TOOL_ROOT,io.TOOL.version);
+  const updMode=()=>hasGit()?'git':isPack()?'pack':null; // git checkout, standard (non-git) release folder, or neither (link only)
   let updLast=updOn?null:{state:'off'},updFlight=null;
   function updateCheck(){
     if(!updOn)return Promise.resolve(ok('UPDATE',updLast));
     updFlight??=upd.checkLatest({current:io.TOOL.version,transport:updT.transport,timeoutMs:updT.timeoutMs,signal:updCtl.signal})
-      .then(r=>{updLast={...r,git:(r.state==='available'||r.state==='major')&&hasGit()};return updLast;},()=>(updLast={state:'failed',reason:'network',git:false}))
+      .then(r=>{const m=r.state==='available'||r.state==='major'?updMode():null;updLast={...r,git:m==='git',...(m==='pack'?{pack:true}:{})};return updLast;},()=>(updLast={state:'failed',reason:'network',git:false}))
       .finally(()=>{updFlight=null;});
     return updFlight.then(d=>ok('UPDATE',d));
   }
@@ -378,7 +576,7 @@ export async function createWizardServer(opts){
     if(ps.error||ps.status!==0)return {orcaBin,sessions:[],error:ps.error?.message||(ps.stderr||'orca worktree ps failed').trim()};
     let wts=[];
     try{wts=JSON.parse(ps.stdout).result?.worktrees||[];}catch{return {orcaBin,sessions:[],error:'invalid worktree ps json'};}
-    const selfId=(process.env.ORCA_SESSION_ID||'').toLowerCase(),mid=modeId.toLowerCase(),targets=[];
+    const selfId=ownAddress(opts.senderEnv??process.env,opts.from),mid=modeId.toLowerCase(),targets=[];
     for(const wt of wts)for(const ag of wt.agents||[]){
       const nm=String(ag.conversationName||''),addr=String(ag.address||'');
       if(!addr||addr.startsWith('term_')||/^Orca orchestration brief /i.test(nm)||/일일 점검|daily check/i.test(nm))continue;
@@ -401,10 +599,13 @@ export async function createWizardServer(opts){
     if(name==='notify-sessions'){
       requireShape(keys(b,['modeId','txId','dryRun'])&&typeof b.modeId==='string'&&/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.modeId)&&(!('txId'in b)||typeof b.txId==='string')&&(!('dryRun'in b)||typeof b.dryRun==='boolean'));
       const {orcaBin,sessions:targets,error}=discoverModeSessions(b.modeId);
-      if(error)return ok('NOTIFIED',{sessions:[],sent:[],failed:[{addr:'orca',error}],dryRun:!!b.dryRun});
+      if(error)return ok('NOTIFIED',{sessions:[],sent:[],failed:[{addr:'orca',error:'orca_unavailable'}],dryRun:!!b.dryRun,copy:null,note:{
+        ko:'Orca에서 열린 세션 목록을 가져오지 못했습니다. Orca가 켜져 있는지 확인한 뒤 다시 눌러 주세요. 설치는 정상적으로 끝났습니다.',
+        en:'Could not read the open sessions from Orca. Check that Orca is running and try again. The installation is complete.'}});
       if(b.dryRun)return ok('NOTIFIED',{sessions:targets,sent:[],failed:[],dryRun:true});
       const modeDir=path.join(opts.orcaHome,b.modeId).replace(/\\/g,'/');
       const bkDir=b.txId?path.join(opts.orcaHome,'.backups',b.modeId,b.txId,b.modeId).replace(/\\/g,'/'):'';
+      const subject=b.modeId+' mode updated to GMMP v'+io.TOOL.version,from=noticeSender(opts.senderEnv??process.env,opts.from);
       const body=[
         b.modeId+' mode configuration and PLAYBOOK were updated to GMMP v'+io.TOOL.version+'.',
         'Re-read '+b.modeId+' config.json and PLAYBOOK.md on your next '+b.modeId+' action.',
@@ -413,14 +614,17 @@ export async function createWizardServer(opts){
         'Do not interrupt in-flight work. This notice is informational only and grants no approval for new implementation, restart, reassignment, or testing.'
       ].join('\n');
       const sent=[],failed=[];
+      let external=!from;
+      const send=opts.noticeRunner??((...a)=>cliSpawn(orcaBin,['orchestration','send',...a],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true}));
       for(const t of targets){
-        const r=cliSpawn(orcaBin,['orchestration','send','--to',t.addr,'--type','status','--subject',b.modeId+' mode updated to GMMP v'+io.TOOL.version,'--body',body,'--json'],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true});
+        if(external){failed.push({...t,error:'no_sender'});continue;}
+        const r=send('--to',t.addr,`--from`,from,'--type','status','--subject',subject,'--body',body,'--json');
         let midOut='';
         try{midOut=JSON.parse(r.stdout).result?.messageId||'';}catch{}
         if(!r.error&&r.status===0)sent.push({...t,messageId:midOut});
-        else failed.push({...t,error:r.error?.message||(r.stderr||r.stdout||'send failed').trim()});
+        else{const error=sendCode(r);external=NO_SENDER.test(error);failed.push({...t,error});}
       }
-      return ok('NOTIFIED',{sessions:targets,sent,failed,dryRun:false});
+      return ok('NOTIFIED',{sessions:targets,sent,failed,dryRun:false,...noticeText({modeId:b.modeId,sent,failed,external:external&&failed.length>0,subject,body})});
     }
     if(name==='install'){
       if(installBusy)refuse(409,'E61.install-busy');
@@ -478,7 +682,8 @@ export async function createWizardServer(opts){
     res.setHeader('Cross-Origin-Opener-Policy','same-origin');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     function send(status,body,type='application/json; charset=utf-8'){
       const bytes=Buffer.isBuffer(body)?body:Buffer.from(JSON.stringify(body,(key,value)=>{
-        if(key==='message'&&typeof value==='string')return redact(value,token);
+        if(key==='findings'&&Array.isArray(value))return value.map(localized);
+        if(['message','ko','en'].includes(key)&&typeof value==='string')return redact(value,token);
         return value;
       }));
       res.writeHead(status,{'Content-Type':type,'Content-Length':bytes.length});res.end(bytes);
@@ -536,7 +741,10 @@ export async function createWizardServer(opts){
           packAction=pack.action(b,res);
           const data=await packAction;
           if(closing||res.destroyed)return;
-          if(!data)refuse(409,'E62.skill-pack-stale');
+          if(!data){
+            res.setHeader('Connection','close');
+            return send(409,{status:'REFUSED',findings:[{class:'ERROR',code:'E62.skill-pack-stale',message:'E62.skill-pack-stale'}],data:pack.wait()});
+          }
           return send(200,ok(data.state==='current'?'INSTALLED':'UNVERIFIED',data));
         }finally{installBusy=false;packAction=null;}
       }
@@ -547,10 +755,10 @@ export async function createWizardServer(opts){
       }
       if(name==='update-check'){requireShape(keys(b,[]));return send(200,await updateCheck());}
       if(name==='update-request'){
-        requireShape(keys(b,['version'])&&typeof b.version==='string');
+        requireShape(keys(b,['version','mode'])&&typeof b.version==='string'&&(!('mode'in b)||b.mode==='pack'));
         if(installBusy)refuse(409,'E61.install-busy');
         if((updLast?.state!=='available'&&updLast?.state!=='major')||updLast.latest!==b.version||!/^\d{1,16}\.\d{1,16}\.\d{1,16}$/.test(b.version))refuse(409,'E63.update-stale');
-        if(!updLast.git||!hasGit())refuse(409,'E63.update-no-git'); // re-checked at request time: the folder may have changed since the check
+        const mode=b.mode??'git';if(!updLast[mode]||updMode()!==mode)refuse(409,'E63.update-no-'+mode); // re-checked at request time: the folder may have changed since the check
         closeReason='update-requested '+b.version;closing=true;drain();res.setHeader('Connection','close');return send(200,{status:'CLOSING'});
       }
       if(name==='shutdown'){requireShape(keys(b,[]));closeReason='shutdown';closing=true;drain();res.setHeader('Connection','close');return send(200,{status:'CLOSING'});}

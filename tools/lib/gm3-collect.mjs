@@ -26,7 +26,146 @@ const limit=2*1024*1024;
 const id=x=>typeof x==='string' && /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}$/.test(x);
 function need(ok,why,detail) { if(!ok) throw fail('WAIT.'+why,detail); }
 
-export function collect(ck,q,read,{recovery=false,clock=Date.now}={}) {
+// ---------- Hotfix 2 Card A: task history attribution (DESIGN R3 3, 5) ----------
+const hex64=x=>typeof x==='string' && /^[a-f0-9]{64}$/.test(x);
+const isObj=x=>x!==null && typeof x==='object' && !Array.isArray(x);
+const STEM=/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,47}$/;
+const MARKER=/^gmmp [A-Za-z0-9_.-]+ in-[a-f0-9]{12}$/;
+const TERMINAL=['completed','failed','cancelled','succeeded'];
+const LINK_KEY=/parent|follow|retry/i, LINK_ID=/^(ctx|task)_/;
+const branded=new WeakSet();
+function source(ok) { if(!ok) throw fail('WAIT.history-source'); }
+
+// Read-only lookup view. The Map lives only in a private field and no mutator exists.
+class ReadonlyTable {
+  #m;
+  constructor(entries) { this.#m=new Map(entries); Object.freeze(this); }
+  get size() { return this.#m.size; }
+  get(key) { return this.#m.get(key); }
+  has(key) { return this.#m.has(key); }
+  keys() { return this.#m.keys(); }
+  values() { return this.#m.values(); }
+  entries() { return this.#m.entries(); }
+  forEach(callback,thisArg) { for(const [key,value] of this.#m) callback.call(thisArg,value,key,this); }
+  [Symbol.iterator]() { return this.#m.entries(); }
+}
+
+function linksOf(node,out) {
+  if(Array.isArray(node)) { for(const x of node) if(x && typeof x==='object') linksOf(x,out); return; }
+  if(!isObj(node)) return;
+  for(const [key,value] of Object.entries(node)) {
+    if(LINK_KEY.test(key)) {
+      for(const v of Array.isArray(value)?value:[value]) if(id(v) && LINK_ID.test(v)) out.add(v);
+    }
+    if(value && typeof value==='object') linksOf(value,out);
+  }
+}
+
+export function siblingIndex(files,{runId,cardId}={}) {
+  source(Array.isArray(files) && id(runId) && typeof cardId==='string');
+  const list=[...files];
+  for(const f of list) source(isObj(f) && typeof f.name==='string' && f.bytes instanceof Uint8Array);
+  list.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+  const names=new Set(), checkpoints=new Map(), ledgers=new Map();
+  for(const f of list) {
+    source(!names.has(f.name));
+    names.add(f.name);
+    const m=/^(.+)\.(checkpoint|dispatch)\.json$/.exec(f.name);
+    source(m && STEM.test(m[1]) && m[1]!==cardId);
+    (m[2]==='checkpoint'?checkpoints:ledgers).set(m[1],f.bytes);
+  }
+  const parse=bytes=>{ try { return json(bytes); } catch { throw fail('WAIT.history-source'); } };
+  const claims=[];
+  for(const [stem,bytes] of checkpoints) {
+    const doc=parse(bytes);
+    source(isObj(doc) && doc.cardId===stem && [1,2].includes(doc.schemaVersion));
+    if(doc.schemaVersion===1) {
+      if(doc.runId!==runId) continue;
+      source(Array.isArray(doc.roles));
+      const intents=Array.isArray(doc.startIntents)?doc.startIntents:[];
+      for(const role of doc.roles) {
+        source(isObj(role));
+        if(!isObj(role.start)) continue;
+        const s=role.start;
+        source(id(s.taskId) && (s.dispatchId==null || id(s.dispatchId)));
+        const intent=typeof role.intentId==='string'?intents.find(i=>isObj(i) && i.intentId===role.intentId):undefined;
+        const links=new Set();
+        linksOf(role,links);
+        if(intent) linksOf(intent,links);
+        claims.push({cardId:stem,intentId:typeof role.intentId==='string'?role.intentId:null,taskId:s.taskId,
+          dispatchId:s.dispatchId??null,specSha256:hex64(role.specSha256)?role.specSha256:hex64(intent?.specSha256)?intent.specSha256:null,
+          links:[...links].sort(),source:'v1-role'});
+      }
+    }
+  }
+  for(const [stem,bytes] of ledgers) {
+    const ck=checkpoints.get(stem);
+    source(ck && parse(ck).schemaVersion===2);
+    const events=parse(bytes);
+    source(Array.isArray(events) && events.length>0);
+    for(const e of events) {
+      source(isObj(e) && e.cardId===stem);
+      if(e.runId!==runId || !['verified','continued-reference'].includes(e.status)) continue;
+      source(id(e.taskId) && id(e.dispatchId) && (e.specSha256==null || hex64(e.specSha256)));
+      claims.push({cardId:stem,intentId:typeof e.intentId==='string'?e.intentId:null,taskId:e.taskId,dispatchId:e.dispatchId,
+        specSha256:e.specSha256??null,links:id(e.parent)?[e.parent]:[],source:'v2-ledger'});
+    }
+  }
+  const byTask=new Map(), byDispatch=new Map(), links=new Map();
+  const push=(map,key,value)=>{ if(!map.has(key)) map.set(key,[]); map.get(key).push(value); };
+  for(const c of claims) {
+    Object.freeze(c.links);
+    Object.freeze(c);
+    push(byTask,c.taskId,c);
+    if(c.dispatchId) push(byDispatch,c.dispatchId,c);
+    for(const key of [c.taskId,c.dispatchId]) if(key) {
+      if(!links.has(key)) links.set(key,new Set());
+      for(const l of c.links) links.get(key).add(l);
+    }
+  }
+  const table=map=>new ReadonlyTable([...map].map(([k,v])=>[k,Object.freeze(Array.isArray(v)?v:[...v].sort())]));
+  const index=Object.freeze({kind:'gm3-siblings',version:1,runId,cardId,
+    stems:Object.freeze([...checkpoints.keys()].sort()),
+    claims:table(byTask),byDispatch:table(byDispatch),links:table(links),
+    digest:sha256(canonical(list.map(f=>[f.name,sha256(f.bytes)]))),files:list.length});
+  branded.add(index);
+  return index;
+}
+
+// Breadth-first walk with a visited set. True when a node other than start is in targets.
+export function linkedTo(start,next,targets) {
+  const seen=new Set([start]), queue=[start];
+  while(queue.length) {
+    const n=queue.shift();
+    for(const m of next(n)??[]) {
+      if(seen.has(m)) continue;
+      seen.add(m);
+      if(targets.has(m)) return true;
+      queue.push(m);
+    }
+  }
+  return false;
+}
+
+export function sameCard(title,cardId) {
+  const esc=cardId.replace(/[.*+?^${}()|[\]\\-]/g,'\\$&');
+  return new RegExp('(^|[^A-Za-z0-9_.-])'+esc+'($|[^A-Za-z0-9_.-])','i').test(title.replace(/\s+/g,' '));
+}
+
+export function liveContradiction(row) {
+  return row?.workerState==='ready' || row?.resource?.ownershipState==='owned' ||
+    row?.projection?.liveness?.verdict==='live' || row?.projection?.stage?.dispatch==='dispatched' ||
+    row?.dispatchStatus==='dispatched';
+}
+function releasedOk(row) {
+  return ['completed','failed'].includes(row.dispatchStatus) && row.resource?.ownershipState==='released' &&
+    row.resource?.releaseState==='released' && row.projection?.liveness?.verdict==='exited' && !liveContradiction(row);
+}
+
+export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}={}) {
+  // P0 (Card A): the sibling provider is absent, null or a function; anything else stops before the first read.
+  need(siblings===undefined || siblings===null || typeof siblings==='function','history-source');
+  const sibOn=typeof siblings==='function';
   const resume=q.operation==='resume', reconnect=q.operation==='reconnect';
   const h=historyOf(ck);
   const start=clock(), hashes=[], readLog=[], run=q.runId;
@@ -114,11 +253,62 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now}={}) {
   const known=new Map(), wanted=new Set(), titles=new Set();
   const byTask=new Map();
   for(const row of ck.roles)if(row.start && !(row.status==='failed' && !row.start.dispatchId)){
+    if(format==='NEW')need(!byTask.has(row.start.taskId),'task-conflict');
     const old=byTask.get(row.start.taskId);
     if(old && !row.historical && !old.historical)need(false,'task-conflict');
     if(!old || old.historical)byTask.set(row.start.taskId,row);
   }
   const activeTask=h?.nodes.get(q.parent)?.taskId;
+  const NEW=format==='NEW', prefix='gmmp '+q.cardId+' ';
+  const marker=taskTitle(q.cardId,q.intentId);
+  const imported=r=>q.operation==='import' || Boolean(r.imported);
+  const expectTitle=r=>r.taskTitle??taskTitle(q.cardId,r.intentId);
+  const rowsOfTask=new Map();
+  const addRow=(state,row)=>{
+    if(!rowsOfTask.has(row.taskId)) rowsOfTask.set(row.taskId,[]);
+    rowsOfTask.get(row.taskId).push({state,row});
+  };
+  for(const {state,row} of workerRows) addRow(state,row);
+  function readReleased(onRow) {
+    const relCursors=new Set(), relSeen=new Set(resources.keys());
+    let cursor=null, count=0, total, pages=0;
+    for(let i=0;i<4;i++) {
+      const r=get(['worker-list',...scope,'--terminal-state','released','--limit','100','--json','--full',
+        ...(cursor?['--cursor',cursor]:[])],{kind:'worker-list-released',state:'released',page:i+1});
+      const st=workerPage(r,{run,state:'released',pageIndex:i,prevTotal:total,prevCount:count,cursors:relCursors,beforeTasks:beforeBrief,seenDispatches:relSeen});
+      total=st.total; count=st.count; pages++;
+      for(const row of r.workers) {
+        relSeen.add(row.dispatchId);
+        onRow(row);
+      }
+      if(st.done) break;
+      relCursors.add(st.cursor);
+      cursor=st.cursor;
+    }
+    return {total:total??0,pages,rows:count};
+  }
+
+  // P3 need flags (never throw) and P4 early released read.
+  let needPairs=false, needAttr=false, needIdle=false, pairs=null, releasedInfo=null;
+  if(NEW) {
+    for(const r of byTask.values()) {
+      const t=tasksMap.get(r.start.taskId);
+      if(imported(r) && t && !t.dispatchId && t.title!==expectTitle(r)) needPairs=true;
+    }
+    for(const t of tasksMap.values()) {
+      if(byTask.has(t.id)) continue;
+      if(!t.title.startsWith(prefix) && !MARKER.test(t.title)) needAttr=true;
+      if(t.status==='blocked' && !rowsOfTask.has(t.id)) needIdle=true;
+    }
+    if(needPairs || sibOn && (needAttr || needIdle)) {
+      pairs=new Map();
+      releasedInfo=readReleased(row=>{ pairs.set(row.dispatchId,{taskId:row.taskId,row}); addRow('released',row); });
+    }
+  }
+
+  // P5 link check. LEGACY keeps line 129 as is.
+  let importLinks=0;
+  const importedRows=[];
   for(const r of byTask.values()) {
     if(!r.start) continue;
     const {taskId,dispatchId}=r.start;
@@ -126,12 +316,97 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now}={}) {
     known.set(taskId,dispatchId);
     relevant.add(taskId);
     const t=tasksMap.get(taskId);
-    need(t && (t.title===(r.taskTitle??taskTitle(q.cardId,r.intentId)) || (q.operation==='import'||r.imported) && t.dispatchId===dispatchId) && (!t.dispatchId || t.dispatchId===dispatchId),'task-link');
+    if(!NEW) {
+      need(t && (t.title===(r.taskTitle??taskTitle(q.cardId,r.intentId)) || (q.operation==='import'||r.imported) && t.dispatchId===dispatchId) && (!t.dispatchId || t.dispatchId===dispatchId),'task-link');
+    } else {
+      need(t,'task-link');
+      need(!t.dispatchId || t.dispatchId===dispatchId,'task-link');
+      const viaTitle=t.title===expectTitle(r);
+      if(imported(r)) {
+        importedRows.push([taskId,dispatchId]);
+        const five=resources.get(dispatchId), rel=pairs?.get(dispatchId);
+        const contra=(five && five.taskId!==taskId) || (rel && rel.taskId!==taskId);
+        need(!contra,'task-link','history-link');
+        const listPair=Boolean(t.dispatchId) || five?.taskId===taskId || rel?.taskId===taskId;
+        if(pairs || !viaTitle) need(listPair,'task-link','history-link');
+        if(!viaTitle) importLinks++;
+      } else need(viaTitle,'task-link');
+    }
     if(format==='NEW' && t.status==='dispatched') need(t.assignee===r.start.handle?.id,'task-link','task-link');
     if(!r.historical || q.inspect===dispatchId || q.operation==='import') wanted.add(dispatchId);
   }
 
-  const marker=taskTitle(q.cardId,q.intentId);
+  // P6 sibling provider (at most once), current-card claims, sibLinked and C+.
+  let sib=null;
+  const sibLinked=new Set();
+  if(NEW && sibOn && (needAttr || needIdle)) {
+    try { sib=siblings(); } catch { throw fail('WAIT.history-source'); }
+    need(sib && typeof sib==='object' && branded.has(sib) && sib.runId===q.runId && sib.cardId===q.cardId,'history-source');
+    const markers=recovery && !resume?[...tasksMap.values()].filter(t=>t.title===marker):[];
+    const curTasks=new Set(known.keys()), curDispatches=new Set(known.values());
+    for(const m of markers) {
+      curTasks.add(m.id);
+      if(m.dispatchId) curDispatches.add(m.dispatchId);
+      for(const {row} of rowsOfTask.get(m.id)??[]) curDispatches.add(row.dispatchId);
+    }
+    for(const x of curTasks) need(!sib.claims.has(x),'task-link','history-ambiguous');
+    for(const x of curDispatches) need(!sib.byDispatch.has(x),'task-link','history-ambiguous');
+    const curAll=new Set([...curTasks,...curDispatches]), markerIds=new Set(markers.map(m=>m.id));
+    const sibNext=n=>[...(sib.links.get(n)??[]),
+      ...(sib.claims.get(n)??[]).map(c=>c.dispatchId).filter(Boolean),
+      ...(sib.byDispatch.get(n)??[]).map(c=>c.taskId)];
+    for(const t of tasksMap.values()) {
+      if(known.has(t.id) || markerIds.has(t.id) || !sib.claims.has(t.id)) continue;
+      if(linkedTo(t.id,sibNext,curAll)) sibLinked.add(t.id);
+    }
+  }
+  const Cplus=new Set(known.keys());
+  if(NEW) for(const t of tasksMap.values()) if(t.title.startsWith(prefix)) Cplus.add(t.id);
+  for(const x of sibLinked) Cplus.add(x);
+  const parentsOf=x=>{
+    const out=new Set(), p=tasksMap.get(x)?.parentTaskId;
+    if(p) out.add(p);
+    for(const {row} of rowsOfTask.get(x)??[]) {
+      const v=row.projection?.parent?.taskId;
+      if(v) out.add(v);
+    }
+    return out;
+  };
+  const orcaNext=x=>tasksMap.has(x)?[...parentsOf(x)]:[];
+  const orcaLinked=t=>linkedTo(t.id,orcaNext,Cplus);
+  const orcaConflict=t=>{
+    const p=parentsOf(t.id);
+    return (p.size>1 || [...p].some(x=>!tasksMap.has(x))) && !orcaLinked(t);
+  };
+  const ownSpecs=new Set([...(ck.startIntents??[]).map(i=>i?.specSha256),q.specSha256].filter(hex64));
+  const pairOf=d=>resources.get(d)?.taskId ?? pairs?.get(d)?.taskId;
+  const d10Applied=[], attributedTasks=new Set();
+  let attributed=0, idleBlocked=0, retainedUnrelated=0;
+  function unrecorded(t) {
+    d10Applied.push(t);
+    need(!sameCard(t.title,q.cardId),'duplicate-task','same-card');
+    need(!(t.specSha256 && ownSpecs.has(t.specSha256)),'duplicate-task','same-spec');
+    need(!(sibLinked.has(t.id) || orcaLinked(t)),'duplicate-task','current-link');
+    const claims=sib?(sib.claims.get(t.id)??[]):[];
+    const cards=new Set(claims.map(c=>c.cardId)), card=[...cards][0];
+    if(sib && claims.length) {
+      need(cards.size<=1,'unassigned-task','history-ambiguous');
+      need(claims.every(c=>!c.specSha256 || !ownSpecs.has(c.specSha256)),'duplicate-task','same-spec');
+      const mk=/^gmmp ([A-Za-z0-9_.-]+) in-[a-f0-9]{12}$/.exec(t.title);
+      need((!mk || mk[1]===card) && sib.stems.every(s=>s===card || !sameCard(t.title,s)),'unassigned-task','history-ambiguous');
+      need(claims.every(c=>!c.dispatchId || pairOf(c.dispatchId)===t.id),'unassigned-task','history-link');
+    }
+    if(MARKER.test(t.title)) return;
+    need(sib,'unassigned-task');
+    need(cards.size===1,'unassigned-task');
+    need(claims.some(c=>c.dispatchId && pairOf(c.dispatchId)===t.id) && (rowsOfTask.get(t.id)?.length??0)>0,'unassigned-task','history-link');
+    if(t.title.startsWith('gmmp ')) need(t.title.split(' ')[1]===card,'unassigned-task','history-ambiguous');
+    need([...TERMINAL,'blocked'].includes(t.status),'unassigned-task','history-live');
+    need(!orcaConflict(t),'unassigned-task','history-link');
+    attributed++;
+    attributedTasks.add(t.id);
+  }
+
   const nonTerminal=format==='NEW'
     ? ['ready','blocked','running','pending','in_progress','dispatched']
     : ['ready','blocked','running','pending','in_progress'];
@@ -154,8 +429,9 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now}={}) {
       need(known.has(t.id) && !titles.has(t.title) && (q.operation==='import'|| resume || t.title!==marker),'duplicate-task');
       titles.add(t.title);
     } else if(!known.has(t.id)) {
+      if(NEW) unrecorded(t);
       // Unassociated tasks must be positively disambiguated.
-      need(/^gmmp [A-Za-z0-9_.-]+ in-[a-f0-9]{12}$/.test(t.title),'unassigned-task');
+      else need(/^gmmp [A-Za-z0-9_.-]+ in-[a-f0-9]{12}$/.test(t.title),'unassigned-task');
     }
     if((resume||reconnect)&& t.id===activeTask)continue;
     if(!['completed','failed','cancelled','succeeded'].includes(t.status)) {
@@ -180,6 +456,33 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now}={}) {
     need(!tasksMap.get(taskId).dispatchId || tasksMap.get(taskId).dispatchId===dispatchId,'resource-link',format==='NEW'?'task-link':undefined);
     busy.delete(taskId);
   }
+
+  // P9 new pass paths: every attributed non-standard task, including those P8 removed from busy.
+  if(NEW) for(const tid of attributedTasks) {
+    const t=tasksMap.get(tid), all=rowsOfTask.get(tid)??[];
+    const five=all.filter(x=>x.state!=='released'), rel=all.filter(x=>x.state==='released');
+    if(TERMINAL.includes(t.status)) {
+      for(const {state,row} of five) {
+        need(state!=='active' && ['completed','failed'].includes(row.dispatchStatus) && !liveContradiction(row),'unassigned-task','history-live');
+        retainedUnrelated++;
+      }
+      for(const {row} of rel) need(releasedOk(row),'unassigned-task','history-live');
+    } else if(t.status==='blocked') {
+      need(!five.length,'unassigned-task','history-live');
+    }
+  }
+  // P10 idle blocked B1-B3, then the generic missing-worker.
+  if(NEW && sib) for(const tid of [...busy]) {
+    const t=tasksMap.get(tid), claims=sib.claims.get(tid)??[];
+    if(t.status!=='blocked' || new Set(claims.map(c=>c.cardId)).size!==1) continue;
+    need(!orcaConflict(t),'unassigned-task','history-link');
+    const rel=(rowsOfTask.get(tid)??[]).filter(x=>x.state==='released');
+    if(rel.length && rel.every(({row})=>['failed','completed'].includes(row.dispatchStatus) && row.resource?.ownershipState==='released' &&
+      row.resource?.releaseState==='released' && row.projection?.liveness?.verdict==='exited' && !liveContradiction(row))) {
+      busy.delete(tid);
+      idleBlocked++;
+    }
+  }
   need(!busy.size,'missing-worker');
 
   if(format==='NEW') {
@@ -200,20 +503,25 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now}={}) {
         matchDispatchId=match.dispatchId;
         matchExpectedHandle=match.assignee;
       } else {
-        const relCursors=new Set(), relSeen=new Set(resources.keys()), relMatches=[];
-        let cursor=null, count=0, total;
-        for(let i=0;i<4;i++) {
-          const r=get(['worker-list',...scope,'--terminal-state','released','--limit','100','--json','--full',
-            ...(cursor?['--cursor',cursor]:[])],{kind:'worker-list-released',state:'released',page:i+1});
-          const st=workerPage(r,{run,state:'released',pageIndex:i,prevTotal:total,prevCount:count,cursors:relCursors,beforeTasks:beforeBrief,seenDispatches:relSeen});
-          total=st.total; count=st.count;
-          for(const row of r.workers) {
-            relSeen.add(row.dispatchId);
+        const relMatches=[];
+        if(pairs) {
+          for(const {taskId,row} of pairs.values()) if(taskId===match.id) relMatches.push(row);
+        } else {
+          const lateRel=new Map();
+          readReleased(row=>{
+            lateRel.set(row.dispatchId,{taskId:row.taskId,row});
+            addRow('released',row);
             if(row.taskId===match.id) relMatches.push(row);
+          });
+          // (1) late D1 pair check for every imported row, (2) late D10 for every task D10 covered in P7.
+          for(const [taskId,dispatchId] of importedRows) {
+            const t=tasksMap.get(taskId);
+            if(t.dispatchId) continue;
+            const late=lateRel.get(dispatchId), five=resources.get(dispatchId);
+            need(!(late && late.taskId!==taskId),'task-link','history-link');
+            need(five?.taskId===taskId || late?.taskId===taskId,'task-link','history-link');
           }
-          if(st.done) break;
-          relCursors.add(st.cursor);
-          cursor=st.cursor;
+          for(const t of d10Applied) need(!orcaLinked(t),'duplicate-task','current-link');
         }
         need(relMatches.length===1,'incomplete','recovery-ambiguous');
         const rel=relMatches[0];
@@ -303,10 +611,14 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now}={}) {
     shows:shows.size,
     calls:hashes.length,
     readLog:[...readLog],
+    ...(releasedInfo?{released:releasedInfo}:{}),
+    ...(sib || importLinks>0?{history:{attributed,idleBlocked,importLinks,retainedUnrelated,siblings:sib?sib.digest:null}}:{}),
   }:null;
+
 
   return {show,taskStatus:tasksMap.get(activeTask)?.status,recovering:recovery,complete:true,runId:run,
     cardId:q.cardId,intentId:q.intentId,hashes,shows,showMetas,format,evidence,
     recovered:match?shows.get(matchDispatchId):null,
-    recoveredMeta:match?showMetas.get(matchDispatchId)??null:null};
+    recoveredMeta:match?showMetas.get(matchDispatchId)??null:null,
+    siblingsRead:sib?1:0,siblingsDigest:sib?sib.digest:null};
 }

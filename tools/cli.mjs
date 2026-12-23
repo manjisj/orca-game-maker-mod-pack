@@ -21,6 +21,7 @@ import {runProbe,writeAtomic} from './lib/probe-run.mjs';
 import { PROVIDERS, fixtureError, probeInputError } from './lib/probe.mjs';
 import { normalizeConfig, parseInput, readInputJson, schemaErrors } from './lib/accounts.mjs';
 import { buildPack } from '../build-pack.mjs';
+import { SENDER } from './lib/winexec.mjs';
 
 const BOOL = new Set(['--dry-run', '--online-lookup', '--reset-manual', '--allow-in-place', '--pin-all']);
 const REPEAT = new Set(['--break-stale-lock']);
@@ -294,7 +295,7 @@ function cmdBuildPack(f) {
   return buildPack(o.path);
 }
 function parseWizard(args) {
-  const options = Object.fromEntries(['orca-home','config','observations','mode-id','port','timeout-ms','payload'].map(k => [k, {type:'string'}]));
+  const options = Object.fromEntries(['orca-home','config','observations','mode-id','port','timeout-ms','payload','from'].map(k => [k, {type:'string'}]));
   options['no-open'] = {type:'boolean'};
   options['no-update-check'] = {type:'boolean'};
   try {
@@ -307,6 +308,7 @@ function cmdWizard(f) {
   for(const k of ['--orca-home','--observations',...['--config','--payload'].filter(k=>k in f)]) if(!isAbs(f[k]))return usage(k+' must be absolute');
   const orcaHome=f['--orca-home'], observations=f['--observations'], modeId=f['--mode-id'];
   if(checkWrite(orcaHome,'dir').codes.length)return usage('invalid candidate home');
+  if('--from' in f&&!SENDER.test(f['--from']))return usage('--from must be the Orca handle of the calling session itself');
   if(modeId!==undefined&&!/^[a-z][a-z0-9-]{1,30}[a-z0-9]$/.test(modeId))return usage('invalid mode ID');
   for(const [k,min,max] of [['--port',1024,65535],['--timeout-ms',60000,86400000]]){
     if(k in f && (!/^\d+$/.test(f[k]) || (Number(f[k])!==0 && (Number(f[k])<min||Number(f[k])>max))))return usage('invalid '+k);
@@ -315,7 +317,7 @@ function cmdWizard(f) {
     try{const config=readInputJson(f['--config'],'config');if(modeId&&config.mode?.id!==modeId)return usage('mode ID differs from config');}
     catch(e){return usage('config unreadable');}
   }
-  return {status:'READY',exitCode:0,data:{orcaHome,observations,config:f['--config'],payload:f['--payload'],modeId,port:Number(f['--port']??0),timeoutMs:Number(f['--timeout-ms']??600000),open:!f['--no-open'],updateCheck:!f['--no-update-check'],skillPackCheck:!f['--no-update-check']}};
+  return {status:'READY',exitCode:0,data:{...('--from' in f?{from:f['--from']}:{}),orcaHome,observations,config:f['--config'],payload:f['--payload'],modeId,port:Number(f['--port']??0),timeoutMs:Number(f['--timeout-ms']??600000),open:!f['--no-open'],updateCheck:!f['--no-update-check'],skillPackCheck:!f['--no-update-check']}};
 }
 export function main(argv, deps) {
   if(argv[0]==='wizard')return env('wizard',parseWizard(argv.slice(1)));

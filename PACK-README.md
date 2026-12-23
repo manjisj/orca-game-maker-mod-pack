@@ -1,6 +1,6 @@
 # GMMP v3.7 (ACCEPTED release)
 
-Game Maker Mod Pack `3.7.4` on top of v3.7.3: Orca 1.4.315 dispatch read compatibility (Hotfix 1) and Claude Sonnet/Opus 5.6.
+Game Maker Mod Pack `3.7.5` on top of v3.7.4: updates for ZIP packs, task history (Hotfix 2), Orca 1.4.318 fixes and a clearer Korean wizard.
 
 ## What it is
 A lean Orca coordinator mode: one `PLAYBOOK.md` (target 10,240 UTF-8 bytes; over it warns, over 32,768 blocks), five unique skills (`art-style-ladder`, `planning-content-ko`, `review-verdict`, `worker-routing`, `mode-settings`), a mode entry stub and a dependency-free Node.js 20+ CLI. v3.1 brought allowed pools, 22 cells, sealed 1:1 backups and the offline recommender. v3.2 adds an optional `backupPolicy` (role-group effort caps and per-cell backup overrides; the 22 primary cells never change), stateless preset apply with Q1 quick setup, one-line bulk backup rules, and a pure engine (`tools/lib/engine.mjs`) behind one I/O adapter (`engine-io.mjs`, `draft-io.mjs`) shared with the future wizard. External skill bodies are never copied.
@@ -41,4 +41,4 @@ A non-cooperating process that changes a target between the final identity check
 
 ## 업데이트
 
-마법사는 GMMP와 외부 스킬 팩을 따로 확인합니다. `--no-update-check`로 두 조회를 끄며 첫 설치는 가능합니다. GMMP 업데이트는 창을 닫고 승인 후 `UPDATE.md`에 따라 git으로 진행합니다. 팩 설치·갱신·복구는 직접 선택하면 npm으로 전역 파일을 덮어쓸 수 있습니다.
+마법사는 GMMP와 외부 스킬 팩을 따로 확인합니다. `--no-update-check`로 두 조회를 끄며 첫 설치는 가능합니다. GMMP 업데이트는 창을 닫고 승인 후 `UPDATE.md`에 따라 git 또는 새 팩 폴더로 진행합니다. 팩 설치·갱신·복구는 직접 선택하면 npm으로 전역 파일을 덮어쓸 수 있습니다.

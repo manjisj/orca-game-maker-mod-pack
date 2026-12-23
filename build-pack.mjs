@@ -16,7 +16,8 @@ import { renderPlaybook, renderEntry, renderQuick, renderModeSkill } from './too
 import { SYSTEM_NAMES } from './tools/lib/skillsets.mjs';
 import { TOOL } from './tools/lib/plan.mjs';
 import { baselineCheck } from './tools/lib/recommend.mjs';
-import { checkOutput, isCandidateMode, TOOL_ROOT, expandHome } from './tools/lib/paths.mjs';
+import { checkOutput, isCandidateMode, TOOL_ROOT, expandHome, isAbs, fwd, cmpKey, lexists, physical, joinP, parentOf } from './tools/lib/paths.mjs';
+import { parseVersion, compareVersions } from './tools/lib/update-check.mjs';
 
 const ROOT = TOOL_ROOT;
 const TEXT = /\.(md|mjs|json|txt|html)$/;
@@ -228,6 +229,65 @@ export function verifyPack(dir) {
   if (sha256(m.files.map((f) => f.path + '\0' + f.sha256 + '\n').join('')) !== m.treeSha256) bad.push('treeSha256');
   return bad;
 }
+/** v3.7.5 non-git update: copy an unpacked official release (the source archive of tag vX.Y.Z) into a NEW pack folder <parent>/gmmp-v3-X.Y.Z beside
+ *  the running pack. Both hashes come from the published release page, never from the archive. Offline: nothing is fetched, nothing from the archive runs,
+ *  nothing existing is replaced and the running pack is never written. */
+export function adoptRelease(src, { version, manifestSha256, treeSha256, parent = path.dirname(TOOL_ROOT), current = TOOL.version, io = NATIVE_IO, hooks = {} } = {}) {
+  const fail = (status, exitCode, code, message) => ({ status, exitCode, findings: [{ code, class: 'ERROR', message: String(message).slice(0, 400) }], data: {} });
+  const usage = (m) => fail('USAGE', 64, 'E00.usage', m), block = (code, m) => { throw Object.assign(new Error(m), { finding: code }); };
+  const v = /^\d{1,16}\.\d{1,16}\.\d{1,16}$/.test(version ?? '') ? parseVersion(version) : null;
+  if (!v || ![manifestSha256, treeSha256].every((h) => /^[a-f0-9]{64}$/.test(h ?? '')) || !isAbs(src)) return usage('--adopt needs an absolute folder, --version X.Y.Z and two 64-digit lowercase hashes');
+  const cur = parseVersion(current);
+  if (!cur) return usage('the running version is not valid: ' + current);
+  if (compareVersions(v, cur) <= 0) return usage('version ' + version + ' is not newer than ' + current);
+  const want = fwd(path.join(parent, 'gmmp-v3-' + version)), g = checkOutput(want);
+  if (g.error) return usage(g.error);
+  const dest = g.path, notice = dest + '-LICENSE', stg = joinP(parentOf(dest), '.gmmp-update-' + crypto.randomBytes(6).toString('hex'));
+  let staged = false;
+  try {
+    if (cmpKey(dest) !== cmpKey(want)) block('E51.update-redirect', 'the parent folder is reached through a link: ' + want);
+    if (lexists(dest) || lexists(notice)) block('E51.update-exists', 'already exists, nothing was changed: ' + dest);
+    const look = (rel, fn) => { try { return fn(); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') block('E51.update-source', rel + ': missing'); throw e; } }; // source lookups only
+    const root = look(src, () => physical(src));
+    if (cmpKey(root) !== cmpKey(src) || !look(src, () => fs.lstatSync(root)).isDirectory()) block('E51.update-source', 'the unpacked release is not a plain folder: ' + src);
+    const read = (rel, fits) => { // every component is a real folder or file (Windows hides a volume-id junction from lstat: only its real path differs); the size is checked before the bytes are read
+      let p = root, st;
+      for (const s of rel.split('/')) {
+        p = joinP(p, s); st = look(rel, () => fs.lstatSync(p));
+        if (st.isSymbolicLink() || cmpKey(fwd(look(rel, () => fs.realpathSync.native(p)))) !== cmpKey(p)) block('E51.update-source', rel + ': link');
+      }
+      if (!st.isFile() || st.nlink !== 1) block('E51.update-source', rel + ': not a plain file');
+      if (!fits(st.size)) block('E51.update-source', rel + ': size');
+      return look(rel, () => fs.readFileSync(p));
+    };
+    const small = (n) => n <= 65536, obj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+    const raw = read('manifest.json', small);
+    if (sha256Buf(raw) !== manifestSha256) block('E51.update-hash', 'manifest.json differs from the published hash');
+    let m = null; try { m = JSON.parse(raw.toString('utf8')); } catch { /* refused on the next line */ }
+    if (!obj(m) || m.tool !== TOOL.name || m.version !== version || (m.status !== 'ACCEPTED release' && !isCandidateMode())) block('E51.update-identity', 'manifest.json is not the accepted ' + version + ' release');
+    if (!Array.isArray(m.files) || !m.files.length || m.fileCount !== m.files.length || !m.files.every((f) => obj(f) && typeof f.path === 'string' && typeof f.sha256 === 'string' && /^[a-f0-9]{64}$/.test(f.sha256) && Number.isSafeInteger(f.bytes) && f.bytes >= 0)) block('E51.update-identity', 'manifest.json has no valid file list');
+    if (m.treeSha256 !== treeSha256 || sha256(m.files.map((f) => f.path + '\0' + f.sha256 + '\n').join('')) !== treeSha256) block('E51.update-hash', 'treeSha256 differs from the published hash');
+    const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[a-z0-9_-][a-z0-9._-]*(?<!\.)$/i, seen = new Set(['manifest.json']);
+    for (const f of m.files) { const k = f.path.toLowerCase(); if (!f.path.split('/').every((s) => NAME.test(s)) || seen.has(k)) block('E51.update-path', 'unsafe or repeated path in manifest.json'); seen.add(k); }
+    fs.mkdirSync(stg); staged = true;
+    for (const f of m.files) { // the repository root shows the public README; the pack README is stored as PACK-README.md
+      const b = read(f.path === 'README.md' && lexists(joinP(root, 'PACK-README.md')) ? 'PACK-README.md' : f.path, (n) => n === f.bytes), p = stg + '/' + f.path;
+      fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, b, { flag: 'wx' });
+    }
+    fs.writeFileSync(stg + '/manifest.json', raw, { flag: 'wx' });
+    const lic = lexists(joinP(root, 'LICENSE')) ? read('LICENSE', small) : null, bad = verifyPack(stg);
+    if (bad.length) block('E51.update-verify', bad.slice(0, 5).join('; '));
+    try { placeDirNoReplace(stg, dest, io, hooks.beforeSwap); staged = false; }
+    catch (e) { if (e.code === 'EEXIST' || e.code === 'ECOMPETE') block('E51.update-exists', 'appeared during the run and was kept: ' + dest); throw e; }
+    const after = verifyPack(dest);
+    if (after.length) block('E51.update-verify', 'after publication, do not use ' + dest + ': ' + after.slice(0, 5).join('; '));
+    if (lic) fs.writeFileSync(notice, lic, { flag: 'wx' });
+    return { status: 'PASS', exitCode: 0, findings: [], data: { output: dest, version, fileCount: m.fileCount, manifestSha256, treeSha256, previous: fwd(TOOL_ROOT) } };
+  } catch (e) {
+    if (staged) { try { removeTreeNoFollow(stg); } catch { /* own random name, reported by nothing else */ } }
+    return e.finding ? fail('BLOCK', 2, e.finding, e.message) : fail('ERROR', 70, 'E51.update-io', e.message);
+  }
+}
 /** RL-03 promotion gate: review and QA verdicts must both be PASS and name the same tree. */
 export function promotionCheck({ review, qa, manifest }) {
   const e = [];
@@ -240,8 +300,15 @@ export function promotionCheck({ review, qa, manifest }) {
 }
 const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 if (process.argv[1] && norm(path.resolve(process.argv[1])) === norm(fileURLToPath(import.meta.url))) {
-  const i = process.argv.indexOf('--output'), o = i > 0 ? checkOutput(process.argv[i + 1] || '') : { error: 'missing --output' };
-  const r = o.error ? { status: 'USAGE', exitCode: 64, findings: [{ code: 'E00.usage', class: 'ERROR', message: o.error }], data: {} } : buildPack(o.path);
-  process.stdout.write(JSON.stringify({ tool: TOOL.name, version: TOOL.version, command: 'build-pack', ...r }) + '\n');
+  const a = process.argv.slice(2), adopt = a[0] === '--adopt', usage = (message) => ({ status: 'USAGE', exitCode: 64, findings: [{ code: 'E00.usage', class: 'ERROR', message }], data: {} });
+  let r;
+  if (adopt) {
+    const exact = a.length === 8 && a[0] === '--adopt' && a[2] === '--version' && a[4] === '--manifest' && a[6] === '--tree';
+    r = exact ? adoptRelease(a[1], { version: a[3], manifestSha256: a[5], treeSha256: a[7] }) : usage('expected exactly: --adopt DIR --version X.Y.Z --manifest SHA256 --tree SHA256');
+  } else {
+    const i = process.argv.indexOf('--output'), o = i > 0 ? checkOutput(process.argv[i + 1] || '') : { error: 'missing --output' };
+    r = o.error ? usage(o.error) : buildPack(o.path);
+  }
+  process.stdout.write(JSON.stringify({ tool: TOOL.name, version: TOOL.version, command: adopt ? 'adopt-release' : 'build-pack', ...r }) + '\n');
   process.exitCode = r.exitCode;
 }
