@@ -65,7 +65,7 @@ function readInputs(requestFile,info) {
     page.split('\n').includes('GM3PIN '+info.pin),'binding');
   const cfgBytes=fs.readFileSync(local(mode,'config.json')), cfg=json(cfgBytes);
   need(sha256(cfgBytes)===q.configSha256 && cfg.mode.id==='gm3' && cfg.install.owner==='gmmp-v3' &&
-    cfg.packVersion==='3.7.5' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
+    cfg.packVersion==='3.7.6' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
   const tpl=fs.readFileSync(path.join(root,'payload','PLAYBOOK.md'),'utf8').replace(/\r\n/g,'\n');
   need(planPin(mode,tpl)===info.pin && renderPlaybook(tpl,cfg,null,info.pin)===page,'binding');
   const session=local(worktree,q.sessionRecordDir,true), cards=local(session,'cards',true);

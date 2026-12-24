@@ -22,7 +22,7 @@ import { listJournals } from './journal.mjs';
 import { badPinEdit, normalizeConfig, hasClaudePin, isPinnedClaudeRow, convertedFinding, currentRows, redactEdits, executableEdits, scanPins, decodeConversion, mergePins, parseInput, schemaErrors } from './accounts.mjs';
 
 // v3.2 (D10, D11): tool version and render recipe change together; a plan sealed by another version or recipe is B5.plan-version.
-export const TOOL_VERSION = '3.7.5';
+export const TOOL_VERSION = '3.7.6';
 export const TOOL = { name: 'gmmp-v3', version: TOOL_VERSION };
 export { RENDER_RECIPE };
 export const DEFAULT_PAYLOAD = path.join(TOOL_ROOT, 'payload');

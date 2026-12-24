@@ -11,7 +11,7 @@ import { selectPresetPools, buildPresetDraft, diffPreset, summaryKo, presetDraft
 import { parseBulkRule, computeBackupRule } from './backup-rules.mjs';
 import { pretty, renderSummary } from './render.mjs';
 
-export { parseBulkRule, resolveCells, evaluateFull, renderSummary };
+export { parseBulkRule, resolveCells, evaluateFull, renderSummary, selectPresetPools };
 const hasErr = (F) => F.some((x) => x.class === 'ERROR' || x.class === 'BLOCK');
 const internal = (m) => ({ status: 'ERROR', exitCode: 70, findings: [{ code: 'E99.internal', class: 'ERROR', message: String(m).slice(0, 400) }] });
 const STAGE_KEYS = ['draftGate', 'pools', 'refill', 'validate'];
@@ -54,7 +54,7 @@ export function presetPreview({ C, O, bl, pin, preset, inputsMeta, scopeFindings
 
 /** 2.2 stateless preset apply. source 'config-draft' | 'q1' (C is then the K0 the adapter materialized before its scope probe).
  *  Returns {status: 'DRAFT'|'BLOCK'|'ERROR', exitCode, findings, data, bytes}; bytes = pretty(Y) only on DRAFT. Never writes. */
-export function applyPreset({ source = 'config-draft', C, O, bl, pin, preset, resetManual = false, inputsMeta, scopeFindings = [], schemas, refill = null }) {
+export function applyPreset({ source = 'config-draft', C, O, bl, pin, preset, resetManual = false, manualModels = null, inputsMeta, scopeFindings = [], schemas, refill = null }) {
   const stages = { draftGate: 'not-run', pools: 'not-run', refill: 'not-run', validate: 'not-run' }, fbs = {};
   let providers = null, changes = null, Y = null, vBlocked = false, kept = [], reset = [];
   // 1: normalization (derived dropped and reported, install null); 1b: --reset-manual strips every override before the E17 gate
@@ -67,8 +67,8 @@ export function applyPreset({ source = 'config-draft', C, O, bl, pin, preset, re
   const s2 = [...configErrors(C1, { draft: true }).F, ...placementErrors(C1, bl)];
   fbs.draftGate = sortFindings([...s2, ...info]); stages.draftGate = s2.length ? 'blocked' : 'done';
   if (!s2.length) {
-    // 3: pools (the PP02 function, unchanged)
-    const sel = selectPresetPools(C1, O, bl, preset);
+    // 3: pools (the PP02 function; manualModels only from an explicit pick in the wizard)
+    const sel = selectPresetPools(C1, O, bl, preset, manualModels);
     providers = sel.providers; fbs.pools = sortFindings(sel.findings); stages.pools = hasErr(sel.findings) ? 'blocked' : 'done';
     if (stages.pools === 'done') {
       // 4: refill over presetDraft (keeps manual and out-of-range values unless --reset-manual)

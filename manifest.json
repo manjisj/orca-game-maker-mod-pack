@@ -1,24 +1,24 @@
 {
   "tool": "gmmp-v3",
-  "version": "3.7.5",
+  "version": "3.7.6",
   "status": "ACCEPTED release",
   "fileCount": 67,
-  "treeSha256": "42ff206437eeb02f8cb609539442aa11268ed4b20a9b329bb50f3ab6c5381d41",
+  "treeSha256": "982432155cf6f6b3f786ccfc3c696ce04914973243cb8114d178591a4cfebd33",
   "files": [
     {
       "path": "README.md",
-      "sha256": "922930fbca1a6554cb85f60aa5fe5e0c521679db6fa6ed3c488e493c77d0c951",
-      "bytes": 4082
+      "sha256": "0b4802dfe567cfd3a1b01bd5f06467d0d873a941f51e2918823556811f4cdfcb",
+      "bytes": 4078
     },
     {
       "path": "SKILL.md",
-      "sha256": "299a6d6e53efd628a4a2d7151b972c1bb812baa7998a9e74e4f4d023d89e884b",
-      "bytes": 6129
+      "sha256": "b0221c13ccef168c12b2aeafc756724d6c9229a0fba2ddbd46e84c4f5ee15c91",
+      "bytes": 6126
     },
     {
       "path": "UPDATE.md",
-      "sha256": "e01f2f9262939b0997fef6e7b781e216e54464078b9c71c1bbd3e9bcaaebfe65",
-      "bytes": 3235
+      "sha256": "078092d4e31e16b76a09ba7badce108b8ca74b1cc2984302129845c153e6bda8",
+      "bytes": 3275
     },
     {
       "path": "build-pack.mjs",
@@ -32,7 +32,7 @@
     },
     {
       "path": "payload/config.template.json",
-      "sha256": "b7b3872d738dfb66cbdccfd7cffe4d8fb9bde4bb1472c67fe7a9c778c19a88b4",
+      "sha256": "e8b811f3c23514b76dc2888b8a62ee49f378733ead719175007d525f0ab59574",
       "bytes": 7079
     },
     {
@@ -57,8 +57,8 @@
     },
     {
       "path": "payload/wizard-ui.html",
-      "sha256": "2aacc7031c6a456f767206db759dcad41853fa60dac4275eb1d736a2435c147f",
-      "bytes": 130662
+      "sha256": "0a5691f8eaa092ee43c1b96a82cbb5b686e0b6716b2832e580b2eaf9e0a483d6",
+      "bytes": 130706
     },
     {
       "path": "schemas/card-checkpoint.schema.json",
@@ -132,7 +132,7 @@
     },
     {
       "path": "tools/gm3-dispatch.mjs",
-      "sha256": "b0621d1a9f200da84f7e7626c39bbd2cb1d059a04fad8b091d73fb2e91c3ac33",
+      "sha256": "3b2d8d50940d729e8b823ef49fca5f3a75aa886bd50f00a92bc11fdfc7ceea74",
       "bytes": 2916
     },
     {
@@ -182,13 +182,13 @@
     },
     {
       "path": "tools/lib/engine-io.mjs",
-      "sha256": "2b6417611d0fe63aa55907587294f34f3091c59ada5cde69570fa3ad9ef83cf0",
-      "bytes": 28556
+      "sha256": "4ee63ca31f67919370f2b2762315bd9dc6feabbb1df0ed8d85996e16a2b8b0c8",
+      "bytes": 28600
     },
     {
       "path": "tools/lib/engine.mjs",
-      "sha256": "becee334267ed3e16ee81e59bf723537aabeba2b47f27e00e07e49bf1ef72f37",
-      "bytes": 11295
+      "sha256": "0e8e0f1f045d9f84cd7356703406b0edf9a816679dbe6a5322157fb6293e85f5",
+      "bytes": 11393
     },
     {
       "path": "tools/lib/fsx.mjs",
@@ -212,7 +212,7 @@
     },
     {
       "path": "tools/lib/gm3-operator.mjs",
-      "sha256": "d5c8bf907342faec0373fc4d9b9f7f368deedf871dd6f13f779c254b3bb1da74",
+      "sha256": "e6607e8dfe0270ccdab51cd50b55f165630566a1ee0e2f34927288dd0a5cd238",
       "bytes": 43047
     },
     {
@@ -227,8 +227,8 @@
     },
     {
       "path": "tools/lib/gm3-pin.mjs",
-      "sha256": "bba8a49cb38e17d72ea3b689d2d44868df97c639302aff6716103b29378c5077",
-      "bytes": 3205
+      "sha256": "4ff6783c5628f422f57047cbbe5d61d61fa550efc06ee3256086a57eb96b06eb",
+      "bytes": 3729
     },
     {
       "path": "tools/lib/guard.mjs",
@@ -257,13 +257,13 @@
     },
     {
       "path": "tools/lib/plan.mjs",
-      "sha256": "47b22bb945189ad8bc1e9c78a7e3e2564bb39aebb7916bc837ffe9e2c5a7afa7",
+      "sha256": "fb394d1f3291767e9a1f118e4f62b0e0bb9246e1fc0607c3256d5479175185d1",
       "bytes": 53717
     },
     {
       "path": "tools/lib/preset.mjs",
-      "sha256": "25538cad2c7256521c87370d8615f79f98762ca35b2f0f119de93c3f4ffdff8a",
-      "bytes": 30618
+      "sha256": "9c7c5379114528b143160c8ed1e4f2f6274ed9e544dffcabbdd92ad78cade0c8",
+      "bytes": 31637
     },
     {
       "path": "tools/lib/probe-run.mjs",
@@ -337,8 +337,8 @@
     },
     {
       "path": "tools/lib/wizard-server.mjs",
-      "sha256": "5994c71c06b09ff05611d568f971b0a4b0659e030643da14847e77d6a43641ab",
-      "bytes": 61901
+      "sha256": "6808d7947932e6ec2114a83dc8b31815ac1a2055bfc9382a1ac75b6d86e7076d",
+      "bytes": 77407
     }
   ]
 }

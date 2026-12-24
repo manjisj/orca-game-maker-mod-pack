@@ -23,6 +23,7 @@ import * as draftIo from './draft-io.mjs';
 import { normalizeConfig, stageConversion, scanPins, parseInput, schemaErrors } from './accounts.mjs';
 
 export { TOOL, loadPayload };
+export { packStatus } from './gm3-pin.mjs';
 /** The cached schema map (the engine validates with schemas.config, never through check()). */
 export const loadSchemas = () => loadSchemaMap();
 export const loadBaseline = (payloadDir) => loadBaselineFile(payloadDir);

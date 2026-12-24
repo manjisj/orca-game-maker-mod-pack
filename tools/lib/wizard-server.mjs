@@ -33,7 +33,8 @@ const KO=new Map(Object.entries({
   'B1.login':x=>x.p+(x.m.endsWith('missing')?': 로그인이 필요합니다. 터미널에서 로그인한 뒤':': 로그인 상태를 확인하지 못했습니다. 로그인되어 있는지 확인한 뒤')+REPROBE,
   'B1.account':x=>x.p+': 확인한 계정이 이 설정의 계정과 다릅니다. 사용할 계정으로 로그인한 뒤'+REPROBE,
   'B2':'선택한 모델을 사용할 수 없습니다. 2단계에서 모델과 강도를 확인해 주세요.',
-  'B2.pool-empty':x=>x.p+': 사용할 수 있는 모델이 없습니다. 2단계에서 모델을 1개 이상 켜 주세요.',
+  'B2.pool-empty':x=>x.p+': 사용할 수 있는 모델이 없습니다. 위 안내에서 모델을 직접 고르거나 이 회사를 제외해 주세요.',
+  'B2.pool-full':x=>x.p+': 허용한 모델이 이미 8개입니다. 2단계에서 하나를 끄거나 이미 켠 모델을 골라 주세요.',
   'B2.pool-unranked':x=>x.p+': 켜 둔 모델이 모두 추천 순위에 없어 자동으로 배정할 수 없습니다. 2단계에서 다른 모델을 켜거나 3단계에서 직접 지정해 주세요.',
   'B2.pool-range':x=>x.at+'배정이 2단계에서 켠 모델·강도 범위를 벗어났습니다. 다른 모델이나 강도를 골라 주세요.',
   'B2.backup-cap':x=>x.at+'상한 안에서 쓸 수 있는 모델이 없습니다. 4단계에서 상한을 올리거나 백업 회사를 바꿔 주세요.',
@@ -225,6 +226,134 @@ function context(base,args){
   if(!x.schemas)return {error:failure(x)};
   return {...x,pin:x.pl.pin,bl:x.pl.bl,scopeFindings:io.scopeProbe(x.C.homes.allowlist,x.pl.pin)};
 }
+// v3.7.6 model choices: when a company has none of the models a preset or a loaded config needs, the page names the company and offers the models seen on
+// this PC, or leaving the company out. Nothing here picks a model: a value changes only for the company and the model of the user's click.
+const say=(ko,en)=>({ko,en});
+const RANK=['low','medium','high','xhigh','max'];
+const PRESET_EN={balanced:'Balanced',economy:'Economy','max-performance':'Max Performance'};
+/** Ranked models of p with an effort seen on this PC, as {model,effort} pairs. */
+function usable(C,O,bl,p){
+  const c=structuredClone(C);
+  c.providers[p].allowedPool=(bl.ladders[p]??[]).map(({model,efforts})=>({model,efforts}));
+  return engine.elig(c,O,bl,p);
+}
+/** Every place of a config that stores a model of p: role cells, correction, delegates, backup overrides, extra tracks. */
+function storedCells(C,p){
+  const out=[],walk=x=>{
+    if(Array.isArray(x))return x.forEach(walk);
+    if(!object(x))return;
+    if(x.provider===p)out.push(...[x,...Object.values(x.cells??{})].filter(c=>c?.model));
+    Object.values(x).forEach(walk);
+  };
+  walk([C.tracks,C.artCorrection,C.toolDelegates,C.backupPolicy,C.art3d,C.audioProduction,C.customTracks]);
+  return out;
+}
+function choice(C,O,bl,p,ko,en){
+  const name=nm(p),models=displayOrder(p,usable(C,O,bl,p).map(x=>x.model)),drop=Object.keys(C.providers).length>1;
+  const act=models.length?drop?say('쓸 모델을 직접 고르거나 이 회사를 제외해 주세요.','Pick a model yourself or exclude this provider.'):say('쓸 모델을 직접 골라 주세요.','Pick a model yourself.')
+    :drop?say('이 회사를 제외하거나, 설치와 로그인을 확인한 뒤 모델 다시 확인을 눌러 주세요.','Exclude this provider, or check its CLI and sign-in and press Check models again.')
+    :say('설치와 로그인을 확인한 뒤 모델 다시 확인을 눌러 주세요.','Check its CLI and sign-in, then press Check models again.');
+  return {provider:p,models,text:say(name+': '+ko+' 모델을 자동으로 바꾸지 않습니다. '+act.ko,name+': '+en+' No model is replaced automatically. '+act.en),
+    use:models.length?say('고른 모델 사용','Use this model'):null,drop:drop?say(name+' 제외','Exclude '+name):null};
+}
+const EFFORT_KO={low:'낮음',medium:'중간',high:'높음',xhigh:'매우 높음',max:'최대'};
+/** v3.7.6 (OBS-1): a preset model that is on this PC, but at none of the efforts the preset uses, is never called missing. */
+function presetChoices(C,O,bl,preset,providers){
+  return Object.entries(providers??{}).filter(([,x])=>x.status==='empty').map(([p,x])=>{
+    const here=new Set(x.omitted.filter(o=>o.reason==='no-preset-effort'||o.reason==='no-efforts').map(o=>o.model));
+    const want=[...new Set(x.omitted.map(o=>o.model))].filter(m=>!here.has(m)).join(', '),seen=[...here].join(', ');
+    const lack=RANK.filter(e=>x.omitted.some(o=>o.effort===e)),at=f=>lack.length?'('+lack.map(f).join(', ')+')':'',ko=[],en=[];
+    if(want||!seen){
+      ko.push(presets[preset]+' 프리셋의 모델'+(want&&'('+want+')')+'을 이 PC에서 확인하지 못했습니다.');
+      en.push('the models of the '+PRESET_EN[preset]+' preset'+(want&&' ('+want+')')+' were not found on this PC.');
+    }
+    if(seen){
+      ko.push((want?'같은 프리셋의 다른 모델':presets[preset]+' 프리셋의 모델')+'('+seen+')은 이 PC에 있지만 프리셋이 쓰는 강도'+at(e=>EFFORT_KO[e])+'로는 확인되지 않았습니다.');
+      en.push((want?'Other models of the preset':'the models of the '+PRESET_EN[preset]+' preset')+' ('+seen+') are on this PC, but were not confirmed at the efforts the preset uses'+(lack.length?' '+at(e=>e):'')+'.');
+    }
+    return choice(C,O,bl,p,ko.join(' '),en.join(' '));
+  });
+}
+const modelsOf=(...lists)=>new Set(lists.flat().map(x=>x.model));
+function draftChoices(C,O,bl,{blocked,findings,eligible}){
+  return !blocked?[]:Object.keys(C.providers).flatMap(p=>{
+    const seen=modelsOf(usable(C,O,bl,p),eligible[p]),lost=[...modelsOf(storedCells(C,p))].filter(m=>!seen.has(m));
+    if(!lost.length&&!findings.some(f=>f.code==='B2.pool-empty'&&f.message.startsWith(p+': ')))return [];
+    const list=lost.length?'('+lost.join(', ')+')':'';
+    return [choice(C,O,bl,p,'설정에 있는 모델'+list+'을 이 PC에서 확인하지 못했습니다.','the configured models'+(list&&' '+list)+' were not found on this PC.')];
+  });
+}
+/** The user's pick for a loaded config: only values of that company whose model is not seen here move to the picked model, at the nearest effort. */
+function pickModels(C,O,bl,manual){
+  const draft=structuredClone(C);
+  for(const [p,model] of Object.entries(manual)){
+    const all=usable(draft,O,bl,p),efforts=all.filter(x=>x.model===model).map(x=>x.effort),seen=modelsOf(all,engine.elig(draft,O,bl,p));
+    if(!efforts.length)return {error:p+': '+model+' is not observed'};
+    const pool=draft.providers[p].allowedPool??=[],row=pool.find(x=>x.model===model);
+    if(!row&&pool.length>=8){ // the config schema allows 8: only an entry that is not visible here makes room, a visible one is never dropped
+      const i=pool.findIndex(x=>!seen.has(x.model));
+      if(i<0)return {code:'B2.pool-full',error:p+': 8 models are already allowed; turn one off in step 2 or pick one of them'};
+      pool.splice(i,1);
+    }
+    const kept=row?efforts.filter(e=>row.efforts.includes(e)):[],allowed=kept.length?kept:efforts;
+    if(row)row.efforts=allowed;else pool.push({model,efforts:allowed});
+    const near=e=>allowed.reduce((a,b)=>Math.abs(RANK.indexOf(b)-RANK.indexOf(e))<Math.abs(RANK.indexOf(a)-RANK.indexOf(e))?b:a);
+    for(const c of storedCells(draft,p))if(!seen.has(c.model)){c.model=model;c.effort=near(c.effort);}
+  }
+  return {draft};
+}
+/** Setup checks (read-only, no program is started, no path or account is shown). Levels are the page's notice classes. */
+export function setupReport({O,pl},{node=process.versions.node,pack=io.packStatus(),env=process.env,now=Date.now(),platform=process.platform}={}){
+  const items=[],add=(id,level,text,fix,provider)=>items.push({id,level,text,...(fix?{fix}:{}),...(provider?{provider}:{})});
+  const again=say('해결한 뒤 다시 확인을 눌러 주세요.','Then press Check again.'),fixed=(ko,en)=>say(ko+' '+again.ko,en+' '+again.en);
+  const reprobe=say('모델 다시 확인을 눌러 주세요.','Press Check models again.');
+  if(parseInt(node)>=20)add('node','ok',say('Node '+node+' 사용 가능 (시험한 버전: Windows x64의 22.18.0, 24.21.0)','Node '+node+' works (tested on Windows x64: 22.18.0 and 24.21.0)'));
+  else add('node','err',say('Node '+node+'에서는 실행할 수 없습니다. 20 이상이 필요합니다.','Node '+node+' is not supported. Version 20 or later is required.'),say('Node 24를 설치하고 마법사를 다시 열어 주세요.','Install Node 24 and open the wizard again.'));
+  const P={accepted:['ok','검증된 배포본입니다.','This is a verified release.'],
+    candidate:['warn','아직 승인되지 않은 후보 배포본입니다. 설정은 할 수 있지만 자동 배정은 실행되지 않습니다.','This pack is an unaccepted candidate. Setup works, but dispatch does not run.'],
+    source:['warn','개발용 소스 폴더입니다. 설정은 할 수 있지만 자동 배정은 연결되지 않습니다.','This is a source checkout. Setup works, but dispatch stays unbound.'],
+    damaged:['err','배포본 파일이 바뀌었거나 빠졌습니다. 이 폴더로 설치하지 마세요.','Release files were changed or are missing. Do not install from this folder.']}[pack];
+  add('pack',P[0],say(P[1],P[2]),P[0]==='ok'?null:say('공식 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행해 주세요.','Unpack the official release into a new folder and run its wizard.'));
+  const ids=Object.keys(O.providers),age=now-Date.parse(O.probedAt);
+  if(!ids.length)add('observations','err',say('확인된 AI 도구가 없습니다.','No AI tool was found.'),fixed('Claude, Codex, Antigravity 중 하나를 설치하고 로그인한 뒤 모델 다시 확인을 눌러 주세요.','Install and sign in to Claude, Codex or Antigravity, then press Check models again.'));
+  else if(!(age<864e5))add('observations','warn',say('도구 확인 기록이 하루 이상 지났습니다.','The tool check is more than a day old.'),reprobe);
+  else add('observations','ok',say('도구 확인 기록이 최신입니다.','The tool check is recent.'));
+  const root=expandHome(pl.pin.canonicalRoot),names=installedSkillsOf(pl.pin),total=pl.pin.skills.length;
+  let router=false;
+  try{router=fs.readFileSync(path.join(root,'router','SKILL.md')).length>0;}catch{}
+  const count=' ('+names.length+'/'+total+')',get=fixed('아래 외부 게임개발 스킬 팩에서 설치하거나 공식 출처의 안내대로 설치해 주세요.','Install it from the external skill pack panel below or from the official source.');
+  if(!router)add('router','err',names.length?say('외부 스킬 팩이 일부만 설치되어 router 스킬을 읽을 수 없습니다'+count+'. 읽을 수 있을 때까지 모드 설치가 차단됩니다.','The external skill pack is incomplete and router cannot be read'+count+'. Mode install stays blocked until it can.')
+    :say('외부 게임개발 스킬 팩이 없습니다. 모드를 설치하려면 최소한 router 스킬이 먼저 있어야 합니다.','The external gamedev skill pack is missing. At least its router skill must exist before the mode can be installed.'),get);
+  else if(names.length<total)add('router','warn',say('router 스킬은 준비됐지만 스킬 팩 일부가 없습니다'+count+'.','router is ready, but part of the skill pack is missing'+count+'.'),get);
+  else add('router','ok',say('외부 스킬 팩과 router 스킬이 준비되었습니다.','The external skill pack and its router skill are ready.'));
+  for(const p of ids){
+    const o=O.providers[p],id='provider-'+p,name=nm(p),bad=[['cli',o.cli.installed.state],['login',o.account.login.state]].find(([,s])=>s!=='observed');
+    if(bad){
+      const cli=bad[0]==='cli',miss=bad[1]==='missing';
+      add(id,miss?'err':'warn',cli?miss?say(name+': 프로그램이 설치되어 있지 않습니다.',name+': the CLI is not installed.'):say(name+': 프로그램 설치 여부를 확인하지 못했습니다.',name+': the CLI could not be checked.')
+        :miss?say(name+': 로그인이 필요합니다.',name+': sign-in is required.'):say(name+': 로그인 상태를 확인하지 못했습니다.',name+': the sign-in could not be checked.'),
+        say((cli?'설치':'로그인')+'한 뒤 모델 다시 확인을 누르거나, 아래에서 이 회사를 꺼 주세요.',(cli?'Install it':'Sign in')+' and press Check models again, or turn this provider off below.'),p);
+      continue;
+    }
+    // One company alone, so the answer does not depend on the other companies.
+    const C={providers:{[p]:{agent:p}},tracks:{implementation:{owner:{provider:p}},planning:{},art:{}},artCorrection:null,toolDelegates:[]};
+    const lack=Object.keys(presets).filter(k=>engine.selectPresetPools(C,O,pl.bl,k).providers[p].status!=='set');
+    if(lack.length){
+      const some=usable(C,O,pl.bl,p).length>0;
+      add(id,some?'warn':'err',say(name+': '+lack.map(k=>presets[k]).join('·')+' 프리셋의 모델이 이 PC에 없습니다.',name+': this PC does not have the models of these presets: '+lack.map(k=>PRESET_EN[k]).join(', ')+'.'),
+        some?say('자동으로 바꾸지 않습니다. 다음 단계로 가면 쓸 모델을 직접 고르거나 이 회사를 제외할 수 있습니다.','Nothing is replaced automatically. On the next step you can pick a model or exclude this provider.')
+          :say('모델 다시 확인을 누르거나, 아래에서 이 회사를 꺼 주세요.','Press Check models again, or turn this provider off below.'),p);
+    }else if(o.launchMode.evidence.state!=='observed')add(id,'warn',say(name+': Orca의 설치 목록에서 확인하지 못했습니다.',name+': not confirmed in the agent list of Orca.'),say('Orca에서 '+name+'를 사용할 수 있는지 확인한 뒤 모델 다시 확인을 눌러 주세요.','Check that Orca can use '+name+', then press Check models again.'),p);
+    else add(id,'ok',say(name+': 로그인과 모델이 준비되었습니다.',name+': sign-in and models are ready.'),null,p);
+  }
+  // The same file rules as gm3 dispatch. A coordinator session has its own environment, so an unset variable is only a note.
+  const set=env.ORCA_CLI_COMMAND,win=platform==='win32',file=p=>{try{return path.isAbsolute(p)&&!/^(\\\\|\/\/)/.test(p)&&fs.realpathSync.native(p)===p&&fs.statSync(p).isFile()&&(!win||/\.exe$/i.test(p));}catch{return false;}};
+  const found=file(set||path.join(env.LOCALAPPDATA||'','Programs','orca','resources','bin','orca.exe'));
+  if(found)add('orca','ok',say('Orca 실행 파일을 찾았습니다.','The Orca CLI was found.'));
+  else if(set)add('orca','err',say('환경 변수 ORCA_CLI_COMMAND가 실제 Orca 실행 파일을 가리키지 않습니다.','ORCA_CLI_COMMAND does not point to the real Orca CLI file.'),say('orca.exe의 실제 절대 경로로 바꾸고 마법사를 다시 열어 주세요.','Set it to the real absolute path of orca.exe and open the wizard again.'));
+  else add('orca','warn',say('기본 위치에서 Orca 실행 파일을 찾지 못했습니다. 설정은 할 수 있지만 자동 배정에는 필요합니다.','The Orca CLI is not in its default place. Setup works, but dispatch needs it.'),say('Orca를 설치하거나, 환경 변수 ORCA_CLI_COMMAND에 orca.exe의 실제 절대 경로를 넣고 마법사를 다시 열어 주세요.','Install Orca, or set ORCA_CLI_COMMAND to the real absolute path of orca.exe and open the wizard again.'));
+  return {title:say('설치 전 준비 확인','Setup checks'),open:items.some(x=>x.level!=='ok'),items};
+}
 const officialNames=pin=>readLiveSkillCatalog(pin).liveSkillNames;
 // converted: the loaded config recorded a Claude account (v3.7.3); the page shows the same notice as the approval summary
 function evaluated(x,converted=false,liveSkills=officialNames(x.pin)){
@@ -236,6 +365,8 @@ function evaluated(x,converted=false,liveSkills=officialNames(x.pin)){
   const eligible=Object.fromEntries(Object.keys(draft.providers).map(p=>[p,engine.elig(draft,x.O,x.bl,p)]));
   const evaluation={early,findings,eligible,secondary:early?[]:secondaryRows(draft),blocked:findings.some(f=>['BLOCK','ERROR'].includes(f.class)),w2:res?engine.w2Stats(draft,res):null};
   for(const k of ['cells','backupCells','delegateCells','clamps','suggestions','capBlocked'])evaluation[k]=res?.[k]??null;
+  const choices=draftChoices(draft,x.O,x.bl,evaluation);
+  if(choices.length)evaluation.choices=choices;
   return {draft,evaluation};
 }
 function backup(base,x,b,converted){
@@ -419,7 +550,7 @@ export async function createWizardServer(opts){
       const data={pinSkills:c.skills.map(s=>s.name),skillCatalog:c.skills,installedSkills:c.installedSkills,
         liveSkillMeta:{fromLock:c.fromLock,liveCommit:c.liveCommit,pinCommit:c.pinCommit,addedSkills:c.addedSkills,removedSkills:c.removedSkills,isUpdated:c.isUpdated},...skillScan()};
       Object.assign(snap.data,data);
-      return data;
+      return {...data,setup:setup()};
     }
   });
   const closed=new Promise(resolve=>{resolveClosed=resolve;});
@@ -455,8 +586,9 @@ export async function createWizardServer(opts){
   }
   function close(reason='shutdown'){if(!closing){closeReason=reason;closing=true;drain();}return closed;}
   function touch(){clearTimeout(timer);if(timeoutMs)timer=setTimeout(()=>close('idle'),timeoutMs);}
+  const setup=(view=snap)=>setupReport(view.base,opts.setupCheck);
   function state(view=snap,rev=revision,busy=!!flight){
-    return ok('OK',{...view.data,skillPack:pack.state(),refreshRevision:rev,refreshBusy:busy,version:io.TOOL.version,toolRoot:io.TOOL_ROOT.replace(/\\/g,'/'),update:{enabled:updOn,releasesUrl:upd.RELEASES_URL},session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},view.findings);
+    return ok('OK',{...view.data,setup:setup(view),skillPack:pack.state(),refreshRevision:rev,refreshBusy:busy,version:io.TOOL.version,toolRoot:io.TOOL_ROOT.replace(/\\/g,'/'),update:{enabled:updOn,releasesUrl:upd.RELEASES_URL},session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},view.findings);
   }
   function guard(f){
     if(closing||flight!==f||f.response.destroyed||Atomics.load(f.stop,0)||process.hrtime.bigint()>=f.deadline||
@@ -589,6 +721,7 @@ export async function createWizardServer(opts){
   function dispatch(name,b){
     if(name==='state')return state();
     if(name==='ping'){requireShape(keys(b,[]));return ok('PONG',{timeoutMs});}
+    if(name==='setup-check'){requireShape(keys(b,[]));return ok('SETUP',setup());}
     if(name==='scan-skills'){
       requireShape(keys(b,['extraRoots'])&&Array.isArray(b.extraRoots)&&b.extraRoots.length<=4&&new Set(b.extraRoots).size===b.extraRoots.length
         &&b.extraRoots.every(r=>typeof r==='string'&&r.length>=2&&r.length<=260&&/^(~\/|[A-Za-z]:\/|\/)./.test(r)));
@@ -651,16 +784,28 @@ export async function createWizardServer(opts){
         return result;
       }finally{try{io.removeChild(staging,entry.seq);}finally{installBusy=false;}}
     }
-    if(name==='preset')requireShape(keys(b,['draft','q1','preset','resetManual'])&&Object.hasOwn(presets,b.preset)&&(Object.hasOwn(b,'q1')!==Object.hasOwn(b,'draft'))&&(object(b.q1)||object(b.draft))&&(!('resetManual'in b)||typeof b.resetManual==='boolean'));
+    // manual {company: model} is the user's own pick. With a preset it feeds that preset; alone it repairs the posted draft (pickModels).
+    if(name==='preset')requireShape(keys(b,['draft','q1','preset','resetManual','manual'])&&('preset'in b?Object.hasOwn(presets,b.preset):object(b.draft)&&object(b.manual)&&!('resetManual'in b))&&(Object.hasOwn(b,'q1')!==Object.hasOwn(b,'draft'))&&(object(b.q1)||object(b.draft))&&(!('resetManual'in b)||typeof b.resetManual==='boolean')
+      &&(!('manual'in b)||object(b.manual)&&Object.keys(b.manual).length>0&&Object.values(b.manual).every(m=>typeof m==='string'&&/^\S{1,64}$/.test(m))));
     else requireShape(object(b.draft)&&(name==='backup-rule'||keys(b,['draft'])));
     const x=context(snap.base,b.q1?{q1:b.q1}:{C:b.draft});
     if(x.error)return {...x.error,data:name==='plan'?null:{draft:null,evaluation:null}};
     const converted=snap.converted||x.converted;
     if(name==='recommend'){const data=evaluated(x,converted);return ok('EVALUATED',data,data.evaluation.findings);}
     if(name==='preset'){
-      const r=engine.applyPreset({...x,preset:b.preset,resetManual:b.resetManual});
+      requireShape(Object.keys(b.manual??{}).every(p=>Object.hasOwn(x.C.providers,p)));
+      if(!('preset'in b)){
+        const {draft,error,code='B2.pool-empty'}=pickModels(x.C,x.O,x.bl,b.manual);
+        if(error)return {status:'BLOCK',exitCode:2,findings:[{code,class:'BLOCK',message:error}],data:{draft:null,evaluation:null}};
+        const next=context(snap.base,{C:draft});
+        if(next.error)return {...next.error,data:{draft:null,evaluation:null}};
+        const data=evaluated(next,converted);
+        return ok('DRAFT',data,data.evaluation.findings);
+      }
+      const r=engine.applyPreset({...x,preset:b.preset,resetManual:b.resetManual,manualModels:b.manual});
       if(!r.data)return {...r,data:{draft:null,evaluation:null}};
-      const {config:draft,configSha256,...data}=r.data;
+      const {config:draft,configSha256,...data}=r.data,choices=presetChoices(x.C,x.O,x.bl,b.preset,data.providers);
+      if(choices.length)data.choices=choices;
       return {...r,bytes:undefined,data:{...data,draft,written:false,evaluation:draft?evaluated(context(snap.base,{C:draft}),converted).evaluation:null}};
     }
     if(name==='backup-rule')return backup(snap.base,x,b,converted);
@@ -707,7 +852,7 @@ export async function createWizardServer(opts){
       if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
       touch();
       const name=target.slice(5);
-      if(!['state','ping','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','notify-sessions','update-check','update-request','skill-pack-check','skill-pack-inspect','shutdown'].includes(name))refuse(404,'E60.not-found');
+      if(!['state','ping','setup-check','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','notify-sessions','update-check','update-request','skill-pack-check','skill-pack-inspect','shutdown'].includes(name))refuse(404,'E60.not-found');
       const allowed=name==='state'?'GET':'POST';
       if(method!==allowed)refuse(405,'E60.method',allowed);
       let b;

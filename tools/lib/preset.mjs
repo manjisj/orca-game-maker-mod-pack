@@ -16,7 +16,9 @@ const own = (o, k) => !!o && typeof o === 'object' && Object.prototype.hasOwnPro
 const byEffort = (a) => EFFORTS.filter((e) => a.includes(e));
 const TIERS = ['observed', 'declared'];
 
-/** 5.2 groups for provider p: distinct anchors of the preset levels in baseline ladder order; economy adds the rung model right before them. */
+/** Tier name of a model id without its version: claude-sonnet-5-6 and claude-sonnet-5-5 are one tier. */
+const tierOf = (m) => m.replace(/-\d+(?:[.-]\d+)*(?=-|$)/g, '');
+/** 5.2 groups for provider p: distinct anchors of the preset levels in baseline ladder order; economy tries lighter models first (F1). */
 function groupsOf(bl, p, ps, O) {
   if (!bl.ladders || !bl.ladders[p]) {
     const ms = O ? obsModels(O, bl, p).map((m) => m.id) : [];
@@ -25,7 +27,11 @@ function groupsOf(bl, p, ps, O) {
   const ladder = bl.ladders[p].map((x) => x.model), ix = (m) => ladder.indexOf(m);
   const anchors = [...new Set(ps.levels.map((lv) => bl.anchors[lv][p].model))].sort((a, b) => ix(a) - ix(b));
   const out = [];
-  if (ps.lighter && anchors.length && ix(anchors[0]) > 0) out.push({ name: 'lighter', models: [ladder[ix(anchors[0]) - 1]] });
+  if (ps.lighter && anchors.length && ix(anchors[0]) > 0) {
+    // v3.7.6 (F1): the lighter model is the nearest lower tier (Haiku below Sonnet); the previous version of the anchor's own tier is only the next choice
+    const below = ladder.slice(0, ix(anchors[0])).reverse(), lower = below.find((m) => tierOf(m) !== tierOf(anchors[0]));
+    for (const m of new Set([lower ?? below[0], below[0]])) out.push({ name: 'lighter', models: [m] });
+  }
   out.push({ name: 'anchors', models: anchors });
   return out;
 }
@@ -42,8 +48,10 @@ function modelReason(O, bl, p, m) {
   return 'evidence-missing';
 }
 
-/** 5.2 pools per provider slot of C (PROVIDERS order). Returns {providers, findings}; a used slot with an empty pool is one B2.pool-empty. */
-export function selectPresetPools(C, O, bl, preset) {
+/** 5.2 pools per provider slot of C (PROVIDERS order). Returns {providers, findings}; a used slot with an empty pool is one B2.pool-empty.
+ *  v3.7.6 manualModels {provider: model}: the user's own pick replaces the preset groups of that provider only. It passes the same evidence checks; when
+ *  the model has none of the preset efforts, every effort seen for it counts. */
+export function selectPresetPools(C, O, bl, preset, manualModels = null) {
   const ps = presetOf(preset), used = usedProviders(C), providers = {}, findings = [];
   const allProvs = [...PROVIDERS.filter((x) => own(C.providers, x)), ...Object.keys(C.providers).filter((x) => !PROVIDERS.includes(x)).sort()];
   for (const p of allProvs) {
@@ -52,11 +60,12 @@ export function selectPresetPools(C, O, bl, preset) {
       if (bl.ladders && bl.ladders[p]) { const r = bl.ladders[p].find((x) => x.model === m); return r ? r.efforts : []; }
       const om = sel.find((x) => x.id === m); return om ? om.efforts : [];
     };
-    const groups = groupsOf(bl, p, ps, O), info = new Map();
+    const manual = own(manualModels, p), groups = manual ? [{ name: 'manual', models: [manualModels[p]] }] : groupsOf(bl, p, ps, O), info = new Map();
     for (const g of groups) for (const m of g.models) {
       const reason = modelReason(O, bl, p, m), tiers = {}, effortOmit = {};
       const targetEfforts = (bl.ladders && bl.ladders[p]) ? byEffort(ps.efforts) : (byEffort(ps.efforts).some((e) => rungEfforts(m).includes(e)) ? byEffort(ps.efforts) : byEffort(rungEfforts(m)));
-      if (!reason) for (const e of targetEfforts) {
+      const seen = manual ? rungEfforts(m).filter((e) => sel.some((x) => x.id === m && x.efforts.includes(e))) : [];
+      if (!reason) for (const e of manual && !targetEfforts.some((e) => seen.includes(e)) ? byEffort(seen) : targetEfforts) {
         if (!rungEfforts(m).includes(e)) { effortOmit[e] = 'effort-not-in-ladder'; continue; }
         const ents = sel.filter((x) => x.id === m);
         if (ents.some((x) => x.evidence.state === 'observed' && x.efforts.includes(e))) tiers[e] = 'observed';

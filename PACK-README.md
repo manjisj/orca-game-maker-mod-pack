@@ -1,9 +1,17 @@
 # GMMP v3.7 (ACCEPTED release)
 
-Game Maker Mod Pack `3.7.5` on top of v3.7.4: updates for ZIP packs, task history (Hotfix 2), Orca 1.4.318 fixes and a clearer Korean wizard.
+Game Maker Mod Pack `3.7.6` on top of v3.7.5: numbered first setup with checks, model choices without silent swaps, Haiku-first economy.
+
+## 처음 설치 / First setup
+1. Node 20 이상(시험: Windows x64 22.18.0, 24.21.0)과 Orca를 설치하고 쓸 AI 도구에 로그인합니다. / Install Node 20+ and Orca; sign in to your AI tools.
+2. 외부 게임개발 스킬 팩(최소 `router`)이 먼저 필요합니다. 없으면 4번 마법사 1단계에서 설치합니다. / The external skill pack (at least `router`) comes first; step 1 of the wizard can install it. `B3.router` blocks until it is readable.
+3. `node tools/cli.mjs probe --orca-home "<abs home>" --out "<abs folder>/obs.json"`
+4. `node tools/cli.mjs wizard --orca-home "<abs home>" --observations "<abs folder>/obs.json"`
+
+업그레이드는 `UPDATE.md`만 따릅니다. / To upgrade, follow `UPDATE.md`.
 
 ## What it is
-A lean Orca coordinator mode: one `PLAYBOOK.md` (target 10,240 UTF-8 bytes; over it warns, over 32,768 blocks), five unique skills (`art-style-ladder`, `planning-content-ko`, `review-verdict`, `worker-routing`, `mode-settings`), a mode entry stub and a dependency-free Node.js 20+ CLI. v3.1 brought allowed pools, 22 cells, sealed 1:1 backups and the offline recommender. v3.2 adds an optional `backupPolicy` (role-group effort caps and per-cell backup overrides; the 22 primary cells never change), stateless preset apply with Q1 quick setup, one-line bulk backup rules, and a pure engine (`tools/lib/engine.mjs`) behind one I/O adapter (`engine-io.mjs`, `draft-io.mjs`) shared with the future wizard. External skill bodies are never copied.
+A lean Orca coordinator mode: one `PLAYBOOK.md` (target 10,240 UTF-8 bytes), five unique skills, a mode entry stub and a dependency-free CLI with allowed pools, 22 cells, sealed 1:1 backups and an offline recommender. External skill bodies are never copied.
 
 ## Commands
 `node tools/cli.mjs <subcommand> [flags]` prints one JSON envelope `{tool, version, command, status, exitCode, findings, data}`.
@@ -30,15 +38,16 @@ Exit codes: 0 success, 2 BLOCK, 3 CONFLICT, 4 LOCKED, 5 STALE, 6 RECOVERY_REQUIR
 - A v3.1 sealed plan is `B5.plan-version` (plan again). v3.1 configs stay valid; a v3.1 CLI refuses a v3.2 config. v3.0 configs are `E00.config-version`.
 
 ## Tests
-`node --test "test/*.test.mjs"` (Node 20+, no packages; 24 suites). `node design/tools-check/validate-fixtures.cjs` runs the reference checker; `test/schema.test.mjs` asserts zero drift with `tools/lib`; `test/upgrade-parity.test.mjs` compares against goldens frozen from `source/v3.1`.
+`node --test "test/*.test.mjs"` (no packages). `node design/tools-check/validate-fixtures.cjs` runs the reference checker; `test/schema.test.mjs` asserts zero drift with `tools/lib`.
 
 ## Known Limitations
 A non-cooperating process that changes a target between the final identity check and the rename is not excluded (no kernel no-replace primitive in Node.js `fs`); cooperating runs are serialized by locks.
+If a provider lacks a preset's model (e.g. Antigravity without `gemini-4-neon`), nothing is replaced: pick a listed model or exclude it. / 프리셋 모델이 없으면 자동으로 바꾸지 않고 직접 고르거나 제외합니다.
 
 ## 로컬 설치 마법사
 
-터미널에서 `node tools/cli.mjs wizard --orca-home "<절대 경로>" --observations "<관측 JSON 절대 경로>"`를 실행합니다. 기존 초안은 `--config`로 지정합니다. 출력된 주소에 세션 토큰이 있으므로 터미널에서 열고 stdout 리디렉션은 피하세요. 빠른 설치 또는 세부 설정을 마친 뒤 봉인 요약을 읽고 표시된 승인문을 직접 입력합니다. 설치 결과에 롤백 명령이 표시됩니다.
+1단계가 준비 상태를 읽기만 하며 확인합니다. 기존 초안은 `--config`로 지정합니다. 주소에 세션 토큰이 있으므로 stdout 리디렉션은 피하세요. 설치 결과에 롤백 명령이 표시됩니다.
 
 ## 업데이트
 
-마법사는 GMMP와 외부 스킬 팩을 따로 확인합니다. `--no-update-check`로 두 조회를 끄며 첫 설치는 가능합니다. GMMP 업데이트는 창을 닫고 승인 후 `UPDATE.md`에 따라 git 또는 새 팩 폴더로 진행합니다. 팩 설치·갱신·복구는 직접 선택하면 npm으로 전역 파일을 덮어쓸 수 있습니다.
+`--no-update-check`로 GMMP와 스킬 팩의 새 버전 조회를 끕니다. 스킬 팩 설치·갱신·복구는 직접 선택할 때만 실행되며 npm으로 전역 파일을 덮어쓸 수 있습니다.

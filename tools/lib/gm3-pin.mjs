@@ -22,7 +22,7 @@ function verify(root, expected) {
   }
   walk(root,'');
   const raw = fs.readFileSync(files.get('manifest.json'),'utf8'), m = JSON.parse(raw);
-  must(JSON.stringify(m,null,2)+'\n' === raw && m.tool === 'gmmp-v3' && m.version === '3.7.5' &&
+  must(JSON.stringify(m,null,2)+'\n' === raw && m.tool === 'gmmp-v3' && m.version === '3.7.6' &&
     ['ACCEPTED release','UNACCEPTED candidate'].includes(m.status) && Array.isArray(m.files) &&
     m.fileCount === m.files.length && files.size === m.fileCount + 1);
   files.delete('manifest.json');
@@ -40,6 +40,14 @@ function verify(root, expected) {
   return { pin: [Buffer.from(root).toString('base64url'),m.treeSha256,boot].join(' '), status:m.status };
 }
 
+/** v3.7.6 setup check, read-only: 'accepted', 'candidate', 'source' (a checkout without a manifest: gm3 stays UNBOUND) or 'damaged'. The same check as dispatch. */
+export function packStatus(root = TOOL_ROOT) {
+  try {
+    const real = fs.realpathSync.native(root);
+    if (!fs.existsSync(path.join(real,'manifest.json'))) return fs.existsSync(path.join(real,'design/CONTRACTS.md')) ? 'source' : 'damaged';
+    return verify(real).status === 'ACCEPTED release' ? 'accepted' : 'candidate';
+  } catch { return 'damaged'; }
+}
 export function planPin(modeDir, playbook) {
   const root = fs.realpathSync.native(TOOL_ROOT);
   const file = path.join(root,'manifest.json');

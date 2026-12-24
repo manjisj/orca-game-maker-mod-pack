@@ -4,7 +4,7 @@ description: GMMP v3.7 installer and operator. Use when the user explicitly asks
 ---
 # GMMP v3.7 installer
 
-`<cand>` = the absolute path of this folder. Run `node tools/cli.mjs <subcommand>` from it. `<out>` = an absolute output folder: in a release clone a dedicated folder outside `<cand>` and the Orca home; in a `build/` candidate `<cand>/qa/` (Orca homes and skills dirs under `<cand>/qa/tmp/`). Each command prints one JSON envelope: show Korean summaries, keep the JSON as evidence. Network: wizard release and skill checks, explicit pack add. Before launching the wizard or updating, read UPDATE.md.
+`<cand>` = the absolute path of this folder. Run `node tools/cli.mjs <subcommand>` from it. `<out>` = an absolute output folder: in a release clone a dedicated folder outside `<cand>` and the Orca home; in a `build/` candidate `<cand>/qa/` (Orca homes and skills dirs under `<cand>/qa/tmp/`). Show Korean summaries; keep the JSON as evidence. Network: wizard release and skill checks, explicit pack add. Before launching the wizard or updating, read UPDATE.md. First setup: README.md steps 1-4 (`router` skill first).
 
 ## 6-step interview
 Each step shows one recommended table and exactly two answers: `그대로 확정` or `원하는 칸만 수정`. Q2 also offers read-only preset previews (below); a preview is never an answer. Run `validate` after every answer and show its findings.
@@ -22,7 +22,7 @@ Each step shows one recommended table and exactly two answers: `그대로 확정
 Unregistered models (Q2): if any `unregisteredModels[]` entry has `permissionRequired`, ask ONE question for all: `(보류)` keeps `lookupConsent: not-asked`; `공식 문서 조회 허용` sets `granted`, then you (not the CLI) read the vendor's official model page and write `placements[]` with `source: official-doc` and `ref`; `직접 순서 지정` writes `source: user` placements; `순위에서 제외` writes `declined[]`. The last two set `lookupConsent: denied`. Never ask again once answered. An unranked model is never auto-picked, but a cell may be set to it by hand (`직접·미등록`).
 
 ## Q2 preset preview (read-only)
-Before answering Q2, `preset-preview --config-draft C --observations O --preset balanced|economy|max-performance [--payload P]` prints `data.preview.summaryKo` without writing C. Exit 0/2 shows preview; 64/70 shows finding. Then ask Q2 again (the same two answers).
+Before answering Q2, `preset-preview --config-draft C --observations O --preset balanced|economy|max-performance [--payload P]` prints `data.preview.summaryKo` without writing C. Then ask Q2 again (the same two answers). `B2.pool-empty`: name the provider and ask: exclude it or pick an observed model; never replace silently.
 
 ## Presets and backup rules
 `preset-apply --observations O --preset P (--config-draft C | --q1 Q) [--reset-manual] [--out F]`: show `manual` and its conflicts. `backup-rule --config-draft C --observations O (--rule "<rule>" | --clear-cap G) [--pin-all] [--out F]`: caps or per-cell backups.
@@ -30,8 +30,8 @@ Before answering Q2, `preset-preview --config-draft C --observations O --preset 
 Evidence: only `observed` is verified; `declared`/`inconclusive` raise W1; `missing` may BLOCK.
 
 ## Rules
-- A Q2 or Q3 change deletes the affected cells in the draft so `recommend` refills them; Q4 edits are kept and only checked; origins are recomputed, never typed. Backups are never asked for in Q4.
-- A v3.0 config (`schemaVersion: 2`) is refused (`E00.config-version`): run the interview. An installed v3.0 mode of the same id is updated by a full `plan`.
+- A Q2 or Q3 change deletes the affected cells in the draft so `recommend` refills them; Q4 edits are kept and only checked; origins are recomputed, never typed.
+- A v3.0 config (`schemaVersion: 2`) is refused (`E00.config-version`): run the interview, then a full `plan`.
 - Show the whole summary (if cut: parts of P's `derived`, check SHA-256). With `data.detail`, first offer all `details --plan P --page N`. BLOCK has no approval.
 - B1-B5 cannot be acknowledged. Every WARN is shown first; overlap never moves a judge, it only requires a fresh session.
 - Exit 5 STALE: plan again. Exit 4 LOCKED: wait. Exit 6: `rollback --orca-home H --mode-id M --break-stale-lock <lockId>`, then plan again. Rollback of a committed install needs `--tx <txId>`; exit 3 = a changed path was preserved, ask the user.

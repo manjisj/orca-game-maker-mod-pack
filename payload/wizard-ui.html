@@ -22,9 +22,9 @@
 ]},{id:'ship',name:'기획 · 프로토타입 · 배포',items:[
 ['game-docs','기획 문서(GDD)'],['prototype-fast','빠른 프로토타입'],['game-jam','게임잼'],['steam-publish','Steam 배포'],['itch-publish','itch.io 배포']
 ]}
-];const HOME_KO={id:'계정 ID',kind:'폴더 유형',skillsDir:'스킬 폴더 경로',provider:'회사',accountId:'계정 식별자'};let sn,q1,trkEdit=!1,trkSnap=N,idleMs=600000,idleAt=Date.now()+600000,lp=Date.now(),ntB=!1,ntM='',ntC=N,ntDone=!1,iDr=N,iEv=N,acP='',prN='',pin=!1,bulk='',picker=N,msg='',bkS,svA,sv3d,svAu,svP={},svH={},homes=[],pAr=N,p3d=!1,pAu=!1,pSk='전체',sPr=[],skQ='',skB=!1,skN='',inv=!1,pln=!1,fbk=N,skAdv=!1;const ROOT_KO={missing:'폴더가 없습니다','not-absolute':'~/ 또는 절대 경로가 아닙니다',duplicate:'이미 포함된 폴더입니다','inside-orca-home':'Orca 홈 안의 폴더는 쓸 수 없습니다',unreadable:'폴더를 읽을 수 없습니다'};function mkAux(c,k){const ps=OK(c.providers),p0=ps[0],p1=ps.find(x=>x!==p0)||N,p2=ps.find(x=>x!==p0&&x!==p1)||p1,dc=tCf(c,p0,'L')||{};return k==='audio'?{provider:p0,...dc,reviewer:p1,backup:p2,bgmMode:'web-semi-auto',sfxMode:'api-auto'}:{provider:p0,...dc,reviewer:p1,backup:p2};}const clone=v=>JSON.parse(JS(v));const DV=(p,t,i,c)=>el('div',p,t,i,c),DC=(p,c)=>el('div',p,U,N,c),SP=(p,t,i,c)=>el('span',p,t,i,c),SC=(p,t,c)=>el('span',p,t,N,c),ST=(p,t,i,c)=>el('strong',p,t,i,c),LB=(p,t,i,c)=>el('label',p,t,i,c);
+];const HOME_KO={id:'계정 ID',kind:'폴더 유형',skillsDir:'스킬 폴더 경로',provider:'회사',accountId:'계정 식별자'};let sn,q1,trkEdit=!1,trkSnap=N,idleMs=600000,idleAt=Date.now()+600000,lp=Date.now(),ntB=!1,ntM='',ntC=N,ntDone=!1,iDr=N,iEv=N,acP='',prN='',pin=!1,bulk='',picker=N,msg='',bkS,svA,sv3d,svAu,svP={},svH={},homes=[],pAr=N,p3d=!1,pAu=!1,pSk='전체',sPr=[],skQ='',skB=!1,inv=!1,pln=!1,fbk=N,skAdv=!1;const ROOT_KO={missing:'폴더가 없습니다','not-absolute':'~/ 또는 절대 경로가 아닙니다',duplicate:'이미 포함된 폴더입니다','inside-orca-home':'Orca 홈 안의 폴더는 쓸 수 없습니다',unreadable:'폴더를 읽을 수 없습니다'};function mkAux(c,k){const ps=OK(c.providers),p0=ps[0],p1=ps.find(x=>x!==p0)||N,p2=ps.find(x=>x!==p0&&x!==p1)||p1,dc=tCf(c,p0,'L')||{};return k==='audio'?{provider:p0,...dc,reviewer:p1,backup:p2,bgmMode:'web-semi-auto',sfxMode:'api-auto'}:{provider:p0,...dc,reviewer:p1,backup:p2};}const clone=v=>JSON.parse(JS(v));const DV=(p,t,i,c)=>el('div',p,t,i,c),DC=(p,c)=>el('div',p,U,N,c),SP=(p,t,i,c)=>el('span',p,t,i,c),SC=(p,t,c)=>el('span',p,t,N,c),ST=(p,t,i,c)=>el('strong',p,t,i,c),LB=(p,t,i,c)=>el('label',p,t,i,c);
 let upd={state:'off'},updBox=N,updP=!1,updV='',updBusy=!1,updDone=!1;let lang=(typeof navigator!=='undefined'&&/^ko\b/i.test(navigator.language||''))?'ko':'en';
-const Z0='백업 회사가 기본 회사와 같습니다. 다른 회사를 선택해 주세요.',Z1='백업 수동 지정값이 변경된 백업 회사와 맞지 않습니다. 4단계에서 백업 설정을 확인해 주세요.',Z2='기존 설정의 외부 스킬 목록 확인 번호가 새 배포판과 다릅니다. 마법사를 다시 열면 자동으로 갱신됩니다.',Z3='선택한 회사의 사용 가능한 모델이 비어 있습니다. 2단계에서 최소 1개 모델의 강도를 켜 주세요.',Z4='단일 개발사 환경이라 모든 역할이 새 세션으로 분리 실행됩니다.',Z5='백업 또는 보조 역할과 개발사가 겹쳐 새 세션으로 분리 실행됩니다.',Z6='2단계에서 허용한 모델·강도 범위를 벗어났습니다. 카드를 눌러 다른 강도로 바꾸거나 2단계에서 해당 강도를 켜 주세요.',Z7='설치를 막지 않는 참고 안내입니다. 필요할 때만 펼쳐서 확인하세요.',Z8='도구 권한 미확인 안내 (차단 없음)',Z9='개발사·모델 겹침 안내 (새 세션 분리)',Z10='현재 최신 버전입니다',Z11='최신 버전으로 업데이트',Z12='외부 게임개발 스킬 선택',Z13='게임 제작 시 워커가 참고할 전문 스킬을 분야별로 고릅니다.',Z14='최소 선택(라우터만)',Z15='스킬 이름이나 한글 키워드로 검색 (예: 유니티, 물리, UI, Steam)...',Z16='이 분야 전체 선택',Z17='추천 설정으로 바로 끝내거나, 모델·백업·스킬을 단계별로 직접 고를 수 있습니다.',Z18='기존 설정과 균형형 추천 조합으로 바로 최종 확인 단계로 이동합니다.',Z19='프리셋, 모델 강도, 분야별 배정, 백업 규칙, 외부 스킬을 직접 조정합니다.',Z20='2. 모드 기본 정보',Z21='Orca에서 이 모드를 식별하고 호출할 이름입니다.',Z22='폴더와 설정을 구분하는 영문 식별자입니다. 예: gm3',Z23='Orca 메뉴와 문서에 표시되는 한글 이름입니다.',Z24='호출어 (쉼표 구분)',Z25='채팅에서 이 모드를 부를 때 쓰는 키워드입니다.',Z26='사용할 회사만 선택하면 됩니다. 끄면 제공자·역할·스킬 폴더에서 함께 제외됩니다.',Z27='1개는 단독 모드, 2개 이상은 교차 검수·백업 모드로 구성됩니다.',Z28='이 PC에서 감지됨',Z29='고급: 연결할 링크 종류 세부 설정 (보통 변경 불필요)',Z30='유니티·장르·물리·UI 등 게임 제작 전문 스킬을 링크로 연결합니다.',Z31='전체 연결 (권장)',Z32='아트 · 오디오 확장 기능',Z33='2D 코드 보정, 3D·애니메이션, 오디오(효과음·배경음악) 슬롯을 프로젝트에 맞게 켜고 끕니다.',Z34='오디오 제작 사용',Z35='2. 사용할 모델과 추론 강도',Z36='구버전을 제외한 현세대 전체 모델을 항상 표시합니다. 미사용 모델도 강도를 누르면 바로 켤 수 있습니다.',Z37='체크된 모델과 추론 강도 안에서만 배정이 이루어집니다.',Z38='원하는 성향을 클릭하면 아래 모델과 기본 배정에 즉시 적용됩니다.',Z39='언제든 우측의 기존 설정으로 되돌리기 버튼으로 처음 상태로 복구할 수 있습니다.',Z40='기존 설정으로 되돌리기',Z41='처음 불러온 설정으로 되돌렸습니다.',Z42='2단계에서 허용한 강도만 선택지로 나타납니다.',Z43='1. 분야별 담당·검수 회사',Z44='구현·기획·아트 분야별로 묶고 작업 순서(담당 → 단계 검수 → 최종 QA)로 정렬했습니다.',Z45='작성자와 검수자를 서로 다른 회사로 두면 교차 검수가 유지됩니다.',Z46='⚙ 트랙 편집 모드 켜기',Z47='기본 트랙으로 초기화',Z48='없음 (단일 제공자)',Z49='2. 작업 난이도별 기본 배정',Z50='작업 크기에 따라 모델을 나눠 씁니다 — 단순(S·파일 1개) · 보통(M·기능 1개) · 복잡(L·큰 구조). 카드를 눌러 수정하세요.',Z51='S(단순)·M(보통)·L(대형) 난이도별로 투입될 모델과 추론 강도입니다.',Z52='위 분야 카드에서 최종 QA 회사를 따로 고르면 직접 커스텀할 수 있습니다.',Z53='평소에는 숨겨져 있습니다. 트랙 이름, 배정 방식(단일 모델 ↔ 난이도별 3단계), 검수 유형, 담당 범위를 편집하면 PLAYBOOK에 자동 반영됩니다. 추가 트랙의 검수 순서는 같은 유형 기본 트랙을 따르고, 오디오형은 제작 검수 → 이용자 청취 확인입니다.',Z54='편집 완료를 누르면 배정 화면으로 돌아갑니다.',Z55='기본 트랙 · 난이도별 3단계',Z56='기본 트랙 · 단일 모델',Z57='2D 투명도·크기·픽셀 보정',Z58='3D 메시·리깅·동작·3D 이펙트 메시 전용',Z59='효과음, BGM, 음성, 음향 검수 (웹 반자동 지원)',Z60='기본 트랙 순서에서 최종 QA 단계를 남길 난이도를 고릅니다(단계를 새로 추가하지는 않습니다). 기획형은 최종 QA 단계가 없고, 오디오형은 이 값과 관계없이 제작 검수 → 이용자 청취 확인입니다.',Z61='+ 난이도별 (3단계)',Z62='트랙 편집 모드에서 이름·방식·범위를 바꿀 수 있습니다.',Z63='1단계에서 2D 보정이 꺼져 있습니다.',Z64='1단계에서 끌 수 있습니다.',Z65='아트 담당(또는 백업)과 같은 모델/개발사입니다. 실행 시 별도 새 세션으로 분리됩니다.',Z66='1단계에서 켜고 끌 수 있습니다.',Z67='웹 반자동(수노 등)',Z68='웹·라이브러리 반자동',Z69='3D 메시·리깅·동작·3D 이펙트 메시 전용 (코드·공간 추론 모델 권장).',Z70='1단계에서 3D · 애니가 꺼져 있습니다.',Z71='제작·검수 세션 분리. 수노(Suno) 등 웹 구독은 반자동으로 약관 준수 협업.',Z72='1단계에서 오디오가 꺼져 있습니다.',Z73='기본 배정 22칸 무변경 보장 — 탭을 바꾸지 않고 기본 배정을 보며 백업만 안전하게 조정합니다.',Z74='2. 백업 추론 강도 상한',Z75='백업 워커가 과도한 추론 강도를 쓰지 않도록 최대치를 제한합니다.',Z76='검수·QA 백업 상한',Z77='3. 한 줄 일괄 규칙',Z78='여러 백업 칸을 문장 한 줄로 한꺼번에 바꿀 수 있습니다.',Z79='예: 담당 백업 상한 = 높음',Z80='공식 게임개발 스킬 팩과 시스템 스킬 외에 직접 넣어 둔 개인 스킬입니다. 처음에는 모두 꺼져 있고, 고른 것만 켜집니다. 공식 router 원본은 건드리지 않습니다.',Z81='Orca와 에이전트 도구가 넣어 둔 기본 스킬입니다. 처음부터 켜져 있으며, 끄고 싶은 것만 체크를 푸세요.',Z82='AI 스킬 폴더에 이미 들어 있는 시스템 스킬은 그대로 두고 경고하지 않습니다. 개인 스킬 우선 스위치의 영향을 받지 않습니다.',Z83='끄면 내용이 부딪칠 때 외부 게임 스킬이 우선 · 시스템 스킬에는 적용 안 됨',Z84='기본 폴더 외에 스킬을 찾을 폴더를 최대 4곳까지 적습니다(쉼표로 구분, ~/ 또는 절대 경로). 바로 아래 폴더만 읽으며 아무것도 바꾸지 않습니다. 한 AI만 읽는 폴더의 스킬도 켜면 다른 AI 폴더에 링크로 연결됩니다.',Z85='폴더 경로는 ~/ 또는 절대 경로로 최대 4곳까지 적어 주세요.',Z86='router 무개조 · 업데이트 안전',Z87='설치 전 최종 확인 — 아래 요약 내용을 확인한 뒤 설치 시작을 누르면 안전 백업 후 적용됩니다.',Z88='이번에 바뀌는 내용',Z89='설치 대상과 복구 안전장치를 한눈에 확인하세요.',Z90='미리보기 새로고침',Z91='설정이 바뀌어 미리보기를 다시 계산해야 합니다.',Z92='자동 백업 · 1명령 원복',Z93='설치 상세 내역(원문 텍스트) 펼쳐 보기',Z94='내용이 많아 묶어서 표시했습니다. 모든 항목은 아래 전체 상세에 있습니다.',Z95='전체 상세 펼쳐 보기',Z96='표시된 상세가 이 계획과 맞지 않아 설치를 막았습니다. 미리보기를 새로고침해 주세요.',Z97='설치 가능한 계획이 아직 준비되지 않았습니다',Z98='오류를 해결하거나 상단의 미리보기 새로고침을 눌러 주세요.',Z99='열린 세션 업데이트 알림',Z100='열린 세션 다시 확인 · 알림 보내기',Z101='이전 상태로 되돌리기(롤백) 명령 보기',Z102='설치 마법사를 안전하게 종료했습니다.',Z103='업데이트하고 닫기',Z104='마법사를 닫고, 이 폴더의 업데이트를 에이전트 세션에 맡깁니다.',Z105='세션이 git으로 같은 폴더를 새 버전으로 바꾸기 전에 확인을 받습니다.',Z106='설치된 모드 설정은 바뀌지 않습니다.',Z107='아직 설치하지 않은 이 화면의 선택은 사라집니다.',Z108='새 주 버전은 설정과 동작이 바뀔 수 있습니다. 먼저 릴리스 노트를 읽어 주세요.',Z109='릴리스 노트 보기',Z110='마법사를 닫았습니다. 에이전트 세션에 업데이트를 맡겨 주세요.',Z111='터미널에서 직접 실행했다면 아래 요청을 복사해 에이전트 세션(예: Claude, Codex)에 붙여 넣으세요.',Z112='새 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행하세요(지금 폴더는 그대로 둡니다).',Z115='세션이 먼저 확인을 받고, 공식 새 버전을 이 폴더 옆의 새 폴더에 받아 검증합니다. 이 폴더는 그대로 둡니다.',Z113='트랙 편집 중 · 완료 또는 취소 후 다음 단계로 이동합니다.',Z114='세션 토큰이 없습니다. 터미널에 출력된 주소로 다시 여세요.';
+const Z0='백업 회사가 기본 회사와 같습니다. 다른 회사를 선택해 주세요.',Z1='백업 수동 지정값이 변경된 백업 회사와 맞지 않습니다. 4단계에서 백업 설정을 확인해 주세요.',Z2='기존 설정의 외부 스킬 목록 확인 번호가 새 배포판과 다릅니다. 마법사를 다시 열면 자동으로 갱신됩니다.',Z4='단일 개발사 환경이라 모든 역할이 새 세션으로 분리 실행됩니다.',Z5='백업 또는 보조 역할과 개발사가 겹쳐 새 세션으로 분리 실행됩니다.',Z6='2단계에서 허용한 모델·강도 범위를 벗어났습니다. 카드를 눌러 다른 강도로 바꾸거나 2단계에서 해당 강도를 켜 주세요.',Z7='설치를 막지 않는 참고 안내입니다. 필요할 때만 펼쳐서 확인하세요.',Z8='도구 권한 미확인 안내 (차단 없음)',Z9='개발사·모델 겹침 안내 (새 세션 분리)',Z12='외부 게임개발 스킬 선택',Z13='게임 제작 시 워커가 참고할 전문 스킬을 분야별로 고릅니다.',Z14='최소 선택(라우터만)',Z15='스킬 이름이나 한글 키워드로 검색 (예: 유니티, 물리, UI, Steam)...',Z16='이 분야 전체 선택',Z17='추천 설정으로 바로 끝내거나, 모델·백업·스킬을 단계별로 직접 고를 수 있습니다.',Z18='기존 설정과 균형형 추천 조합으로 바로 최종 확인 단계로 이동합니다.',Z19='프리셋, 모델 강도, 분야별 배정, 백업 규칙, 외부 스킬을 직접 조정합니다.',Z20='2. 모드 기본 정보',Z21='Orca에서 이 모드를 식별하고 호출할 이름입니다.',Z22='폴더와 설정을 구분하는 영문 식별자입니다. 예: gm3',Z23='Orca 메뉴와 문서에 표시되는 한글 이름입니다.',Z24='호출어 (쉼표 구분)',Z25='채팅에서 이 모드를 부를 때 쓰는 키워드입니다.',Z26='사용할 회사만 선택하면 됩니다. 끄면 제공자·역할·스킬 폴더에서 함께 제외됩니다.',Z27='1개는 단독 모드, 2개 이상은 교차 검수·백업 모드로 구성됩니다.',Z28='이 PC에서 감지됨',Z29='고급: 연결할 링크 종류 세부 설정 (보통 변경 불필요)',Z30='유니티·장르·물리·UI 등 게임 제작 전문 스킬을 링크로 연결합니다.',Z31='전체 연결 (권장)',Z32='아트 · 오디오 확장 기능',Z33='2D 코드 보정, 3D·애니메이션, 오디오(효과음·배경음악) 슬롯을 프로젝트에 맞게 켜고 끕니다.',Z34='오디오 제작 사용',Z35='2. 사용할 모델과 추론 강도',Z36='구버전을 제외한 현세대 전체 모델을 항상 표시합니다. 미사용 모델도 강도를 누르면 바로 켤 수 있습니다.',Z37='체크된 모델과 추론 강도 안에서만 배정이 이루어집니다.',Z38='원하는 성향을 클릭하면 아래 모델과 기본 배정에 즉시 적용됩니다.',Z39='언제든 우측의 기존 설정으로 되돌리기 버튼으로 처음 상태로 복구할 수 있습니다.',Z40='기존 설정으로 되돌리기',Z41='처음 불러온 설정으로 되돌렸습니다.',Z42='2단계에서 허용한 강도만 선택지로 나타납니다.',Z43='1. 분야별 담당·검수 회사',Z44='구현·기획·아트 분야별로 묶고 작업 순서(담당 → 단계 검수 → 최종 QA)로 정렬했습니다.',Z45='작성자와 검수자를 서로 다른 회사로 두면 교차 검수가 유지됩니다.',Z46='⚙ 트랙 편집 모드 켜기',Z47='기본 트랙으로 초기화',Z48='없음 (단일 제공자)',Z49='2. 작업 난이도별 기본 배정',Z50='작업 크기에 따라 모델을 나눠 씁니다 — 단순(S·파일 1개) · 보통(M·기능 1개) · 복잡(L·큰 구조). 카드를 눌러 수정하세요.',Z51='S(단순)·M(보통)·L(대형) 난이도별로 투입될 모델과 추론 강도입니다.',Z52='위 분야 카드에서 최종 QA 회사를 따로 고르면 직접 커스텀할 수 있습니다.',Z53='평소에는 숨겨져 있습니다. 트랙 이름, 배정 방식(단일 모델 ↔ 난이도별 3단계), 검수 유형, 담당 범위를 편집하면 PLAYBOOK에 자동 반영됩니다. 추가 트랙의 검수 순서는 같은 유형 기본 트랙을 따르고, 오디오형은 제작 검수 → 이용자 청취 확인입니다.',Z54='편집 완료를 누르면 배정 화면으로 돌아갑니다.',Z55='기본 트랙 · 난이도별 3단계',Z56='기본 트랙 · 단일 모델',Z57='2D 투명도·크기·픽셀 보정',Z58='3D 메시·리깅·동작·3D 이펙트 메시 전용',Z59='효과음, BGM, 음성, 음향 검수 (웹 반자동 지원)',Z60='기본 트랙 순서에서 최종 QA 단계를 남길 난이도를 고릅니다(단계를 새로 추가하지는 않습니다). 기획형은 최종 QA 단계가 없고, 오디오형은 이 값과 관계없이 제작 검수 → 이용자 청취 확인입니다.',Z61='+ 난이도별 (3단계)',Z62='트랙 편집 모드에서 이름·방식·범위를 바꿀 수 있습니다.',Z63='1단계에서 2D 보정이 꺼져 있습니다.',Z64='1단계에서 끌 수 있습니다.',Z65='아트 담당(또는 백업)과 같은 모델/개발사입니다. 실행 시 별도 새 세션으로 분리됩니다.',Z66='1단계에서 켜고 끌 수 있습니다.',Z67='웹 반자동(수노 등)',Z68='웹·라이브러리 반자동',Z69='3D 메시·리깅·동작·3D 이펙트 메시 전용 (코드·공간 추론 모델 권장).',Z70='1단계에서 3D · 애니가 꺼져 있습니다.',Z71='제작·검수 세션 분리. 수노(Suno) 등 웹 구독은 반자동으로 약관 준수 협업.',Z72='1단계에서 오디오가 꺼져 있습니다.',Z73='기본 배정 22칸 무변경 보장 — 탭을 바꾸지 않고 기본 배정을 보며 백업만 안전하게 조정합니다.',Z74='2. 백업 추론 강도 상한',Z75='백업 워커가 과도한 추론 강도를 쓰지 않도록 최대치를 제한합니다.',Z76='검수·QA 백업 상한',Z77='3. 한 줄 일괄 규칙',Z78='여러 백업 칸을 문장 한 줄로 한꺼번에 바꿀 수 있습니다.',Z79='예: 담당 백업 상한 = 높음',Z80='공식 게임개발 스킬 팩과 시스템 스킬 외에 직접 넣어 둔 개인 스킬입니다. 처음에는 모두 꺼져 있고, 고른 것만 켜집니다. 공식 router 원본은 건드리지 않습니다.',Z81='Orca와 에이전트 도구가 넣어 둔 기본 스킬입니다. 처음부터 켜져 있으며, 끄고 싶은 것만 체크를 푸세요.',Z82='AI 스킬 폴더에 이미 들어 있는 시스템 스킬은 그대로 두고 경고하지 않습니다. 개인 스킬 우선 스위치의 영향을 받지 않습니다.',Z83='끄면 내용이 부딪칠 때 외부 게임 스킬이 우선 · 시스템 스킬에는 적용 안 됨',Z84='기본 폴더 외에 스킬을 찾을 폴더를 최대 4곳까지 적습니다(쉼표로 구분, ~/ 또는 절대 경로). 바로 아래 폴더만 읽으며 아무것도 바꾸지 않습니다. 한 AI만 읽는 폴더의 스킬도 켜면 다른 AI 폴더에 링크로 연결됩니다.',Z85='폴더 경로는 ~/ 또는 절대 경로로 최대 4곳까지 적어 주세요.',Z86='router 무개조 · 업데이트 안전',Z87='설치 전 최종 확인 — 아래 요약 내용을 확인한 뒤 설치 시작을 누르면 안전 백업 후 적용됩니다.',Z88='이번에 바뀌는 내용',Z89='설치 대상과 복구 안전장치를 한눈에 확인하세요.',Z90='미리보기 새로고침',Z91='설정이 바뀌어 미리보기를 다시 계산해야 합니다.',Z92='자동 백업 · 1명령 원복',Z93='설치 상세 내역(원문 텍스트) 펼쳐 보기',Z94='내용이 많아 묶어서 표시했습니다. 모든 항목은 아래 전체 상세에 있습니다.',Z95='전체 상세 펼쳐 보기',Z96='표시된 상세가 이 계획과 맞지 않아 설치를 막았습니다. 미리보기를 새로고침해 주세요.',Z97='설치 가능한 계획이 아직 준비되지 않았습니다',Z98='오류를 해결하거나 상단의 미리보기 새로고침을 눌러 주세요.',Z99='열린 세션 업데이트 알림',Z100='열린 세션 다시 확인 · 알림 보내기',Z101='이전 상태로 되돌리기(롤백) 명령 보기',Z102='설치 마법사를 안전하게 종료했습니다.',Z103='업데이트하고 닫기',Z104='마법사를 닫고, 이 폴더의 업데이트를 에이전트 세션에 맡깁니다.',Z105='세션이 git으로 같은 폴더를 새 버전으로 바꾸기 전에 확인을 받습니다.',Z106='설치된 모드 설정은 바뀌지 않습니다.',Z107='아직 설치하지 않은 이 화면의 선택은 사라집니다.',Z108='새 주 버전은 설정과 동작이 바뀔 수 있습니다. 먼저 릴리스 노트를 읽어 주세요.',Z109='릴리스 노트 보기',Z110='마법사를 닫았습니다. 에이전트 세션에 업데이트를 맡겨 주세요.',Z111='터미널에서 직접 실행했다면 아래 요청을 복사해 에이전트 세션(예: Claude, Codex)에 붙여 넣으세요.',Z112='새 릴리스를 새 폴더에 풀고 그 폴더의 마법사를 실행하세요(지금 폴더는 그대로 둡니다).',Z115='세션이 먼저 확인을 받고, 공식 새 버전을 이 폴더 옆의 새 폴더에 받아 검증합니다. 이 폴더는 그대로 둡니다.',Z113='트랙 편집 중 · 완료 또는 취소 후 다음 단계로 이동합니다.',Z114='세션 토큰이 없습니다. 터미널에 출력된 주소로 다시 여세요.';
 const EM={
 '낮음':'low','중간':'medium','높음':'high','매우 높음':'xhigh','최대':'max',
 '단순 (S)':'Simple (S)','보통 (M)':'Medium (M)','복잡 (L)':'Complex (L)',
@@ -38,7 +38,7 @@ const EM={
 '구현':'Impl.','기획':'Planning','2D 아트':'2D Art','아트':'Art',
 '담당':'Owner','단계 검수':'Stage Review','최종 QA':'Final QA','아트 코드 보정':'Art Code Correction','아트 보정':'Art Correction',
 'Anthropic(클로드)':'Anthropic (Claude)','OpenAI(코덱스)':'OpenAI (Codex)','Google(제미나이)':'Google (Gemini)',
-'균형형':'Balanced','비용 절감형':'Economy','최고 성능형':'Max Performance',
+'균형형':'Balanced','절약형':'Economy','최대 성능형':'Max Performance',
 '품질과 비용의 균형. 큰 작업(L·M)은 상위 모델, 작은 작업(S)은 경량 모델 배정':'Balance of quality and cost. Top models for L·M tasks, lightweight models for S tasks.',
 '중간 강도·경량 모델 위주로 토큰 소모를 최소화':'Minimize token usage with medium effort and lightweight models.',
 '핵심 작업 전반에 허용 범위 내 최상위 모델·강도를 우선 배정':'Assign the strongest allowed models and efforts across core tasks.',
@@ -53,13 +53,11 @@ const EM={
 [Z0]:'Backup provider matches primary provider. Choose a different provider.',
 [Z1]:'Manual backup override does not match the changed backup provider. Check Step 4.',
 [Z2]:'External skill pin hash differs from the new pack. Reopen the wizard to refresh automatically.',
-[Z3]:'No enabled models for the selected provider. Enable at least 1 model effort in Step 2.',
 [Z4]:'Single-developer setup: every role runs in a separate new session.',
 [Z5]:'Same developer as backup or auxiliary role; runs in a separate new session.',
 [Z6]:'Outside allowed model/effort range from Step 2. Click the card to adjust or enable it in Step 2.',
 [Z7]:'Non-blocking informational notices. Expand only when needed.',
 '상세 보기 ▾':'Details ▾',[Z8]:'Unverified tool checks (non-blocking)',[Z9]:'Developer/model overlap notices (separate session)','운영 규칙 참고':'Operational notes',
-[Z10]:'Already up to date','스킬 팩 설치/업데이트 실패':'Skill pack install/update failed','설치 중...':'Installing...','다시 확인':'Re-check','최신 버전':'Up to date','확인 중...':'Checking...','최신 확인됨':'Latest verified',[Z11]:'Update to latest',
 [Z12]:'External Gamedev Skills',[Z13]:'Choose specialist gamedev skills by category for workers.',
 '전체 선택':'Select All',[Z14]:'Minimal (Router only)',[Z15]:'Search skills by name or keyword (e.g. Unity, physics, UI, Steam)...',
 '이 분야 해제':'Unselect group',[Z16]:'Select all in group',
@@ -108,7 +106,7 @@ const EM={
 '3D 모델링 · 애니메이션':'3D Modeling & Animation',[Z58]:'3D mesh, rigging, animation & 3D VFX meshes',
 '오디오 제작 (효과음 · BGM)':'Audio Production (SFX · BGM)',[Z59]:'SFX, BGM, voice & audio QA (web semi-auto supported)',
 '난이도별 3단계':'3-Tier (S/M/L)','단일 모델 (간단)':'Single Model (Simple)','단일 모델':'Single Model','삭제':'Delete','배정 방식':'Assignment Mode','검수 규칙 유형':'Review Rule Type',
-'보통(M)·복잡(L)':'Medium(M) · Complex(L)','복잡(L)만':'Complex(L) only','독립 검수':'Independent Review','청취 승인':'Listening Approval','미사용':'Unused','보통(M)·복잡(L) · 구현 트랙과 같음':'Medium(M) · Complex(L) · same as Implementation','복잡(L) · 아트 트랙과 같음':'Complex(L) · same as Art','없음 (기획형은 최종 QA 없음)':'None (planning type has no Final QA)','이용자 청취 확인 (고정)':'User listening confirmation (fixed)','스킬이 많아 이름순 앞부분만 읽었습니다':'too many skills: only the first ones by name were read',
+'보통(M)·복잡(L)':'Medium(M) · Complex(L)','복잡(L)만':'Complex(L) only','독립 검수':'Independent Review','미사용':'Unused','보통(M)·복잡(L) · 구현 트랙과 같음':'Medium(M) · Complex(L) · same as Implementation','복잡(L) · 아트 트랙과 같음':'Complex(L) · same as Art','없음 (기획형은 최종 QA 없음)':'None (planning type has no Final QA)','이용자 청취 확인 (고정)':'User listening confirmation (fixed)','스킬이 많아 이름순 앞부분만 읽었습니다':'too many skills: only the first ones by name were read',
 [Z60]:'Chooses the tiers that keep the Final QA step of the base order (it never adds a step). Planning-type tracks have no Final QA step. Audio-type tracks always run production review → user listening confirmation.',
 '+ 간단 (1개)':'+ Single (1)',[Z61]:'+ 3-Tier (S/M/L)','사용자 추가 트랙':'Custom Track',[Z62]:'Edit name, mode, and scope in Track Editor Mode.',
 '담당 회사':'Owner Provider','독립 검수 (새 세션)':'Independent Review (New Session)','백업 회사':'Backup Provider','모델':'Model','강도':'Effort',
@@ -179,8 +177,6 @@ const ER=[
 [/^기본: (.+)$/,'Primary: $1'],
 [/^백업 회사: (.+) · 표가 밀리지 않고 이 창에서 바로 조정합니다\.$/,'Backup Provider: $1 · Adjust inline without shifting the table.'],
 [/^회사: (.+) · 표가 밀리지 않고 이 창에서 바로 조정합니다\.$/,'Provider: $1 · Adjust inline without shifting the table.'],
-[/^외부 게임개발 스킬 팩 설치됨 \((.+)\)$/,(m,a)=>'External Skill Pack Installed ('+a.replace(' · 신규 +',' · new +')+')'],
-[/^공식 출처 (.+) · 최신 버전으로 업데이트하면 새 스킬도 자동 반영됩니다\.$/,'Source: $1 · Updating automatically reflects new skills.'],
 [/^설치된 공식 스킬 (\d+)개를 분야별로 분류했습니다\. 최신 스킬이 추가되면 자동으로 표시됩니다\.$/,'$1 installed official skills grouped by category. New skills appear automatically.'],
 [/^(\d+\/\d+) 설치됨$/,'$1 installed'],
 [/^(\d+\/\d+) 선택됨$/,'$1 selected'],
@@ -242,16 +238,22 @@ if(adopt(r)){bkS=r.data;if(cls)picker=N;rnd();}}
 function sHm(){for(const h of S.d?.homes.allowlist||[])if(!homes.some(v=>v.id===h.id))homes.push(clone(h));}
 function cIp(c,provider,cell){if(!cell||!cell.model||!cell.effort)return !1;const row=(c?.providers?.[provider]?.allowedPool||[]).find(x=>x.model===cell.model);return !!(row&&row.efforts.includes(cell.effort));}
 function tCf(c,provider,tier='M'){const pool=c?.providers?.[provider]?.allowedPool||[];if(!pool.length)return N;const cat=(sn?.catalogModels?.[provider]||[]).map(x=>x.model);const ranked=pool.filter(x=>cat.includes(x.model)).sort((a,b)=>cat.indexOf(a.model)-cat.indexOf(b.model));const list=ranked.length?ranked:pool;const pick=tier==='S'?list[0]:(tier==='L'?list[list.length-1]:list[Math.min(list.length-1,Math.floor(list.length/2))]);const efs=pick.efforts||[];const want=tier==='S'?['medium','low','high']:tier==='L'?['high','xhigh','medium']:['medium','high','low'];const effort=want.find(e=>efs.includes(e))||efs[0];return {model:pick.model,effort};}
-async function enD(){if(S.d)return !0;const q1Payload=sPr.length?{...q1,providers:sPr}:q1;if(!adopt(await api('preset',{q1:q1Payload,preset:'balanced',resetManual:!0})))return !1;if(pAr===!1){svA=S.d.artCorrection;S.d.artCorrection=N;}if(p3d)S.d.art3d=mkAux(S.d,'art3d');if(pAu)S.d.audioProduction=mkAux(S.d,'audio');
+// v3.7.6: the server lists the choices; only a click applies one
+let gd=N,mp={};const tgP={};
+async function pst(b,run){const m=mp;mp={};const r=await api('preset',{...b,resetManual:!0,...(OK(m).length?{manual:m}:{})}),l=r?.data?.choices;gd=l?{l,run,s:S.step}:N;if(l)mp=m;return adopt(r);}
+async function pick(p,m){const run=gd?.s===S.step&&gd.run;if(!m){delete mp[p];await tgP[p](!1);return run&&run();}if(run){mp[p]=m;return run();}ivd();if(adopt(await api('preset',{draft:S.d,manual:{[p]:m}})))rnd();}
+function chP(){for(const c of (gd?.s===S.step?gd.l:S.e?.choices)||[]){const p=c.provider,b=DV(app,U,'choice-'+p,'g-bn warn'),go=m=>rfHold(()=>pick(p,m));DV(b,c.text[lang]);if(c.use){const s=field(b,'choice-model-'+p,'모델 선택',c.models[0],c.models,()=>{});btn(b,'choice-use-'+p,c.use[lang],()=>go(s.value),BS,rfLock());}if(c.drop)btn(b,'choice-drop-'+p,c.drop[lang],()=>go(),BS,rfLock());}}
+function suP(){const g=sn.setup,d=el('details',app,U,'setup','g-cd');d.open=g.open;AE(d,'toggle',()=>{g.open=d.open;});el('summary',d,g.title[lang]);for(const i of g.items)if(!i.provider||(S.d?S.d.providers[i.provider]:sPr.includes(i.provider))){const b=DV(d,i.text[lang],'setup-'+i.id,'g-bn '+i.level);if(i.fix)DV(b,i.fix[lang],N,'g-ds');}btn(d,'setup-retry','다시 확인',()=>rfHold(async()=>{sn.setup=(await api('setup-check',{},!0)).data;rnd();}),BS,rfLock());}
+async function enD(run){if(S.d)return !0;if(!await pst({q1:sPr.length?{...q1,providers:sPr}:q1,preset:'balanced'},run))return !1;if(pAr===!1){svA=S.d.artCorrection;S.d.artCorrection=N;}if(p3d)S.d.art3d=mkAux(S.d,'art3d');if(pAu)S.d.audioProduction=mkAux(S.d,'audio');
 if(pSk==='직접 선택')S.d.externalSkills.selected=sn.pinSkills.slice();sHm();return !0;}
 async function vPl(d){const m=d?.summaryMarkdown,g=d?.detail,gr=typeof m==='string'&&m.startsWith('# GMMP 승인 요약 — 묶음');if(!gr&&!g)return N;const h=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join(''),t=g?.markdown,c=gr?[...m.matchAll(/^- 전체 상세\/full details: chars (\d+), sha256 ([0-9a-f]{64})$/gm)]:[];if(typeof t!=='string'||c.length!==1||g.planHash!==d.planHash||+c[0][1]!==t.length||g.chars!==t.length||c[0][2]!==g.sha256||!t.startsWith('# GMMP 전체 상세 / full details\n- planHash: '+d.planHash+'\n')||await h(t)!==g.sha256)throw Error('E61.display-mismatch');return Object.freeze({text:t,shown:Object.freeze({summarySha256:await h(m),detailSha256:g.sha256})});}
 async function rqP(){ivd();pln=!0;const rev=S.draftRev;rnd();let r,v;try{r=await api('plan',{draft:S.d});if(!r)return;v=await vPl(r.data);if(rev!==S.draftRev)return;}catch(e){if(rev!==S.draftRev)return;pln=!1;if(e.message!=='E61.display-mismatch'&&!(e instanceof TypeError&&r))throw e;msg=Z96;rnd();return;}pln=!1;S.plan={...r.data,detail:U,v,status:r.status,rev};const sh=(S.e?.findings||[]).map(fEr);msg=(r.findings||[]).filter(f=>f.class==='BLOCK'||f.class==='ERROR').map(fEr).filter(x=>!sh.includes(x)).join('\n');rnd();}
-async function goStep(target){if(pending||saving)return;if(S.step===1&&target!==1){ivd();if(!await enD())return;Object.assign(S.d.mode,{id:q1.modeId,displayName:q1.displayName,triggers:q1.triggers});if(!adopt(await api('recommend',{draft:S.d})))return;}
+async function goStep(target){if(pending||saving)return;if(S.step===1&&target!==1){ivd();if(!await enD(()=>goStep(target)))return;Object.assign(S.d.mode,{id:q1.modeId,displayName:q1.displayName,triggers:q1.triggers});if(!adopt(await api('recommend',{draft:S.d})))return;}
 S.step=target;picker=N;trkEdit=!1;if(S.step===6){await rqP();return;}
 rnd();}
 async function next(){await goStep(S.mode==='quick'?6:Math.min(6,S.step+1));}
 function fEr(f){if(f.code==='B2.pool-range'){const loc=f.path&&f.role!=='artCorrection'?f.path:lang==='en'?[f.track,f.tiers?.[0],f.role].filter(Boolean).join(' '):[TR_KO[f.track],f.tiers?.[0],R_KO[f.role]].filter(Boolean).join(' ');return loc+' · '+(f.route==='backup'?Lc('백업','Backup'):Lc('기본','Primary'))+' · '+Lc('⚠ 범위 초과','⚠ Out of range')+(f.route==='backup'&&f.track?Lc(' · 기본 오류부터 수정',' · Fix primary errors first'):'');}
-if(f.code==='E04.backup-same-provider'||String(f.message).includes('backup equals provider'))return Z0;if(String(f.code).startsWith('E17.'))return Z1;if(f.code==='E08.pin-sha')return Z2;if(f.code==='B2.pool-empty')return Z3;return f.code+': '+fM(f);}
+if(f.code==='E04.backup-same-provider'||String(f.message).includes('backup equals provider'))return Z0;if(String(f.code).startsWith('E17.'))return Z1;if(f.code==='E08.pin-sha')return Z2;return f.code+': '+fM(f);}
 function oTp(c){const list=(S.e?.findings||[]).filter(f=>(f.code==='W2.overlap'||f.code==='W2.art-two-maker'||f.code==='W2.single-vendor')&&(!f.track||f.track===c.track)&&(!f.role||f.role===c.role)&&(!f.route||f.route===c.route)&&(!f.tiers||f.tiers.includes(c.tier)));if(!list.length)return N;const parts=list.map(f=>{if(f.code==='W2.single-vendor')return Z4;const m=/overlaps ([\w/]+)\((\w+)\)/.exec(f.message||'');if(m){const [rName,rt]=m[1].split('/');return (R_KO[rName]||rName)+'('+(rt==='backup'?'백업':'기본')+', '+(DEV_KO[m[2]]||m[2])+')과 개발사가 겹칩니다. 전환 시 새 세션으로 분리 실행됩니다.';}
 return Z5;});return [...new Set(parts)].join(' ');}
 function cEt(c){const e=(S.e?.findings||[]).find(f=>(f.class==='BLOCK'||f.class==='ERROR')&&(f.code!=='B2.pool-range'||f.route===c.route)&&f.track===c.track&&f.role===c.role&&f.tiers?.includes(c.tier));return e?fEr(e):c.origin==='out-of-range'?Z6:N;}
@@ -395,7 +397,7 @@ async function recheck(){
   if(f.some(i=>i.code==='I64.claude-settings-missing'))rfInfo.push(4);
   if(f.some(i=>i.code==='I64.source-unavailable'))rfInfo.push(11);
   const same=!sync&&rev===S.draftRev&&sent===JS(rfDraft());
-  Object.assign(sn,x);ivd();bkS=N;
+  Object.assign(sn,x);ivd();bkS=gd=N;mp={};
   if(!S.d)return;
   if(same){S.d=x.draft;S.e=x.evaluation;return;}
   S.e=N;rfInfo.push(9);
@@ -408,25 +410,25 @@ async function recheck(){
   if(id===rfId){rfLost=!0;rfInfo=[7];rfStep='';}
  }finally{if(id===rfId&&!updDone){rfBusy=!1;rfDraw();}}
 }
-function step1(){rfPanel();pkBox();if(sn.upgrade)DV(app,'기존 설치('+sn.mode.id+')의 설정을 불러왔습니다. 유효한 선택을 승계하며, 마지막 설치 버튼을 누르기 전까지 파일은 바뀌지 않습니다.',N,'g-bn info');const {c:fCard}=card(app,'1. 설치 방식',Z17);const fg=DC(fCard,'g-g2');for(const [key,title,tag,desc] of [
+function step1(){rfPanel();suP();pkBox();if(sn.upgrade)DV(app,'기존 설치('+sn.mode.id+')의 설정을 불러왔습니다. 유효한 선택을 승계하며, 마지막 설치 버튼을 누르기 전까지 파일은 바뀌지 않습니다.',N,'g-bn info');const {c:fCard}=card(app,'1. 설치 방식',Z17);const fg=DC(fCard,'g-g2');for(const [key,title,tag,desc] of [
 ['quick','빠른 설치','2단계',Z18],['detailed','세부 설정','6단계',Z19]
 ]){const b=el('button',fg,U,'flow-'+key,'g-cc'+(S.mode===key?' on':''));b.type='button';const top=DC(b,'g-cct');ST(top,title);SP(top,tag,N,'g-bdg'+(S.mode===key?'':' nt'));DV(b,desc,N,'g-ds');AE(b,'click',()=>{S.mode=key;rnd();});}
-const {c:mCard}=card(app,Z20,Z21);const mg=DC(mCard,'g-g3');field(mg,'mode-id','모드 ID',q1.modeId,N,v=>{ivd();q1.modeId=v;},Z22);field(mg,'display-name','표시명',q1.displayName,N,v=>{ivd();q1.displayName=v;},Z23);field(mg,'triggers',Z24,rfTriggers??q1.triggers.join(', '),N,v=>{ivd();rfTriggers=v;q1.triggers=v.split(',').map(t=>t.trim()).filter(Boolean);},Z25);const d=S.d;const hPr=h=>h.provider||(h.kind==='global-claude'?'claude':h.kind==='global-antigravity'?'antigravity':h.kind==='global-agents'?'codex':(h.id||'').split('-')[0]);const oPr=[...new Set([...(sn.observations?.providers||[]),...OK(d?.providers||{})])];const cPr=d?OK(d.providers):sPr;if(d)sHm();const {c:pCard}=card(app,'3. 사용할 AI 제공자 ('+cPr.length+'개 선택됨)',Z26,Z27);const pg=DC(pCard,'g-g3');for(const p of oPr){const on=cPr.includes(p),hm=homes.find(h=>hPr(h)===p);const lb=LB(pg,U,N,'g-cc row'+(on?' on':''));const inf=DV(lb);ST(inf,PROV_KO[p]||p);DV(inf,hm?(hm.id+' · '+(hm.kind==='orca-managed'?'활성 프로필':'전역 폴더')):Z28,N,'g-ds');const chk=el('input',lb,U,'select-provider-'+p);chk.type='checkbox';chk.checked=on;chk.disabled=on&&cPr.length<=1;AE(chk,'change',()=>{if(!d){if(chk.checked){if(!sPr.includes(p))sPr.push(p);}else if(sPr.length>1)sPr=sPr.filter(x=>x!==p);ivd();rnd();return;}
-PR(rcm(c=>{if(chk.checked){if(!c.providers[p]){if(svP[p])c.providers[p]=clone(svP[p]);else{const cat=sn.catalogModels?.[p]||[];c.providers[p]={agent:p,account:{kind:'global'},allowedPool:cat.length?[{model:cat[0].model,efforts:cat[0].efforts.slice(0,2)}]:[]};}}
+const {c:mCard}=card(app,Z20,Z21);const mg=DC(mCard,'g-g3');field(mg,'mode-id','모드 ID',q1.modeId,N,v=>{ivd();q1.modeId=v;},Z22);field(mg,'display-name','표시명',q1.displayName,N,v=>{ivd();q1.displayName=v;},Z23);field(mg,'triggers',Z24,rfTriggers??q1.triggers.join(', '),N,v=>{ivd();rfTriggers=v;q1.triggers=v.split(',').map(t=>t.trim()).filter(Boolean);},Z25);const d=S.d;const hPr=h=>h.provider||(h.kind==='global-claude'?'claude':h.kind==='global-antigravity'?'antigravity':h.kind==='global-agents'?'codex':(h.id||'').split('-')[0]);const oPr=[...new Set([...(sn.observations?.providers||[]),...OK(d?.providers||{})])];const cPr=d?OK(d.providers):sPr;if(d)sHm();const {c:pCard}=card(app,'3. 사용할 AI 제공자 ('+cPr.length+'개 선택됨)',Z26,Z27);const pg=DC(pCard,'g-g3');for(const p of oPr){const on=cPr.includes(p),hm=homes.find(h=>hPr(h)===p);const lb=LB(pg,U,N,'g-cc row'+(on?' on':''));const inf=DV(lb);ST(inf,PROV_KO[p]||p);DV(inf,hm?(hm.id+' · '+(hm.kind==='orca-managed'?'활성 프로필':'전역 폴더')):Z28,N,'g-ds');const chk=el('input',lb,U,'select-provider-'+p);chk.type='checkbox';chk.checked=on;chk.disabled=on&&cPr.length<=1;tgP[p]=on=>{if(!S.d){if(on){if(!sPr.includes(p))sPr.push(p);}else if(sPr.length>1)sPr=sPr.filter(x=>x!==p);ivd();rnd();return;}
+return rcm(c=>{if(on){if(!c.providers[p]){if(svP[p])c.providers[p]=clone(svP[p]);else{const cat=sn.catalogModels?.[p]||[];c.providers[p]={agent:p,account:{kind:'global'},allowedPool:cat.length?[{model:cat[0].model,efforts:cat[0].efforts.slice(0,2)}]:[]};}}
 const al=c.homes.allowlist,fId=b=>{let i=b,n=2;while(al.some(x=>x.id===i))i=b.slice(0,44)+'-'+n++;return i;};if(svH[p])for(const h of svH[p])al.push({...clone(h),id:fId(h.id)});else if(!al.some(x=>hPr(x)===p)){const nh={id:fId(p+'-global'),kind:'global-orca',skillsDir:(sn.session?.orcaHome||'~/.orca').replace(/\\/g,'/').replace(/\/+$/,'')+'/agent-skills/'+p,links:['entry','external']};homes.push(nh);al.push(clone(nh));}if(iDr){for(const [tid,tr] of OE(iDr.tracks||{})){for(const [rk,orig] of OE(tr)){if(!orig)continue;if(orig.provider===p){const cells={};for(const [ti,oc] of OE(orig.cells||{}))cells[ti]=cIp(c,p,oc)?clone(oc):tCf(c,p,ti);const bk=orig.backup&&c.providers[orig.backup]&&orig.backup!==p?orig.backup:(OK(c.providers).find(x=>x!==p)||N);c.tracks[tid][rk]={provider:p,backup:bk,cells};}else if(orig.backup===p&&c.tracks[tid][rk]&&c.tracks[tid][rk].provider!==p){c.tracks[tid][rk].backup=p;}}}
 
 pOv(c);}}else if(OK(c.providers).length>1){svP[p]=clone(c.providers[p]);svH[p]=clone(c.homes.allowlist.filter(h=>hPr(h)===p));delete c.providers[p];c.homes.allowlist=c.homes.allowlist.filter(h=>hPr(h)!==p);const rem=OK(c.providers);for(const [tid,tr] of OE(c.tracks)){for(const [rk,r] of OE(tr)){if(!r)continue;if(r.provider===p){const np=rem.find(x=>x!==tr.owner?.provider&&x!==tr.stageReviewer?.provider)||rem[0];r.provider=np;const tiers=rk==='finalQa'?(tid==='art'?['L']:['M','L']):['S','M','L'];r.cells={};for(const ti of tiers){const dc=tCf(c,np,ti);if(dc)r.cells[ti]=dc;}}
 if(r.backup===p||r.backup===r.provider)r.backup=rem.find(x=>x!==r.provider)||N;}}
 
 for(const td of c.toolDelegates||[])if(td.route?.provider===p){td.route.provider=rem[0];if(td.route.model){const dc=tCf(c,rem[0],'M');if(dc)Object.assign(td.route,dc);}}
-pOv(c);}})).catch(shE);});}
+pOv(c);}});};AE(chk,'change',()=>{gd=N;mp={};PR(tgP[p](chk.checked)).catch(shE);});}
 if(d){const adv=el('details',pCard,U,N,'g-adv');el('summary',adv,Z29);const ag=DC(adv,'g-g3');ag.style.marginTop='10px';for(const home of homes){const current=d.homes.allowlist.find(h=>h.id===home.id);if(!current)continue;const col=DV(ag);ST(col,PROV_KO[hPr(home)]||home.id);const chps=DC(col,CH);chps.style.marginTop='5px';for(const [kind,ko] of [['entry','모드 입구 스킬'],['external','외부 게임 스킬']]){cTg(chps,'link-'+home.id+'-'+kind,ko,N,current.links.includes(kind),on=>rcm(()=>{current.links=on?[...current.links,kind]:current.links.filter(k=>k!==kind);}));}}}
 const {c:eCard}=card(app,'4. 추가 기능');const eg=DC(eCard,'g-g2');const skBox=DC(eg,'g-fd');const skLb=LB(skBox,'외부 게임개발 스킬 ('+(sn.pinSkills?.length||39)+'개)');help(skLb,Z30);if(S.mode==='detailed'){const cnt=d?sSk(d).length:(sn.pinSkills?.length||39);DV(skBox,cnt+' / '+(sn.pinSkills?.length||39)+'개 선택됨 (5단계 외부 스킬 탭에서 분야별로 변경할 수 있습니다)',N,'g-ds');}else{const curMode=d?(d.externalSkills.selected==='all-pinned'?'전체':'직접 선택'):pSk;const seg=DC(skBox,CH);for(const [v,lbl] of [['전체',Z31],['직접 선택','직접 골라 연결']]){btn(seg,'skills-mode-'+v,lbl,async()=>{if(!d){ivd();pSk=v;rnd();return;}
 await rcm(c=>{c.externalSkills.selected=v==='전체'?'all-pinned':sn.pinSkills.slice();});},'g-cp'+(curMode===v?' on':''));}}
 const artBox=DC(eg,'g-fd');const artLb=LB(artBox,Z32);help(artLb,Z33);const artChp=DC(artBox,CH);cTg(artChp,'art-enabled','2D 아트 보정',N,d?!!d.artCorrection:pAr!==!1,on=>{if(!d){ivd();pAr=on;rnd();return;}return rcm(c=>{if(!on)svA=c.artCorrection;const p0=OK(c.providers)[0];c.artCorrection=on?(svA||{provider:p0,backup:OK(c.providers).find(x=>x!==p0)||N}):N;});});cTg(artChp,'art3d-enabled','3D · 애니 사용',N,d?!!d.art3d:p3d,on=>{if(!d){ivd();p3d=on;rnd();return;}return rcm(c=>{if(!on)sv3d=c.art3d;c.art3d=on?(sv3d||mkAux(c,'art3d')):N;});});cTg(artChp,'audio-enabled',Z34,N,d?!!d.audioProduction:pAu,on=>{if(!d){ivd();pAu=on;rnd();return;}return rcm(c=>{if(!on)svAu=c.audioProduction;c.audioProduction=on?(svAu||mkAux(c,'audio')):N;});});if(S.mode==='quick'&&d&&d.externalSkills.selected!=='all-pinned')rSp(app,d);}
 function pools(p){const {c}=card(p,Z35,Z36,Z37);for(const [provider,v] of OE(S.d.providers)){const cat=sn.catalogModels?.[provider]||[];const all=[...cat,...v.allowedPool].map(x=>x.model),modelNames=[...new Set([...(sn.modelOrder?.[provider]||[]).filter(x=>all.includes(x)),...all])];const grp=DC(c,'g-pg');const hd=DC(grp,'g-tl');SP(hd,(Object.hasOwn(PROV_KO,provider)?PROV_KO[provider]:provider).toUpperCase());SP(hd,v.allowedPool.length+' / '+modelNames.length+'개 활성',N,'g-bdg nt');for(const modelName of modelNames){const row=v.allowedPool.find(x=>x.model===modelName);const activeEfforts=row?row.efforts:[];const r=DC(grp,'g-pr');DV(r,modelName,N,'g-mn'+(row?'':' off'));const chps=DC(r,CH);for(const e of EFFORTS){cTg(chps,['pool',provider,modelName,e].join('-'),e,EF_KO[e],activeEfforts.includes(e),on=>rcm(()=>{const cur=v.allowedPool.find(x=>x.model===modelName);if(on){if(cur)cur.efforts=EFFORTS.filter(i=>i===e||cur.efforts.includes(i));else v.allowedPool.push({model:modelName,efforts:[e]});}else if(cur){const nextEf=cur.efforts.filter(i=>i!==e);if(nextEf.length)cur.efforts=nextEf;else if(v.allowedPool.length>1)v.allowedPool=v.allowedPool.filter(x=>x.model!==modelName);}}));}}}}
-function step2(){const {c,hd}=card(app,'1. 배정 프리셋',Z38,Z39);if(iDr){btn(hd,'revert-initial',Z40,async()=>{acP='';prN=Z41;await rcm(d=>{S.d=clone(iDr);});},BS,!iDm());}
-const pg=DC(c,'g-g3');for(const {id,nameKo} of sn.presets){const sel=acP===id;const b=el('button',pg,U,'preset-'+id,'g-cc'+(sel?' on':''));b.type='button';const top=DC(b,'g-cct');ST(top,nameKo);SP(top,id==='balanced'?'추천':(id==='economy'?'비용 절감':'고품질'),N,'g-bdg'+(id==='balanced'?'':' nt'));DV(b,PRESET_DESC[id]||'',N,'g-ds');AE(b,'click',()=>rfHold(async()=>{ivd();const r=await api('preset',{draft:S.d,preset:id,resetManual:!0});if(adopt(r)){acP=id;prN=nameKo+' 프리셋을 즉시 적용했습니다.';rnd();}}).catch(shE));}
+function step2(){const {c,hd}=card(app,'1. 배정 프리셋',Z38,Z39);if(iDr){btn(hd,'revert-initial',Z40,async()=>{gd=N;mp={};acP='';prN=Z41;await rcm(d=>{S.d=clone(iDr);});},BS,!iDm());}
+const pg=DC(c,'g-g3');for(const {id,nameKo} of sn.presets){const sel=acP===id;const b=el('button',pg,U,'preset-'+id,'g-cc'+(sel?' on':''));b.type='button';const top=DC(b,'g-cct');ST(top,nameKo);SP(top,id==='balanced'?'추천':(id==='economy'?'비용 절감':'고품질'),N,'g-bdg'+(id==='balanced'?'':' nt'));DV(b,PRESET_DESC[id]||'',N,'g-ds');const run=async()=>{ivd();if(await pst({draft:S.d,preset:id},run)){acP=id;prN=nameKo+' 프리셋을 즉시 적용했습니다.';rnd();}};AE(b,'click',()=>rfHold(()=>(gd=N,mp={},run())).catch(shE));}
 if(prN){const n=DV(c,prN,N,'g-bn ok');n.style.marginTop='10px';n.style.marginBottom='0';}
 pools(app);}
 const kOf=c=>[c.track,c.role,c.tier].join('-');function oKo(o){return {derived:'자동','derived-capped':'상한',override:'직접 지정','override-unranked':'직접 지정',mirror:'검수 연동',recommended:'추천',manual:'수동','manual-unranked':'수동','out-of-range':'범위 초과'}[o]||(o?.includes('clamped')?'상한 맞춤':o||'');}
@@ -454,71 +456,72 @@ AE(b,'click',()=>{picker={track:t.id,role,tier,back};rnd();});if(back&&Number.is
 function fmtTmr(){const left=Math.max(0,Math.ceil((idleAt-Date.now())/1000)),mm=Math.floor(left/60),ss=String(left%60).padStart(2,'0');return left===0?(lang==='en'?'Auto-closed':'자동 종료됨'):(lang==='en'?'Auto-close ':'자동 종료 ')+mm+':'+ss;}
 function uTmr(){const e=document.getElementById('gm-tmr');if(!e)return;const left=Math.max(0,Math.ceil((idleAt-Date.now())/1000));e.textContent=fmtTmr();e.className='g-bdg'+(left===0?' er':left<=60?' w2':' nt');}
 function cancelTrkEdit(){const sp=trkSnap;trkSnap=N;trkEdit=!1;if(sp)rcm(cfg=>{if(sp.trackMeta)cfg.trackMeta=clone(sp.trackMeta);else delete cfg.trackMeta;if(sp.customTracks)cfg.customTracks=clone(sp.customTracks);else delete cfg.customTracks;});else rnd();}
+const tM=(cfg,id,x)=>{(cfg.trackMeta??={})[id]={...cfg.trackMeta[id],...x};};
 function rTrkEd(){
-  const d=S.d,cts=d.customTracks||[],tot=6+cts.length;
-  const {c,hd}=card(app,'⚙ 트랙 구성 편집기 (기본 6개 + 추가 '+cts.length+' / 최대 3개)',Z53,Z54,'mod');
-  const hActs=DC(hd,CH);
-  btn(hActs,'reset-tracks',Z47,()=>rcm(cfg=>{delete cfg.trackMeta;delete cfg.customTracks;}),BS);
-  btn(hActs,'done-track-edit','✔ 편집 완료',()=>{trkSnap=N;trkEdit=!1;rnd();},'g-bt pr sm');btn(hActs,'cancel-track-edit','편집 취소',cancelTrkEdit,'g-bt dg sm');
-  // Core 3 tracks metadata editor
-  for(const t of TR_LIST){
-    const m=d.trackMeta?.[t.id]||{};
-    const box=DC(c,'g-pg');
-    const top=DC(box,'g-cct');
-    ST(top,(m.nameKo||t.name)+' ('+t.id+')');
-    SC(top,Z55,'g-bdg nt');
-    const g=DC(box,'g-g2');g.style.marginTop='8px';
-    field(g,'tmeta-'+t.id+'-name','표시명 (한글)',m.nameKo||t.name,N,v=>rcm(cfg=>{cfg.trackMeta??={};cfg.trackMeta[t.id]={...(cfg.trackMeta[t.id]||{}),nameKo:v||t.name};},!1));
-    field(g,'tmeta-'+t.id+'-scope','담당 범위 (PLAYBOOK 자동 반영)',m.scope||CORE_SCOPE[t.id]||'',N,v=>rcm(cfg=>{cfg.trackMeta??={};cfg.trackMeta[t.id]={...(cfg.trackMeta[t.id]||{}),scope:v};},!1));
+ const d=S.d,cts=d.customTracks||[];
+ const {c,hd}=card(app,'⚙ 트랙 구성 편집기 (기본 6개 + 추가 '+cts.length+' / 최대 3개)',Z53,Z54,'mod');
+ const hActs=DC(hd,CH);
+ btn(hActs,'reset-tracks',Z47,()=>rcm(cfg=>{delete cfg.trackMeta;delete cfg.customTracks;}),BS);
+ btn(hActs,'done-track-edit','✔ 편집 완료',()=>{trkSnap=N;trkEdit=!1;rnd();},'g-bt pr sm');btn(hActs,'cancel-track-edit','편집 취소',cancelTrkEdit,'g-bt dg sm');
+ // Core 3 tracks metadata editor
+ for(const t of TR_LIST){
+  const m=d.trackMeta?.[t.id]||{};
+  const box=DC(c,'g-pg');
+  const top=DC(box,'g-cct');
+  ST(top,(m.nameKo||t.name)+' ('+t.id+')');
+  SC(top,Z55,'g-bdg nt');
+  const g=DC(box,'g-g2');g.style.marginTop='8px';
+  field(g,'tmeta-'+t.id+'-name','표시명 (한글)',m.nameKo||t.name,N,v=>rcm(cfg=>tM(cfg,t.id,{nameKo:v||t.name}),!1));
+  field(g,'tmeta-'+t.id+'-scope','담당 범위 (PLAYBOOK 자동 반영)',m.scope||CORE_SCOPE[t.id]||'',N,v=>rcm(cfg=>tM(cfg,t.id,{scope:v}),!1));
+ }
+ // Built-in 3 single-model tracks (non-deletable, shown alongside core 3)
+ for(const [sid,sName,sScope,sOn] of [['art-correction','2D 아트 코드 보정',tr(Z57),!!d.artCorrection],['art3d','3D 모델링 · 애니메이션',Z58,!!d.art3d],['audio','오디오 제작 (효과음 · BGM)',Z59,!!d.audioProduction]]){
+  const m=d.trackMeta?.[sid]||{};
+  const box=DC(c,'g-pg');
+  const top=DC(box,'g-cct');
+  ST(top,(m.nameKo||sName)+' ('+sid+')');
+  SC(top,Z56+(sOn?'':' · 1단계 꺼짐'),'g-bdg nt');
+  const g=DC(box,'g-g2');g.style.marginTop='8px';
+  field(g,'tmeta-'+sid+'-name','표시명 (한글)',m.nameKo||sName,N,v=>rcm(cfg=>tM(cfg,sid,{nameKo:v||sName,scale:'single'}),!1));
+  field(g,'tmeta-'+sid+'-scope','담당 범위 (PLAYBOOK 자동 반영)',m.scope||sScope,N,v=>rcm(cfg=>tM(cfg,sid,{scope:v,scale:'single'}),!1));
+ }
+ // Custom user-added tracks
+ cts.forEach((ct,idx)=>{
+  const box=DC(c,'g-pg');
+  const top=DC(box,'g-cct');
+  const lf=DV(top);ST(lf,(idx+7)+'. '+ct.nameKo+' ('+ct.id+') ');SC(lf,ct.scale==='tiered'?'난이도별 3단계':'단일 모델 (간단)','g-bdg');
+  const acts=DC(top,CH);
+  if(idx>0)btn(acts,'ct-'+idx+'-up','↑',()=>rcm(cfg=>{const a=cfg.customTracks;[a[idx-1],a[idx]]=[a[idx],a[idx-1]];}),BS);
+  if(idx<cts.length-1)btn(acts,'ct-'+idx+'-dn','↓',()=>rcm(cfg=>{const a=cfg.customTracks;[a[idx+1],a[idx]]=[a[idx],a[idx+1]];}),BS);
+  btn(acts,'ct-'+idx+'-del','삭제',()=>rcm(cfg=>{cfg.customTracks=cfg.customTracks.filter((_,j)=>j!==idx);if(!cfg.customTracks.length)delete cfg.customTracks;}),BS);
+  const g=DC(box,'g-g4');g.style.marginTop='8px';
+  field(g,'ct-'+idx+'-name','표시명 (한글)',ct.nameKo,N,v=>rcm(cfg=>{cfg.customTracks[idx].nameKo=v||ct.id;},!1));
+  field(g,'ct-'+idx+'-scale','배정 방식',ct.scale,[['single','단일 모델 (간단)'],['tiered','난이도별 3단계']],v=>rcm(cfg=>{const o=cfg.customTracks[idx];o.scale=v;if(v==='tiered'&&!o.cells){o.cells={S:tCf(cfg,o.provider,'S')||{model:o.model,effort:o.effort},M:tCf(cfg,o.provider,'M')||{model:o.model,effort:o.effort},L:tCf(cfg,o.provider,'L')||{model:o.model,effort:o.effort}};}else if(v==='single')delete o.cells;}));
+  field(g,'ct-'+idx+'-kind','검수 규칙 유형',ct.kind,CT_TPL.map(x=>[x[0],x[1]]),v=>rcm(cfg=>{const o=cfg.customTracks[idx];o.kind=v;o.finalQaMode=CT_TPL.find(x=>x[0]===v)[3];}));
+  const qo=QA_OPT[ct.kind]||QA_OPT['doc-plan'],qf=field(g,'ct-'+idx+'-qa','최종 QA',qaEff(ct,qo),qo,v=>rcm(cfg=>{cfg.customTracks[idx].finalQaMode=v;}),Z60);qf.disabled=qo.length<2;
+  const g2=DC(box,'g-fd');g2.style.marginTop='8px';
+  field(g2,'ct-'+idx+'-scope','담당 범위 (PLAYBOOK 자동 반영)',ct.scope||'',N,v=>rcm(cfg=>{cfg.customTracks[idx].scope=v;},!1));
+ });
+ // Add new track templates
+ const addBox=DC(c,'g-pg');addBox.style.marginTop='12px';
+ ST(addBox,'+ 새 트랙 추가 ('+(cts.length>=3?'추가 트랙 최대 3개에 도달했습니다':'원하는 유형에서 간단(1개) 또는 난이도별(3단계)을 고르세요')+')');
+ const tg=DC(addBox,'g-g4');tg.style.marginTop='8px';
+ for(const [kind,label,sub,qaDef,scDef] of CT_TPL){
+  const tb=DC(tg,'g-tb');
+  ST(tb,label);DV(tb,sub,N,'g-ds');
+  const bRow=DC(tb,CH);bRow.style.marginTop='8px';
+  for(const [scKey,bLbl] of [['single','+ 간단 (1개)'],['tiered',Z61]]){
+   btn(bRow,'add-trk-'+kind+'-'+scKey,bLbl,()=>rcm(cfg=>{
+    cfg.customTracks??=[];if(cfg.customTracks.length>=3)return;
+    const ps=OK(cfg.providers),p0=ps[0],p1=ps.find(x=>x!==p0)||N,p2=ps.find(x=>x!==p0&&x!==p1)||p1;
+    const baseId=kind.split('-')[0];let n=cfg.customTracks.length+1;while(cfg.customTracks.some(t=>t.id===baseId+'-'+n))n++;const id=baseId+'-'+n;
+    const dL=tCf(cfg,p0,'L')||{model:cfg.providers[p0].allowedPool[0].model,effort:cfg.providers[p0].allowedPool[0].efforts[0]};
+    const entry={id,nameKo:label.split(' ')[0]+' 트랙 '+n,kind,scale:scKey,scope:scDef,finalQaMode:qaDef,provider:p0,model:dL.model,effort:dL.effort,reviewer:p1,backup:p2};
+    if(scKey==='tiered')entry.cells={S:tCf(cfg,p0,'S')||dL,M:tCf(cfg,p0,'M')||dL,L:dL};
+    cfg.customTracks.push(entry);
+   }),BS,cts.length>=3);
   }
-  // Built-in 3 single-model tracks (non-deletable, shown alongside core 3)
-  for(const [sid,sName,sScope,sOn] of [['art-correction','2D 아트 코드 보정',tr(Z57),!!d.artCorrection],['art3d','3D 모델링 · 애니메이션',Z58,!!d.art3d],['audio','오디오 제작 (효과음 · BGM)',Z59,!!d.audioProduction]]){
-    const m=d.trackMeta?.[sid]||{};
-    const box=DC(c,'g-pg');
-    const top=DC(box,'g-cct');
-    ST(top,(m.nameKo||sName)+' ('+sid+')');
-    SC(top,Z56+(sOn?'':' · 1단계 꺼짐'),'g-bdg nt');
-    const g=DC(box,'g-g2');g.style.marginTop='8px';
-    field(g,'tmeta-'+sid+'-name','표시명 (한글)',m.nameKo||sName,N,v=>rcm(cfg=>{cfg.trackMeta??={};cfg.trackMeta[sid]={...(cfg.trackMeta[sid]||{}),nameKo:v||sName,scale:'single'};},!1));
-    field(g,'tmeta-'+sid+'-scope','담당 범위 (PLAYBOOK 자동 반영)',m.scope||sScope,N,v=>rcm(cfg=>{cfg.trackMeta??={};cfg.trackMeta[sid]={...(cfg.trackMeta[sid]||{}),scope:v,scale:'single'};},!1));
-  }
-  // Custom user-added tracks
-  cts.forEach((ct,idx)=>{
-    const box=DC(c,'g-pg');
-    const top=DC(box,'g-cct');
-    const lf=DV(top);ST(lf,(idx+7)+'. '+ct.nameKo+' ('+ct.id+') ');SC(lf,ct.scale==='tiered'?'난이도별 3단계':'단일 모델 (간단)','g-bdg');
-    const acts=DC(top,CH);
-    if(idx>0)btn(acts,'ct-'+idx+'-up','↑',()=>rcm(cfg=>{const a=cfg.customTracks;[a[idx-1],a[idx]]=[a[idx],a[idx-1]];}),BS);
-    if(idx<cts.length-1)btn(acts,'ct-'+idx+'-dn','↓',()=>rcm(cfg=>{const a=cfg.customTracks;[a[idx+1],a[idx]]=[a[idx],a[idx+1]];}),BS);
-    btn(acts,'ct-'+idx+'-del','삭제',()=>rcm(cfg=>{cfg.customTracks=cfg.customTracks.filter((_,j)=>j!==idx);if(!cfg.customTracks.length)delete cfg.customTracks;}),BS);
-    const g=DC(box,'g-g4');g.style.marginTop='8px';
-    field(g,'ct-'+idx+'-name','표시명 (한글)',ct.nameKo,N,v=>rcm(cfg=>{cfg.customTracks[idx].nameKo=v||ct.id;},!1));
-    field(g,'ct-'+idx+'-scale','배정 방식',ct.scale,[['single','단일 모델 (간단)'],['tiered','난이도별 3단계']],v=>rcm(cfg=>{const o=cfg.customTracks[idx];o.scale=v;if(v==='tiered'&&!o.cells){o.cells={S:tCf(cfg,o.provider,'S')||{model:o.model,effort:o.effort},M:tCf(cfg,o.provider,'M')||{model:o.model,effort:o.effort},L:tCf(cfg,o.provider,'L')||{model:o.model,effort:o.effort}};}else if(v==='single')delete o.cells;}));
-    field(g,'ct-'+idx+'-kind','검수 규칙 유형',ct.kind,CT_TPL.map(x=>[x[0],x[1]]),v=>rcm(cfg=>{const o=cfg.customTracks[idx];o.kind=v;o.finalQaMode=CT_TPL.find(x=>x[0]===v)[3];}));
-    const qo=QA_OPT[ct.kind]||QA_OPT['doc-plan'],qf=field(g,'ct-'+idx+'-qa','최종 QA',qaEff(ct,qo),qo,v=>rcm(cfg=>{cfg.customTracks[idx].finalQaMode=v;}),Z60);qf.disabled=qo.length<2;
-    const g2=DC(box,'g-fd');g2.style.marginTop='8px';
-    field(g2,'ct-'+idx+'-scope','담당 범위 (PLAYBOOK 자동 반영)',ct.scope||'',N,v=>rcm(cfg=>{cfg.customTracks[idx].scope=v;},!1));
-  });
-  // Add new track templates
-  const addBox=DC(c,'g-pg');addBox.style.marginTop='12px';
-  ST(addBox,'+ 새 트랙 추가 ('+(cts.length>=3?'추가 트랙 최대 3개에 도달했습니다':'원하는 유형에서 간단(1개) 또는 난이도별(3단계)을 고르세요')+')');
-  const tg=DC(addBox,'g-g4');tg.style.marginTop='8px';
-  for(const [kind,label,sub,qaDef,scDef] of CT_TPL){
-    const tb=DC(tg,'g-tb');
-    ST(tb,label);DV(tb,sub,N,'g-ds');
-    const bRow=DC(tb,CH);bRow.style.marginTop='8px';
-    for(const [scKey,bLbl] of [['single','+ 간단 (1개)'],['tiered',Z61]]){
-      btn(bRow,'add-trk-'+kind+'-'+scKey,bLbl,()=>rcm(cfg=>{
-        cfg.customTracks??=[];if(cfg.customTracks.length>=3)return;
-        const ps=OK(cfg.providers),p0=ps[0],p1=ps.find(x=>x!==p0)||N,p2=ps.find(x=>x!==p0&&x!==p1)||p1;
-        const baseId=kind.split('-')[0];let n=cfg.customTracks.length+1;while(cfg.customTracks.some(t=>t.id===baseId+'-'+n))n++;const id=baseId+'-'+n;
-        const dL=tCf(cfg,p0,'L')||{model:cfg.providers[p0].allowedPool[0].model,effort:cfg.providers[p0].allowedPool[0].efforts[0]};
-        const entry={id,nameKo:label.split(' ')[0]+' 트랙 '+n,kind,scale:scKey,scope:scDef,finalQaMode:qaDef,provider:p0,model:dL.model,effort:dL.effort,reviewer:p1,backup:p2};
-        if(scKey==='tiered')entry.cells={S:tCf(cfg,p0,'S')||dL,M:tCf(cfg,p0,'M')||dL,L:dL};
-        cfg.customTracks.push(entry);
-      }),BS,cts.length>=3);
-    }
-  }
+ }
 }
 const Lc=(ko,en)=>lang==='en'?en:ko;
 const inactive=p=>p+Lc(' · 모델·강도 미선택 · 실행 안 함',' · model and effort not selected · inactive');
@@ -573,22 +576,22 @@ function roleRows(cd,o,id,path,tiers=!1){
  }
 }
 function rCustomTracks(){
-  const cts=S.d.customTracks||[];if(!cts.length)return;
-  cts.forEach((ct,idx)=>{
-    const {c:cd,hd}=card(app,(6+idx)+'. '+ct.nameKo+' (사용자 추가 · '+(ct.scale==='tiered'?'난이도별 3단계':'단일 모델')+')',ct.scope||'사용자 추가 트랙',Z62,'mod');
-    SC(hd,ct.scale==='tiered'?'난이도별 3단계':'단일 모델 (간단)','g-bdg');
-    const ps=OK(S.d.providers),pl=S.d.providers[ct.provider]?.allowedPool||[],ms=pl.map(r=>r.model),md=ms.includes(ct.model)?ct.model:ms[0],ef=pl.find(r=>r.model===md)?.efforts||[];
-    roleRows(cd,ct,'ctv-'+idx,'/customTracks/'+idx,ct.scale==='tiered');if(ct.scale==='tiered'){
-      const g2=DC(cd,'g-g3');g2.style.marginTop='8px';
-      for(const ti of ['S','M','L']){
-        const cell=ct.cells?.[ti]||{model:md,effort:ef[0]};
-        const box=DC(g2,'g-tb');ST(box,TI_KO[ti]);
-        field(box,'ctv-'+idx+'-'+ti+'-m','모델',cell.model,ms,v=>rcm(c=>{c.customTracks[idx].cells??={};c.customTracks[idx].cells[ti]={model:v,effort:pl.find(r=>r.model===v).efforts[0]};}));
-        const tef=pl.find(r=>r.model===cell.model)?.efforts||ef;
-        field(box,'ctv-'+idx+'-'+ti+'-e','강도',cell.effort,tef.map(e=>[e,e+' ('+(EF_KO[e]||e)+')']),v=>rcm(c=>{c.customTracks[idx].cells??={};c.customTracks[idx].cells[ti]={model:cell.model,effort:v};}));
-      }
-    }
-  });
+ const cts=S.d.customTracks||[];if(!cts.length)return;
+ cts.forEach((ct,idx)=>{
+  const {c:cd,hd}=card(app,(6+idx)+'. '+ct.nameKo+' (사용자 추가 · '+(ct.scale==='tiered'?'난이도별 3단계':'단일 모델')+')',ct.scope||'사용자 추가 트랙',Z62,'mod');
+  SC(hd,ct.scale==='tiered'?'난이도별 3단계':'단일 모델 (간단)','g-bdg');
+  const ps=OK(S.d.providers),pl=S.d.providers[ct.provider]?.allowedPool||[],ms=pl.map(r=>r.model),md=ms.includes(ct.model)?ct.model:ms[0],ef=pl.find(r=>r.model===md)?.efforts||[];
+  roleRows(cd,ct,'ctv-'+idx,'/customTracks/'+idx,ct.scale==='tiered');if(ct.scale==='tiered'){
+   const g2=DC(cd,'g-g3');g2.style.marginTop='8px';
+   for(const ti of ['S','M','L']){
+    const cell=ct.cells?.[ti]||{model:md,effort:ef[0]};
+    const box=DC(g2,'g-tb');ST(box,TI_KO[ti]);
+    field(box,'ctv-'+idx+'-'+ti+'-m','모델',cell.model,ms,v=>rcm(c=>{c.customTracks[idx].cells??={};c.customTracks[idx].cells[ti]={model:v,effort:pl.find(r=>r.model===v).efforts[0]};}));
+    const tef=pl.find(r=>r.model===cell.model)?.efforts||ef;
+    field(box,'ctv-'+idx+'-'+ti+'-e','강도',cell.effort,tef.map(e=>[e,e+' ('+(EF_KO[e]||e)+')']),v=>rcm(c=>{c.customTracks[idx].cells??={};c.customTracks[idx].cells[ti]={model:cell.model,effort:v};}));
+   }
+  }
+ });
 }
 function step3(){dBn(app,S.e?.findings);if(trkEdit){rTrkEd();return;}rCd(app,!1);mtx(app,!1);const art=S.d.artCorrection;const artWarn=(S.e?.findings||[]).find(f=>f.code==='E06'||f.code==='W2.correction-developer');const artMod=iDr&&JS(iDr.artCorrection)!==JS(art);const {c:aCard,hd:aHd}=card(app,'3. '+(S.d.trackMeta?.['art-correction']?.nameKo||'2D 아트 코드 보정')+' 모델',art?'2D 투명도·크기·픽셀 보정.':Z63,Z64,(artMod?'mod':''));const aBadges=DC(aHd,CH);if(artMod)SP(aBadges,'수정됨',N,'g-tg md');if(artWarn){const t=SP(aBadges,'겹침 안내',N,'g-tg w2 g-tip');t.dataset.tip=Z65;}
 if(art)roleRows(aCard,art,'art','/artCorrection');function auxC(k,ip,tt,onD,ofD,au){const o=S.d[k],mod=iDr&&JS(iDr[k]||N)!==JS(o||N),{c:cd,hd}=card(app,tt,o?onD:ofD,Z66,mod?'mod':'');if(mod)SC(hd,'수정됨','g-tg md');if(!o)return;roleRows(cd,o,ip,'/'+k);if(au){const g2=DC(cd,'g-g2');field(g2,'audio-bgm','BGM 방식',o.bgmMode||'web-semi-auto',[['web-semi-auto',Z67],['api-auto','공식 API 자동']],v=>rcm(c=>{c[k]={...o,bgmMode:v};}));field(g2,'audio-sfx','SFX 방식',o.sfxMode||'api-auto',[['api-auto','공식 API 자동'],['web-semi-auto',Z68]],v=>rcm(c=>{c[k]={...o,sfxMode:v};}));}}auxC('art3d','art3d','4. '+(S.d.trackMeta?.art3d?.nameKo||'3D 모델링 · 애니메이션')+' 모델',Z69,Z70,!1);auxC('audioProduction','audio','5. '+(S.d.trackMeta?.audio?.nameKo||'오디오 제작 (효과음 · BGM)'),Z71,Z72,!0);rCustomTracks();}
@@ -603,38 +606,38 @@ function step6(){DV(app,Z87,N,'g-bn info');if(S.e)dBn(app,S.e.findings);const {c
 ]){const m=DC(mg,'g-mt');DV(m,k,N,'g-mk');DV(m,v,N,'g-mv');}
 const v=S.plan?.v;if(S.plan?.status==='READY'||v){const det=el('details',c,U,N,'g-adv');el('summary',det,Z93);if(v)DV(det,Z94,'plan-grouped','g-bn info');el('pre',det,U,'plan-summary').textContent=S.plan.summaryMarkdown;if(v){const dd=el('details',c,U,'plan-detail-box','g-adv');el('summary',dd,Z95,'plan-detail-open');const pr=el('pre',dd,U,'plan-detail');pr.tabIndex=0;pr.style.cssText='max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';AE(dd,'toggle',()=>{if(dd.open&&!pr.textContent)pr.textContent=v.text;});}}
 const ab=DC(c,'g-ab');if(!S.installResult){const ready=S.plan?.status==='READY'&&S.plan.rev===S.draftRev;const row=DC(ab,'g-cct');const info=DV(row);ST(info,ready?'설치할 준비가 되었습니다':(pln?'변경 계획을 계산하고 있습니다...':Z97));DV(info,ready?'버튼 한 번으로 안전 백업 · 파일 적용 · 검증까지 자동으로 진행됩니다.':Z98,N,'g-ds');btn(row,'install','설치 시작',async()=>{if(!ready)return;const r=await api('install',{planHash:S.plan.planHash,approve:S.plan.approval.challenge,...(S.plan.v?{shown:S.plan.v.shown}:{})});if(!r)return;S.installResult=r;S.plan=N;rnd();},'g-bt pr',!ready);}else if(S.installResult.status==='APPLIED'){
-  const ir=S.installResult.data||{};
-  const hRow=DC(ab,'g-cct');
-  ST(hRow,'✔ 설치가 완료되었습니다! ('+(ir.txId||'')+')','result');
-  SC(hRow,'v'+(sn?.version||'')+' 적용됨','g-bdg ok');
-  if(ir.modeDir)DV(ab,'설치 위치: '+ir.modeDir+(ir.backupDir?' · 이전 백업: '+ir.backupDir:''),N,'g-ds');
-  const provNames=OK(S.d.providers).map(x=>PROV_KO[x]||x).join(', ');
-  const extParts=['기본 3트랙'];
-  if(S.d.artCorrection){const a=S.d.artCorrection;extParts.push('2D '+(a.backupCell?tr('백업')+' '+a.backup+' '+a.backupCell.model+'/'+a.backupCell.effort:a.backup?inactive(a.backup):tr('없음')));}
-  if(S.d.art3d)extParts.push('3D·애니');
-  if(S.d.audioProduction)extParts.push('오디오('+(S.d.audioProduction.bgmMode==='api-auto'?'API':'수노 반자동')+')');
-  if(S.d.customTracks?.length)extParts.push('추가 트랙 '+S.d.customTracks.length+'개('+S.d.customTracks.map(x=>x.nameKo).join(', ')+')');
-  const cSk=skOn(S.d).per,sSk2=skOn(S.d).sys;
-  const list=DV(ab);list.style.marginTop='10px';
-  for(const line of [
-    'AI 제공자 '+OK(S.d.providers).length+'개('+provNames+') · 스킬 폴더 '+S.d.homes.allowlist.length+'곳 연결 완료',
-    '트랙 구성 적용: '+extParts.join(' · '),
-    '스킬 연결: 공식 게임개발 스킬 '+skCnt+'개'+(sSk2.length?' + 시스템 스킬 '+sSk2.length+'개':'')+(cSk.length?' + 개인 스킬 '+cSk.length+'개('+cSk.join(', ')+(S.d.externalSkills.personalFirst===!1?'; 외부 스킬 우선':'; 개인 스킬 우선')+')':''),
-    'PLAYBOOK.md · config.json 무결성 검증 및 안전 백업 통과 — '+S.d.mode.id+' 준비 완료!'
-  ])DV(list,'✔  '+line,N,'g-ck');
-  const openS=ir.openSessions||[];
-  const noti=DC(ab,'g-bn '+(ntDone?'ok':(openS.length?'warn':'info')));noti.style.marginTop='10px';
-  const nLf=DV(noti);
-  ST(nLf,ntDone?'✔ 열린 세션 업데이트 전체 알림 발송 완료':(openS.length?'열려 있는 '+S.d.mode.id+' 관련 세션 '+openS.length+'곳이 감지되었습니다':Z99));
-  DV(nLf,ntM?ntM[lang]:(openS.length?'대상: '+openS.map(x=>x.name).join(', ')+' — 버튼을 누르면 작업 중단 없는 상태 알림(--type status)을 한 번에 보냅니다.':'현재 열려 있는 다른 '+S.d.mode.id+' 대화 세션이 없습니다. (새로 여는 세션은 자동 적용됩니다)'), 'notify-status', 'g-ds');
-  btn(noti,'notify-sessions',ntB?'알림 발송 중...':(ntDone?'전체 알림 완료':(openS.length?'열린 세션 '+openS.length+'곳에 전체 알림 보내기':Z100)),async()=>{
-    ntB=!0;ntM='';rnd();
-    let r;try{r=await api('notify-sessions',{modeId:S.d.mode.id,txId:ir.txId||''});}finally{ntB=!1;}
-    if(r?.data){ntDone=r.data.sent.length>0;ntM=r.data.note;ntC=r.data.copy;}
-    rnd();
-  },ntDone?BS:'g-bt pr sm',ntB||ntDone);
-  if(ntM&&ntC){const b=btn(noti,'notify-copy',Lc('문구 복사','Copy text'),async()=>{let x=Lc('복사됨','Copied');try{await navigator.clipboard.writeText(ntC[lang]);}catch{x=Lc('직접 선택해 복사하세요','Select and copy it');}b.textContent=x;},BS);el('pre',noti,U,'notify-text').textContent=ntC[lang];}
-  const rb=el('details',ab,U,N,'g-adv');el('summary',rb,Z101);el('pre',rb,ir.rollbackCommand||'','rollback-command');
+ const ir=S.installResult.data||{};
+ const hRow=DC(ab,'g-cct');
+ ST(hRow,'✔ 설치가 완료되었습니다! ('+(ir.txId||'')+')','result');
+ SC(hRow,'v'+(sn?.version||'')+' 적용됨','g-bdg ok');
+ if(ir.modeDir)DV(ab,'설치 위치: '+ir.modeDir+(ir.backupDir?' · 이전 백업: '+ir.backupDir:''),N,'g-ds');
+ const provNames=OK(S.d.providers).map(x=>PROV_KO[x]||x).join(', ');
+ const extParts=['기본 3트랙'];
+ if(S.d.artCorrection){const a=S.d.artCorrection;extParts.push('2D '+(a.backupCell?tr('백업')+' '+a.backup+' '+a.backupCell.model+'/'+a.backupCell.effort:a.backup?inactive(a.backup):tr('없음')));}
+ if(S.d.art3d)extParts.push('3D·애니');
+ if(S.d.audioProduction)extParts.push('오디오('+(S.d.audioProduction.bgmMode==='api-auto'?'API':'수노 반자동')+')');
+ if(S.d.customTracks?.length)extParts.push('추가 트랙 '+S.d.customTracks.length+'개('+S.d.customTracks.map(x=>x.nameKo).join(', ')+')');
+ const cSk=skOn(S.d).per,sSk2=skOn(S.d).sys;
+ const list=DV(ab);list.style.marginTop='10px';
+ for(const line of [
+  'AI 제공자 '+OK(S.d.providers).length+'개('+provNames+') · 스킬 폴더 '+S.d.homes.allowlist.length+'곳 연결 완료',
+  '트랙 구성 적용: '+extParts.join(' · '),
+  '스킬 연결: 공식 게임개발 스킬 '+skCnt+'개'+(sSk2.length?' + 시스템 스킬 '+sSk2.length+'개':'')+(cSk.length?' + 개인 스킬 '+cSk.length+'개('+cSk.join(', ')+(S.d.externalSkills.personalFirst===!1?'; 외부 스킬 우선':'; 개인 스킬 우선')+')':''),
+  'PLAYBOOK.md · config.json 무결성 검증 및 안전 백업 통과 — '+S.d.mode.id+' 준비 완료!'
+ ])DV(list,'✔  '+line,N,'g-ck');
+ const openS=ir.openSessions||[];
+ const noti=DC(ab,'g-bn '+(ntDone?'ok':(openS.length?'warn':'info')));noti.style.marginTop='10px';
+ const nLf=DV(noti);
+ ST(nLf,ntDone?'✔ 열린 세션 업데이트 전체 알림 발송 완료':(openS.length?'열려 있는 '+S.d.mode.id+' 관련 세션 '+openS.length+'곳이 감지되었습니다':Z99));
+ DV(nLf,ntM?ntM[lang]:(openS.length?'대상: '+openS.map(x=>x.name).join(', ')+' — 버튼을 누르면 작업 중단 없는 상태 알림(--type status)을 한 번에 보냅니다.':'현재 열려 있는 다른 '+S.d.mode.id+' 대화 세션이 없습니다. (새로 여는 세션은 자동 적용됩니다)'), 'notify-status', 'g-ds');
+ btn(noti,'notify-sessions',ntB?'알림 발송 중...':(ntDone?'전체 알림 완료':(openS.length?'열린 세션 '+openS.length+'곳에 전체 알림 보내기':Z100)),async()=>{
+  ntB=!0;ntM='';rnd();
+  let r;try{r=await api('notify-sessions',{modeId:S.d.mode.id,txId:ir.txId||''});}finally{ntB=!1;}
+  if(r?.data){ntDone=r.data.sent.length>0;ntM=r.data.note;ntC=r.data.copy;}
+  rnd();
+ },ntDone?BS:'g-bt pr sm',ntB||ntDone);
+ if(ntM&&ntC){const b=btn(noti,'notify-copy',Lc('문구 복사','Copy text'),async()=>{let x=Lc('복사됨','Copied');try{await navigator.clipboard.writeText(ntC[lang]);}catch{x=Lc('직접 선택해 복사하세요','Select and copy it');}b.textContent=x;},BS);el('pre',noti,U,'notify-text').textContent=ntC[lang];}
+ const rb=el('details',ab,U,N,'g-adv');el('summary',rb,Z101);el('pre',rb,ir.rollbackCommand||'','rollback-command');
 }else{ST(ab,'설치 중 오류가 발생했습니다 ('+S.installResult.status+')','result');for(const f of S.installResult.findings||[])DV(ab,f.code+' '+fM(f),N,'g-bn err');}
 const actBar=DC(c,CH);actBar.style.marginTop='12px';btn(actBar,'shutdown','마법사 닫기',async()=>{if(updBusy||updDone)return;dead=true;pkStop();await api('shutdown',{});app.replaceChildren();el('p',app,Z102);},BS);}
 function stI(){return S.mode==='quick'
@@ -654,7 +657,7 @@ function updPanel(){const {c}=card(app,'업데이트 v'+updV,U,U,'g-upd');for(co
 async function updGo(){if(updBusy||updDone)return;const v=updV,R=sn.toolRoot;if(!updP||(upd.state!=='available'&&upd.state!=='major')||!updCan(upd)||upd.latest!==v){updP=!1;rnd();return;}updBusy=!0;try{await api('update-request',{version:v,...(upd.pack?{mode:'pack'}:{})},!0);}catch(e){updBusy=!1;updP=!1;msg=eM(e);rnd();chk();return;}dead=true;pkStop();updDone=!0;updBusy=!1;updP=!1;updBox=N;app.replaceChildren();el('p',app,Z110,'upd-closed');el('p',app,Z111,'upd-paste','g-ds');el('pre',app,lang==='en'?'Update GMMP at '+R+' to v'+v+' following '+R+'/UPDATE.md; ask me before changing anything.':'GMMP를 '+R+'에서 v'+v+'로 업데이트해 줘. '+R+'/UPDATE.md를 따르고 바꾸기 전에 확인받아.','upd-manual','g-bn');}
 function rnd(){if(updDone)return;if(window.__tp)window.__tp.style.display='none';app.className='g-shell '+S.viewWidth;app.replaceChildren();const hd=DC(app,'g-hd');const br=DC(hd,'g-br');DV(br,'GM',N,'g-lg');const tt=DV(br);el('h1',tt,ttl(),N,'g-h1');DV(tt,(sn?.mode?.id||q1?.modeId||'gm3')+' · '+(S.mode==='quick'?'빠른 설치':'세부 설정'),N,'g-sub');const hr=DC(hd,CH);updBox=DC(hr,'g-seg g-up');rUpd();if(idleMs){const tbox=DC(hr,'g-seg');tbox.style.alignItems='center';tbox.style.gap='4px';tbox.style.padding='2px 4px';const tm=SP(tbox,fmtTmr(),'idle-timer','g-bdg nt');tm.id='gm-tmr';tm.style.border='0';tm.style.background='transparent';tm.style.padding='2px 6px';btn(tbox,'idle-reset',lang==='en'?'↺ Reset':'↺ 리셋',()=>{lp=Date.now();api('ping',{}).then(()=>{idleAt=Date.now()+idleMs;uTmr();}).catch(()=>{});},'g-bt sm');}const lseg=DC(hr,'g-seg');for(const [lc,ll] of [['en','EN'],['ko','KR']]){btn(lseg,'lang-'+lc,ll,()=>{lang=lc;document.title=tr(ttl());rnd();},lang===lc?'on':'');}const seg=DC(hr,'g-seg');for(const [vw,lbl] of [['wide','넓게'],['medium',lang==='en'?'Medium':'중간'],['portrait','세로형']]){btn(seg,'vw-'+vw,lbl,()=>{S.viewWidth=vw;rnd();},S.viewWidth===vw?'on':'');}
 SP(hr,(sn?.upgrade?'업그레이드':'새 설치')+' · '+(S.mode==='quick'?'2단계':'6단계'),N,'g-bdg');if(updP)updPanel();const steps=stI(),curIdx=steps.findIndex(s=>s.n===S.step);const stBar=DC(app,'g-st');for(let i=0;i<steps.length;i++){const s=steps[i],b=el('button',stBar,U,'step-tab-'+s.n,'g-sb'+(s.n===S.step?' on':(i<curIdx?' dn':'')));b.type='button';SP(b,String(i+1),N,'g-sn');SP(b,s.t);b.disabled=rfLock();AE(b,'click',()=>rfHold(()=>goStep(s.n)).catch(shE));}
-if(sn?.renumberedTracks?.length)el('p',app,'추가 트랙 ID가 겹쳐 있어 새 ID로 바꿨습니다: '+sn.renumberedTracks.map(x=>x.from+' → '+x.to).join(', ')+'. 설치하면 반영됩니다.','track-id-notice','g-bn info');[step1,step2,step3,step4,step5,step6][S.step-1]();if(msg)fbk=el('pre',app,msg,'feedback','g-bn err');else fbk=el('pre',app,'','feedback');const ft=el('nav',app,U,N,'g-ft');const lft=DV(ft);if(S.step===3&&trkEdit){SP(lft,Z113,N,'g-sub');const rgt=DV(ft,U,N,'g-hd');rgt.style.gap='8px';btn(rgt,'done-track-edit-bt','✔ 편집 완료',()=>{trkSnap=N;trkEdit=!1;rnd();},'g-bt pr sm');btn(rgt,'cancel-track-edit-bt','편집 취소',cancelTrkEdit,'g-bt dg sm');}else{if(curIdx>0)btn(lft,'prev','← 이전',()=>{S.step=steps[curIdx-1].n;picker=N;rnd();},'g-bt');else SP(lft,'1단계 / 총 '+steps.length+'단계',N,'g-sub');const rgt=DV(ft);if(curIdx<steps.length-1)btn(rgt,'next','다음 단계 →',next,'g-bt pr');}rMd();if(pending&&app.querySelectorAll)for(const n of app.querySelectorAll('input,select,button,textarea'))if(n.closest('[data-testid="'+pending.key+'-row"]')===N)n.disabled=!0;}
+if(sn?.renumberedTracks?.length)el('p',app,'추가 트랙 ID가 겹쳐 있어 새 ID로 바꿨습니다: '+sn.renumberedTracks.map(x=>x.from+' → '+x.to).join(', ')+'. 설치하면 반영됩니다.','track-id-notice','g-bn info');chP();[step1,step2,step3,step4,step5,step6][S.step-1]();if(msg)fbk=el('pre',app,msg,'feedback','g-bn err');else fbk=el('pre',app,'','feedback');const ft=el('nav',app,U,N,'g-ft');const lft=DV(ft);if(S.step===3&&trkEdit){SP(lft,Z113,N,'g-sub');const rgt=DV(ft,U,N,'g-hd');rgt.style.gap='8px';btn(rgt,'done-track-edit-bt','✔ 편집 완료',()=>{trkSnap=N;trkEdit=!1;rnd();},'g-bt pr sm');btn(rgt,'cancel-track-edit-bt','편집 취소',cancelTrkEdit,'g-bt dg sm');}else{if(curIdx>0)btn(lft,'prev','← 이전',()=>{S.step=steps[curIdx-1].n;picker=N;rnd();},'g-bt');else SP(lft,'1단계 / 총 '+steps.length+'단계',N,'g-sub');const rgt=DV(ft);if(curIdx<steps.length-1)btn(rgt,'next','다음 단계 →',next,'g-bt pr');}rMd();if(pending&&app.querySelectorAll)for(const n of app.querySelectorAll('input,select,button,textarea'))if(n.closest('[data-testid="'+pending.key+'-row"]')===N)n.disabled=!0;}
 if(!token){el('p',app,Z114);return;}
 if(typeof window!=='undefined'&&document.body&&typeof document.body.getBoundingClientRect==='function'){const pop=document.createElement('div');pop.id='gm-tip-pop';window.__tp=pop;document.body.appendChild(pop);const hide=()=>{pop.style.display='none';};const show=ev=>{const t=ev.target?.closest?.('[data-tip]');if(!t){hide();return;}
 pop.textContent=tr(t.dataset.tip||'');if(!pop.textContent){hide();return;}
