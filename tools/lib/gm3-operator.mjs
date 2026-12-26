@@ -12,14 +12,16 @@ import { renderPlaybook } from './render.mjs';
 import { assertDispatchable, taskTitle, workerKey, normRole } from './runtime.mjs';
 import { collect,json,siblingIndex } from './gm3-collect.mjs';
 import {
-  FILTERS, PERSISTENT_HOLDS, envelopeOk, launchInput, preJudge, hasPostShowConflict,
+  FILTERS, PERSISTENT_HOLDS, envelopeIssue, launchInput, preJudge, hasPostShowConflict,
   mergeShown, mergeSeen, seenCheck, journalNext, startRecord, diag, codeOf, fail,
+  explain, reading, unreadable, haltSummary,
 } from './gm3-orca.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const pause='기존 배정의 처리 결과를 확인 중입니다. 다시 보내지 말고 같은 요청으로 reconcile을 실행하세요.';
 const block='배정 기록이 일치하지 않습니다. 원래 작업과 배정 번호를 확인한 뒤 기록을 다시 대조하세요.';
 const noReservationMsg='대조할 예약이 없습니다.';
+const noAnswerMsg='Orca 명령이 정상 응답 없이 끝나 확인하지 못했습니다. 이번 요청은 작업을 보내지 않았습니다.';
 const cancelledMsg='보내기 직전에 다른 카드의 기록이 바뀌어 취소했습니다. 작업은 보내지 않았습니다. 새 의도 번호로 다시 요청하세요.';
 const cancelUnfinishedMsg='보내기 전에 취소했지만 체크포인트 정리가 끝나지 않았습니다. 작업은 보내지 않았습니다. 새 작업을 준비하지 말고 같은 요청으로 reconcile을 먼저 실행하세요.';
 const cancelBlockedMsg='취소를 정리하기 전에 체크포인트가 바뀌어 멈췄습니다. 작업은 보내지 않았고 바뀐 내용도 그대로 두었습니다. 취소 뒤에 바꾼 내용을 되돌린 다음 같은 요청으로 reconcile을 실행하세요.';
@@ -36,7 +38,10 @@ const help={
   qa:'Include stageVerdictSha256 and the matching judge record. Require a later independent QA intent.',
   evidence:'Full task lists, filtered resources, exact shows, receiptModel and receiptEffort. For followup give parent (latest dispatch), a new intentId, at (UTC) and judge for reviews. The guard writes the child intent. For resume use same intentId and parent, new eventId and at. For reconnect give new intentId, at and parent. For historical import use reconcile with operation import.',
   reference:'같은 대화와 모델이 확인되고 현재 강도만 없으면 최초 강도를 재확인 안 됨으로 표시합니다. 최초 배정은 두 값이 모두 필요합니다.',
-  recovery:pause, blocked:block
+  recovery:pause, blocked:block,
+  response:'WAIT, BLOCK and unknown answers may carry response {command, path, issue, expected, found, code}: the Orca command and field that stopped the read. It never carries a value.',
+  halt:'Every stop except GM3.runtime and GM3.live-disabled carries halt {kind, worker, next, resume, text}. kind runtime-block is a compatibility or record problem, review-stop is a design or review decision. next never sends work.',
+  progress:'Optional, only when a waiting item asked for it: one note per real change (resumed, split, decision_requested, gate_passed, stopped, completed) built with progressNote and read with waitingView in tools/lib/gm3-orca.mjs. No polling, no dispatch, no ownership change.'
 };
 function need(value,reason,detail) { if(!value) throw fail('GM3.'+reason,detail); }
 function local(base,name,dir=false) {
@@ -65,7 +70,7 @@ function readInputs(requestFile,info) {
     page.split('\n').includes('GM3PIN '+info.pin),'binding');
   const cfgBytes=fs.readFileSync(local(mode,'config.json')), cfg=json(cfgBytes);
   need(sha256(cfgBytes)===q.configSha256 && cfg.mode.id==='gm3' && cfg.install.owner==='gmmp-v3' &&
-    cfg.packVersion==='3.7.6' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
+    cfg.packVersion==='3.7.7' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
   const tpl=fs.readFileSync(path.join(root,'payload','PLAYBOOK.md'),'utf8').replace(/\r\n/g,'\n');
   need(planPin(mode,tpl)===info.pin && renderPlaybook(tpl,cfg,null,info.pin)===page,'binding');
   const session=local(worktree,q.sessionRecordDir,true), cards=local(session,'cards',true);
@@ -201,7 +206,12 @@ function live(info) {
   }
   return (argv,opts)=>{
     const out=spawnSync(exe,argv,{...opts,windowsHide:true,shell:false,encoding:'utf8'});
-    need(!out.error && out.status===0 && !out.signal,'transport');
+    if(out.error || out.status!==0 || out.signal) {
+      let code=null;
+      try { code=JSON.parse(out.stdout).error.code; } catch { /* no Orca error record */ }
+      const command=argv[1]==='task-list' && argv.includes('--full')?'task-list-full':argv[1];
+      throw unreadable(fail('GM3.transport'),command,out.error || out.signal?'no-answer':'exit',{code});
+    }
     return out.stdout;
   };
 }
@@ -221,10 +231,19 @@ function effect(q,decision,cfg,inv) {
 }
 function parseResult(raw,{expectedFormat=null,expectedRun=null,operation='start',parent=null}={}) {
   need(typeof raw==='string' && Buffer.byteLength(raw)<=2097152,'result');
-  const e=json(Buffer.from(raw));
-  need(envelopeOk(e),'envelope');
-  const parsed=launchInput(e.result,{expectedRun,operation,parent});
-  if(expectedFormat && parsed.format!==expectedFormat) throw fail('WAIT.incomplete','format-mixed');
+  const command=['followup','resume'].includes(operation)?'send':'worker-start';
+  let e;
+  try { e=json(Buffer.from(raw)); }
+  catch(error) { throw unreadable(error,command,error.message==='WAIT.duplicate-key'?'duplicate-key':'not-json'); }
+  const issue=envelopeIssue(e);
+  if(issue) throw unreadable(fail('GM3.envelope'),command,'envelope',{path:issue,code:(e?.error ?? e?.result?.error)?.code});
+  const parsed=reading(command,e.result,()=>{
+    const p=launchInput(e.result,{expectedRun,operation,parent});
+    if(expectedFormat && p.format!==expectedFormat) throw fail('WAIT.incomplete','format-mixed');
+    return p;
+  });
+  // A ready start receipt that lacks a field names it. Other receipts may leave fields out.
+  if(operation==='start' && parsed.kind==='receipt' && e.result.state==='ready') parsed.response=explain(command,e.result);
   const obs=observation(parsed.input);
   obs.conflict=obs.conflict || Boolean(parsed.conflict);
   return {...parsed,obs};
@@ -325,11 +344,28 @@ function importHistory(input,base,runner,unchanged) {
 }
 
 export function operator(verb,requestFile,info,runner) {
+  const trace={launchCalls:0,events:null,key:null,input:null,response:null};
+  const out=operate(verb,requestFile,info,runner,trace);
+  // These two answers keep their fixed three fields. Their message already names the only step.
+  if(['GM3.runtime','GM3.live-disabled'].includes(out.reason))return out;
+  const halt=answered=>haltSummary(answered,{verb,launchCalls:trace.launchCalls,read:trace.events!==null,ck:trace.input?.ck,
+    event:trace.events?.findLast(e=>e.key===trace.key && !e.audit && e.status!=='released'),resume:trace.input?recordOf(trace.input):null});
+  if(!halt(out))return out;
+  const stopped=trace.response?{...out,response:trace.response}:out;
+  return {...stopped,halt:halt(stopped)};
+}
+// Paths relative to the project only, so an answer never repeats a user folder.
+function recordOf({file,q}) {
+  const rel=p=>path.relative(path.resolve(q.worktree),p).split(path.sep).join('/');
+  return {records:rel(path.dirname(path.dirname(file))),checkpoint:rel(file)};
+}
+function operate(verb,requestFile,info,runner,trace) {
   if(verb==='help')return help;
   let lock,fd,reference;
   try {
     need(['check','run','reconcile'].includes(verb),'verb');
     const input=readInputs(requestFile,info),{q,cfg,ledger,spec}=input;
+    trace.input=input;
     if(!['start','followup','resume','reconnect','import'].includes(q.operation))throw Error('GM3.continuation-unsupported');
     const resume=q.operation==='resume', child=['followup','reconnect'].includes(q.operation);
     if(resume)need(/^ev-[a-f0-9]{12}$/.test(q.eventId),'event');
@@ -338,6 +374,7 @@ export function operator(verb,requestFile,info,runner) {
     lock=ledger+'.lock';
     fd=fs.openSync(lock,'wx');
     const events=priorEvents(input,info),base=baseOf(input,info);
+    Object.assign(trace,{events,key:base.key});
     if(q.operation==='import'){
       need(verb==='reconcile' && !events.length,'manual-mode');
       return importHistory(input,base,adapter,unchanged);
@@ -569,12 +606,15 @@ export function operator(verb,requestFile,info,runner) {
       unchanged();
       if(!siblingsSame(input,inv)) return cancel(input,{...recBase,reads:[...inv.hashes],deliveryId},events);
       let parsed=null;
+      trace.launchCalls=1;
       try {
         const raw=adapter(args,{input:q.operation==='reconnect'?undefined:spec,timeout:30000,maxBuffer:2097152});
         parsed=parseResult(raw,{expectedFormat:'NEW',expectedRun:q.runId,operation:q.operation,parent:q.parent});
+        trace.response=parsed.response??null;
       } catch(error) {
         d=null;
         diagnostic=codeOf(error);
+        trace.response=error.response??null;
       }
       if(!parsed) {
         const e={...recBase,reads:[...inv.hashes],deliveryId,observation:null};
@@ -598,10 +638,12 @@ export function operator(verb,requestFile,info,runner) {
       let shownRes=null;
       try {
         shownRes=inv.show(d.dispatchId);
+        trace.response=shownRes.response??null;
       } catch(error) {
         // 5.8-2-1 Keep receipt `seen` even when post-show throws
         d=null;
         diagnostic=codeOf(error);
+        trace.response=error.response??null;
       }
       if(!shownRes) {
         const e={...recBase,reads:[...inv.hashes],deliveryId,observation:null};
@@ -661,6 +703,7 @@ export function operator(verb,requestFile,info,runner) {
     } else {
       const args=effect(q,decision,cfg,inv);
       unchanged();
+      trace.launchCalls=1;
       try {
         const parsed=parseResult(adapter(args,{input:q.operation==='reconnect'?undefined:spec,timeout:30000,maxBuffer:2097152}),
           {expectedFormat:'LEGACY',expectedRun:q.runId,operation:q.operation,parent:q.parent});
@@ -674,7 +717,7 @@ export function operator(verb,requestFile,info,runner) {
             shown.conflict=true;
           d=resume?resumed(shown,d):{...d,...shown,models:[...shown.models,...d.models],efforts:[...shown.efforts,...d.efforts]};
         }
-      } catch(error) {d=null; diagnostic=codeOf(error);}
+      } catch(error) {d=null; diagnostic=codeOf(error); trace.response=error.response??null;}
     }
     const e={...reserved,reads:[...inv.hashes],deliveryId,observation:d,...(diagnostic?{diagnostic}:{})};
     if(d?.noLaunch===true && typeof d.requestId==='string' && d.requestId && d.outcome==='failed' && d.residual===false && d.runId===q.runId &&
@@ -697,12 +740,13 @@ export function operator(verb,requestFile,info,runner) {
     if(child||resume)return answer(finish(input,result,events));
     return answer(persist(ledger,events,result));
   }catch(error){
+    trace.response=error.response??null;
     const reason=/^(GM3|WAIT)\.[\w-]+$/.test(error.message)?error.message:'WAIT.unknown';
     if(reason==='GM3.runtime'||reason==='GM3.live-disabled')
       return {status:'BLOCK',reason,message:reason==='GM3.runtime'?help.runtime:disabled};
     const detail=diag(error.detail);
     const body={status:reason.startsWith('WAIT.')?'WAIT':'BLOCK',reason,
-      message:(reference?.message??'')+(reason==='GM3.no-reservation'?noReservationMsg:reason.startsWith('WAIT.')?pause:block)};
+      message:(reference?.message??'')+(reason==='GM3.no-reservation'?noReservationMsg:reason==='GM3.transport'?noAnswerMsg:reason.startsWith('WAIT.')?pause:block)};
     if(detail) body.detail=detail;
     return body;
   }finally{

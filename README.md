@@ -1,41 +1,41 @@
-# Game Maker Mod Pack (GMMP) v3.7.6 for Orca
+# Game Maker Mod Pack (GMMP) v3.7.7 for Orca
 
-Orca에서 게임 제작을 담당자와 독립 검수자에게 나누고, 역할별 모델과 백업을 설정하는 비공식 도구입니다. 3.7.6은 처음 설치 순서를 정리하고 설치 전에 준비 상태를 확인합니다. 필요한 모델이 PC에 없으면 자동으로 바꾸지 않고 직접 고르게 하며, 절약형 프리셋은 다시 Haiku를 먼저 씁니다. 3.7.5의 ZIP 팩 업데이트와 이전 기능은 그대로입니다.
+Orca에서 게임 제작을 담당자와 독립 검수자에게 나누고, 역할별 모델과 백업을 설정하는 비공식 도구입니다. 3.7.7은 남은 사용량에 따라 카드를 함께 진행할지 정하고, Orca의 응답 형식이 조금 바뀌어도 gm3 배정을 이어 갑니다. 마법사는 바꾼 모델을 바로 저장하고 공식·시스템 스킬을 언제 쓰는지 한글과 영어로 설명합니다. 3.7.6의 처음 설치 확인과 이전 기능은 그대로입니다.
 
-This unofficial Orca mode pack coordinates game development across authors and independent reviewers. Version 3.7.6 puts the first setup in order and checks this PC before the install. When a needed model is missing it asks you to choose instead of replacing it, and the economy preset uses Haiku first again. The ZIP pack updates of 3.7.5 and earlier features are unchanged.
+This unofficial Orca mode pack coordinates game development across authors and independent reviewers. Version 3.7.7 decides by remaining usage whether another card may run alongside, and gm3 dispatch keeps working when Orca changes small parts of its answer format. The wizard saves a changed model at once and explains in Korean and English when to use a skill. The first-setup checks of 3.7.6 and earlier features are unchanged.
 
 ## 설치 전 확인 · Before installation
 
-[정식 릴리스 / Official release](https://github.com/manjisj/orca-game-maker-mod-pack/releases/tag/v3.7.6) · [버전별 설치 절차 / Tagged extraction guide](https://github.com/manjisj/orca-game-maker-mod-pack/blob/v3.7.6/README.md)
+[정식 릴리스 / Official release](https://github.com/manjisj/orca-game-maker-mod-pack/releases/tag/v3.7.7) · [버전별 설치 절차 / Tagged extraction guide](https://github.com/manjisj/orca-game-maker-mod-pack/blob/v3.7.7/README.md)
 
 ```text
-manifest.json SHA-256 ca7296e1743b9adc2f83c6afe7fb3e6dc3f247d497202d85abd94dc6cdc8c2bb
-treeSha256 982432155cf6f6b3f786ccfc3c696ce04914973243cb8114d178591a4cfebd33
+manifest.json SHA-256 3efc0832532a7116b0c7fe4056b52977712eb83c60f472d66f1ca3d13e8d9cf2
+treeSha256 93a814d45c570ef8a4caf6d993fb6d39f8d1a61e89038b0afba9c0a390ecb3ad
 ```
 
 - 정식 릴리스가 없거나 README만 확인할 수 있으면 중단하세요. 공식 태그의 README와 같은 버전의 릴리스 본문에 적힌 두 해시가 모두 일치하는지 확인하세요. 서명이 없으며 같은 출처의 해시 일치만으로 제작자 신원을 증명할 수 없습니다.
 - Stop if the published release is missing or only the README is available. Compare both hashes in the official tagged README and the matching release body. These unsigned, same-origin hashes detect differences and cannot authenticate the publisher.
 
-정식 v3.7.6 태그와 커밋이 일치하는지 확인하세요. 초안, 시험판, main, latest 또는 내려받은 manifest.json만으로 판단하지 마세요.
+정식 v3.7.7 태그와 커밋이 일치하는지 확인하세요. 초안, 시험판, main, latest 또는 내려받은 manifest.json만으로 판단하지 마세요.
 
-Check that the stable v3.7.6 release and tag identify the same commit. Reject drafts and prereleases. Do not rely on main, latest or the downloaded manifest alone.
+Check that the stable v3.7.7 release and tag identify the same commit. Reject drafts and prereleases. Do not rely on main, latest or the downloaded manifest alone.
 
 - 검증된 K 추출 절차와 gm3 실행은 Windows에서만 안내하고 시험합니다. Node.js 20 이상이 필요합니다. macOS와 Linux는 검증하지 않았습니다. UPDATE.md의 POSIX 명령은 Git 갱신 절차에만 해당합니다.
 - The verified K extraction and gm3 procedure is documented and tested on Windows only. Node.js 20 or later is required. macOS and Linux are unverified. POSIX commands in UPDATE.md cover the Git update procedure only.
 
-**v3.7.2, v3.7.3, v3.7.4 또는 v3.7.5에서 업데이트 버튼이나 git clone으로 갱신할 때**
+**v3.7.2부터 v3.7.6까지의 버전에서 업데이트 버튼이나 git clone으로 갱신할 때**
 
 R은 업데이트를 받는 저장소 폴더이고 K는 검증한 새 버전 전용 폴더입니다. UPDATE.md 7단계까지 마쳐도 설치된 모드는 그대로입니다. 다시 적용하기로 했다면 정식 릴리스와 해시를 확인하고 새 K에 배포팩을 추출하세요. K로 이동한 뒤 마법사에 --mode-id gm3를 지정하고 --config는 생략하세요. 기존 설정을 자동으로 불러왔는지 확인하고 새 설치 계획을 검토한 뒤 승인하세요. R에서는 설정을 적용하지 마세요.
 
-버전 표시는 --config 없이 연 마법사만 3.7.6으로 바꿉니다. partial-edit와 plan --config는 저장된 버전을 그대로 두므로 gm3 배정이 GM3.config로 막힙니다. 진행 중인 gm3 작업을 모두 끝낸 뒤 새 K를 적용하세요. 배정 기록은 시작한 K에 묶여 있어 새 K에서는 GM3.journal-scope로 막힙니다.
+버전 표시는 --config 없이 연 마법사만 3.7.7로 바꿉니다. partial-edit와 plan --config는 저장된 버전을 그대로 두므로 gm3 배정이 GM3.config로 막힙니다. 진행 중인 gm3 작업을 모두 끝낸 뒤 새 K를 적용하세요. 배정 기록은 시작한 K에 묶여 있어 새 K에서는 GM3.journal-scope로 막힙니다.
 
 B4.gm3-pack(배포본 검증 실패)이 뜨면 승인이 차단되고 설치 작업은 0건입니다. 저장소나 ZIP을 푼 폴더에서 바로 실행했거나 배포팩의 파일이 바뀌었는지 확인하세요. 새 K에 다시 추출하고 거기서 계획을 다시 만드세요. K를 옮기면 기존 실행 경로가 끊길 수 있으므로 핀을 직접 수정하지 마세요. K에는 .git이 없어 업데이트 버튼이 K 옆에 새 K를 만드는 절차로 이어집니다. git으로 갱신하려면 R에서 마법사를 여세요. 다른 모드도 K에서 설치하세요. 실행 경로 고정 검사는 gm3에만 적용됩니다.
 
-**Updating from v3.7.2, v3.7.3, v3.7.4 or v3.7.5 with the update button or git clone**
+**Updating from v3.7.2 through v3.7.6 with the update button or git clone**
 
 R is the update clone. K is a new verified version folder. UPDATE.md step 7 leaves your installed mode unchanged. If you agree to reapply settings, verify the published release and hashes, extract a new K, switch to K and launch the wizard with --mode-id gm3. Omit --config to load the installed settings automatically. Confirm they loaded, review a fresh plan and approve it before installing. Never apply settings from R.
 
-Only the wizard started without --config moves the stored version to 3.7.6. partial-edit and plan --config keep the old value, and gm3 dispatch then stops with GM3.config. Finish active gm3 cards before applying a new K. A dispatch ledger belongs to the K that started it and stops with GM3.journal-scope under another one.
+Only the wizard started without --config moves the stored version to 3.7.7. partial-edit and plan --config keep the old value, and gm3 dispatch then stops with GM3.config. Finish active gm3 cards before applying a new K. A dispatch ledger belongs to the K that started it and stops with GM3.journal-scope under another one.
 
 B4.gm3-pack (“배포본 검증 실패”) means pack verification failed. Approval is blocked with zero operations. A clone, ZIP root or changed pack can cause this. Extract a new K and plan again there. Moving K can break the installed launcher even if the copy still verifies. Never edit the pin. K has no .git, so its update button leads to a new K beside it. Open the wizard in R to update through Git. Use K for other mode IDs too. Only gm3 enforces the pin.
 
@@ -45,15 +45,15 @@ README의 첫 PowerShell 블록은 사용자 폴더 아래 GMMP-Check, GMMP-Pack
 
 The first PowerShell block in the README checks GMMP-Check, GMMP-Packs and GMMP-Inputs under your profile before creating only missing folders. A file or link in their place stops setup. Inspect the displayed R and K. Only spelling case is corrected after checking every ancestor. `redirect` indicates a link, junction or unexpected path. Stop and use a physical local folder.
 
-추출이 중단되면 원인을 해결하고 정식 태그와 두 해시를 다시 대조하세요. 기존 설치, 일부만 만든 K, 검증 파일과 옆의 `gmmp-v3-3.7.6-LICENSE`는 그대로 두세요. 고지 파일이 없어도 같습니다. 새 PowerShell 창에서 R로 돌아가 첫 블록의 `$Suffix = ''`만 `$Suffix = '-retry-1'`로 바꾸고 두 블록을 순서대로 다시 실행하세요. 이미 사용한 번호라면 다음 빈 번호를 쓰세요. 새 검증 파일과 K, 고지 파일에만 접미사가 붙습니다. 검증에 성공한 새 K만 사용하고 기존 설치 경로나 핀은 바꾸지 마세요.
+추출이 중단되면 원인을 해결하고 정식 태그와 두 해시를 다시 대조하세요. 기존 설치, 일부만 만든 K, 검증 파일과 옆의 `gmmp-v3-3.7.7-LICENSE`는 그대로 두세요. 고지 파일이 없어도 같습니다. 새 PowerShell 창에서 R로 돌아가 첫 블록의 `$Suffix = ''`만 `$Suffix = '-retry-1'`로 바꾸고 두 블록을 순서대로 다시 실행하세요. 이미 사용한 번호라면 다음 빈 번호를 쓰세요. 새 검증 파일과 K, 고지 파일에만 접미사가 붙습니다. 검증에 성공한 새 K만 사용하고 기존 설치 경로나 핀은 바꾸지 마세요.
 
-After an interruption fix the cause and revalidate the official tag and both hashes. Leave the installed pack, partial K, verifier and sibling `gmmp-v3-3.7.6-LICENSE` untouched, even if the notice was never written. In a fresh PowerShell window return to R, change only `$Suffix = ''` in the first block to `$Suffix = '-retry-1'` and run both blocks again in order. Choose the next unused number if needed. Only the new verifier, K and notice names change. Use the new K only after verification. Never move an installed path or edit a pin.
+After an interruption fix the cause and revalidate the official tag and both hashes. Leave the installed pack, partial K, verifier and sibling `gmmp-v3-3.7.7-LICENSE` untouched, even if the notice was never written. In a fresh PowerShell window return to R, change only `$Suffix = ''` in the first block to `$Suffix = '-retry-1'` and run both blocks again in order. Choose the next unused number if needed. Only the new verifier, K and notice names change. Use the new K only after verification. Never move an installed path or edit a pin.
 
 ## 배포팩 추출 · Extract the pack
 
-정식 태그를 받은 깨끗한 폴더 R에서 시작하세요. ZIP을 쓴다면 새 릴리스를 새 폴더에 풀고 그 안에서 manifest.json이 있는 폴더를 R로 사용하세요. R의 긴 안내문 대신 PACK-README.md가 K의 README.md가 됩니다. K에는 매니페스트와 67개 파일만 둡니다. 옆에 생성한 MIT 라이선스도 보관하세요.
+정식 태그를 받은 깨끗한 폴더 R에서 시작하세요. ZIP을 쓴다면 새 릴리스를 새 폴더에 풀고 그 안에서 manifest.json이 있는 폴더를 R로 사용하세요. R의 긴 안내문 대신 PACK-README.md가 K의 README.md가 됩니다. K에는 매니페스트와 68개 파일만 둡니다. 옆에 생성한 MIT 라이선스도 보관하세요.
 
-Start in R, a clean copy of the official tag or a fresh source ZIP folder containing manifest.json. The manifest describes K. Its README.md comes from PACK-README.md. Keep only the manifest and its 67 files inside K, with the MIT notice alongside it.
+Start in R, a clean copy of the official tag or a fresh source ZIP folder containing manifest.json. The manifest describes K. Its README.md comes from PACK-README.md. Keep only the manifest and its 68 files inside K, with the MIT notice alongside it.
 
 Windows PowerShell 5.1에서 아래 블록이 만들 로컬 폴더 세 곳을 본인만 쓸 수 있는지 확인하세요. 사용자 폴더 아래 GMMP-Check는 검증 코드, GMMP-Packs는 고정 배포팩, GMMP-Inputs는 비공개 관측 자료용입니다. 세 폴더는 R, Orca 홈, 임시 폴더, build, 동기화 폴더 밖에 두세요. 링크, 재분석 지점, 공유 드라이브를 피하고 실행 중에는 폴더를 변경하지 마세요. 새 버전 경로와 검증 파일이 이미 있다면 덮어쓰지 마세요. 확인한 Node.js가 PATH에서 첫 번째인지 점검하세요.
 
@@ -97,8 +97,8 @@ function extract(R, K, digest, tree, status) {
     need(!process.env.GMMP_CANDIDATE_MODE && !/(^|[\\/])build[\\/]/i.test(K), 'location');
   const m = JSON.parse(raw);
   exact(m, 'tool,version,status,fileCount,treeSha256,files');
-  need(m.tool === 'gmmp-v3' && m.version === '3.7.6' && m.status === status &&
-    m.fileCount === 67 && Array.isArray(m.files) && m.files.length === 67, 'identity');
+  need(m.tool === 'gmmp-v3' && m.version === '3.7.7' && m.status === status &&
+    m.fileCount === 68 && Array.isArray(m.files) && m.files.length === 68, 'identity');
   const contents = new Map(), seen = new Set();
   let last = '', rows = '';
   for (const f of m.files) {
@@ -141,8 +141,8 @@ function extract(R, K, digest, tree, status) {
   walk(K); need(!dirs.size && !contents.size, 'missing');
   return {root:K,manifest:digest,tree};
 }
-const M = 'ca7296e1743b9adc2f83c6afe7fb3e6dc3f247d497202d85abd94dc6cdc8c2bb';
-const T = '982432155cf6f6b3f786ccfc3c696ce04914973243cb8114d178591a4cfebd33';
+const M = '3efc0832532a7116b0c7fe4056b52977712eb83c60f472d66f1ca3d13e8d9cf2';
+const T = '93a814d45c570ef8a4caf6d993fb6d39f8d1a61e89038b0afba9c0a390ecb3ad';
 const [R,K,m,t] = process.argv.slice(2);
 need(process.argv.length === 6 && m === M && t === T, 'release arguments');
 console.log(JSON.stringify(extract(R,K,M,T,'ACCEPTED release')));
@@ -187,7 +187,7 @@ foreach ($Name in $Names) {
     }
 }
 $VerifierName = "extract-gmmp$Suffix.cjs"
-$PackName = "gmmp-v3-3.7.6$Suffix"
+$PackName = "gmmp-v3-3.7.7$Suffix"
 if (($Parents['GMMP-Check'] -and (Test-GmmpEntry $Parents['GMMP-Check'] $VerifierName)) -or
     ($Parents['GMMP-Packs'] -and ((Test-GmmpEntry $Parents['GMMP-Packs'] $PackName) -or
     (Test-GmmpEntry $Parents['GMMP-Packs'] "$PackName-LICENSE")))) { throw 'Existing output' }
@@ -205,7 +205,7 @@ Write-Host "R = $R"
 Write-Host "K = $K"
 $ReadmePath = Join-Path $R 'README.md'
 if ([IO.File]::GetAttributes($ReadmePath) -band [IO.FileAttributes]::ReparsePoint) { throw 'redirect' }
-$Expected = '5189855ffe23e454bd2ba9e205410cab5d513245ddc13dfbcd4b4d99f9854cdf'
+$Expected = 'dd5687304a137cbb43e3185d620e8fe69a588f0ae706b8dbce9335b201548e96'
 $Utf = [Text.UTF8Encoding]::new($false,$true)
 $Doc = [IO.File]::ReadAllText((Join-Path $R 'README.md'),$Utf).Replace("`r`n","`n")
 $Blocks = [regex]::Matches($Doc,'(?ms)^```js\n(.*?\n)^```$')
@@ -230,8 +230,8 @@ foreach ($Dir in @($R,$UserRoot) + @($Parents.Values)) {
     if ((Get-GmmpPhysicalDirectory $Dir) -cne $Dir) { throw 'redirect' }
 }
 if ([IO.File]::GetAttributes($ScriptPath) -band [IO.FileAttributes]::ReparsePoint) { throw 'redirect' }
-$Manifest = 'ca7296e1743b9adc2f83c6afe7fb3e6dc3f247d497202d85abd94dc6cdc8c2bb'
-$Tree = '982432155cf6f6b3f786ccfc3c696ce04914973243cb8114d178591a4cfebd33'
+$Manifest = '3efc0832532a7116b0c7fe4056b52977712eb83c60f472d66f1ca3d13e8d9cf2'
+$Tree = '93a814d45c570ef8a4caf6d993fb6d39f8d1a61e89038b0afba9c0a390ecb3ad'
 if ((Get-FileHash -LiteralPath $ScriptPath -Algorithm SHA256).Hash -ne $Expected) { throw 'Verifier hash' }
 $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $Receipt = & "$Node" "$ScriptPath" "$R" "$K" "$Manifest" "$Tree"
@@ -265,13 +265,13 @@ Orca와 사용할 AI 명령줄 도구가 필요합니다. 아래 두 명령은 K
 Use Orca and your chosen provider CLIs. Run both commands in K with the same fresh output filename. For pinned Codex or Antigravity add `--config "$env:USERPROFILE\.orca\gm3\config.json"` to the first command only. Inspect the results before launching the wizard.
 
 ```powershell
-if (Test-Path -LiteralPath "$env:USERPROFILE\GMMP-Inputs\obs-376.json") { throw 'Choose a fresh name' }
-node tools/cli.mjs probe --orca-home "$env:USERPROFILE\.orca" --out "$env:USERPROFILE\GMMP-Inputs\obs-376.json"
+if (Test-Path -LiteralPath "$env:USERPROFILE\GMMP-Inputs\obs-377.json") { throw 'Choose a fresh name' }
+node tools/cli.mjs probe --orca-home "$env:USERPROFILE\.orca" --out "$env:USERPROFILE\GMMP-Inputs\obs-377.json"
 if ($LASTEXITCODE -ne 0) { throw 'Probe failed' }
 ```
 
 ```powershell
-node tools/cli.mjs wizard --orca-home "$env:USERPROFILE\.orca" --observations "$env:USERPROFILE\GMMP-Inputs\obs-376.json" --mode-id gm3
+node tools/cli.mjs wizard --orca-home "$env:USERPROFILE\.orca" --observations "$env:USERPROFILE\GMMP-Inputs\obs-377.json" --mode-id gm3
 ```
 
 브라우저에서 세부 설정과 경고를 검토하세요. 주소에 세션 토큰이 있으므로 채팅에 붙여 넣지 마세요. K의 짧은 README에 적힌 예전 1쪽 요약, 시험 묶음 수와 후보 경로 예시보다 이 버전의 절차를 따르세요.
@@ -287,15 +287,34 @@ Review detailed settings and warnings in the browser. Keep its token URL private
 
 [릴리스 노트 / Release notes](https://github.com/manjisj/orca-game-maker-mod-pack/releases)
 
-3.7.2, 3.7.3, 3.7.4, 3.7.5 설정은 불러올 수 있지만 이전 계획은 B5.plan-version으로 거부됩니다. 재점검하거나 경로가 달라지면 새 계획을 만들고 다시 승인하세요. 기존 설정과 백업을 따로 보관하고 설치 후 적용 결과와 백업을 대조하세요. 설치를 되돌릴 때 K에서 아래 명령의 거래 번호를 실제 값으로 바꾸세요. 최근 거래부터 미리보기 결과를 확인한 뒤 안전할 때만 --dry-run을 빼세요. 충돌 시 보존하고 멈추세요. E22.journal-unreadable이면 해당 파일을 제자리에 둔 채 원래 내용으로 되돌리거나 읽을 수 있게 고친 뒤 다시 실행하세요. 이전 버전을 덮어 설치하지 마세요.
+3.7.2부터 3.7.6까지의 설정은 불러올 수 있지만 이전 계획은 B5.plan-version으로 거부됩니다. 재점검하거나 경로가 달라지면 새 계획을 만들고 다시 승인하세요. 기존 설정과 백업을 따로 보관하고 설치 후 적용 결과와 백업을 대조하세요. 설치를 되돌릴 때 K에서 아래 명령의 거래 번호를 실제 값으로 바꾸세요. 최근 거래부터 미리보기 결과를 확인한 뒤 안전할 때만 --dry-run을 빼세요. 충돌 시 보존하고 멈추세요. E22.journal-unreadable이면 해당 파일을 제자리에 둔 채 원래 내용으로 되돌리거나 읽을 수 있게 고친 뒤 다시 실행하세요. 이전 버전을 덮어 설치하지 마세요.
 
-Import 3.7.2, 3.7.3, 3.7.4 or 3.7.5 settings but recreate old plans rejected with B5.plan-version. Replan and approve again after a refresh or path change. Preserve settings and backups, then compare installed files and backups. In K substitute the actual transaction ID, newest first. Review the preview and omit --dry-run only for safe recovery. Preserve conflicts and stop. For E22.journal-unreadable restore the verified original or make the journal readable, keeping the file in place, then run the command again. Avoid direct downgrades.
+Import settings of 3.7.2 through 3.7.6 but recreate old plans rejected with B5.plan-version. Replan and approve again after a refresh or path change. Preserve settings and backups, then compare installed files and backups. In K substitute the actual transaction ID, newest first. Review the preview and omit --dry-run only for safe recovery. Preserve conflicts and stop. For E22.journal-unreadable restore the verified original or make the journal readable, keeping the file in place, then run the command again. Avoid direct downgrades.
 
 ```powershell
 node tools/cli.mjs rollback --orca-home "$env:USERPROFILE\.orca" --mode-id gm3 --tx "<txId>" --dry-run
 ```
 
 ## 변경점과 한계 · Changes and limitations
+
+### 3.7.7 변경 · New in 3.7.7
+
+- 함께 진행할 작업: 이미 카드를 진행 중인 회사에 카드를 더 맡길지를 남은 사용량으로 정합니다. 1단계는 75%, 2단계(기본값)는 50%, 3단계는 25% 이상 남았을 때만 새 카드를 더합니다. 5시간과 주간 사용량 중 더 많이 쓴 쪽을 기준으로 하며, 두 값이 모두 없으면 한도 오류가 날 때까지 허용합니다. 카드 개수 제한은 없고 진행 중인 작업은 멈추지 않습니다. 원하는 단계를 조율 세션에 말하면 재설치 없이 바뀝니다. 단계는 세션 기록 폴더마다 따로 저장되고 새 폴더는 2단계로 시작합니다.
+- 진행 지침: 이용자가 승인한 필수 한도만 작업을 막습니다. 에이전트가 한도를 더하거나 조이려면 먼저 물어야 합니다. 같은 갈래의 카드가 두 번째로 중단되면 다시 설계하기 전에 범위를 줄일지 묻습니다. 작업 지시서는 이용자 결정, 더한 제한, 푼 제한을 적은 세 줄로 시작합니다. 답변 언어는 이용자의 지침을 따르고 지침이 없으면 대화 언어를 씁니다.
+- gm3 배정: Orca 응답에서 알려진 항목의 이름 표기나 위치가 바뀌어도 읽습니다. 두 값이 서로 다르면 지금처럼 멈춥니다. 응답을 쓸 수 없으면 어느 명령의 어느 항목이 문제인지 알려 주며 값, 번호, 사용자 경로는 표시하지 않습니다.
+- gm3 배정: 멈추면 실행 문제인지 검수 판정인지, 작업자가 시작됐는지, 다음에 할 안전한 일과 재개할 기록 위치를 함께 알려 줍니다. GM3.runtime과 GM3.live-disabled는 이전의 짧은 문구를 그대로 씁니다.
+- 마법사 3단계와 4단계: 칸에서 모델을 바꾸면 바로 저장합니다. 새 모델이 지금 강도를 지원하지 않으면 아직 저장되지 않았다고 알리고 강도를 고르게 합니다. 회사를 바꿀 때 자동으로 넣는 모델은 작은 작업에 가벼운 모델, 큰 작업에 강한 모델입니다. 자동 백업과 같은 값을 다시 골라도 자동 상태를 유지합니다. 2D 보정 담당과 백업의 회사가 겹치면 이유와 고를 수 있는 회사를 보여 줍니다.
+- 마법사 5단계: 공식 스킬 83개와 시스템 스킬 5개에 언제 쓰는지 한글과 영어 한 문장으로 설명합니다. 같은 이름을 두 번 적지 않고, 항목을 바꾸거나 검색할 때 키보드 위치가 유지됩니다. 개인 스킬 우선 설정은 목록 위의 별도 체크박스입니다. 개인 스킬의 설명은 번역하지 않고 원문을 보여 줍니다.
+- 표시 수정: 추가 트랙이 안내서에 두 번 나오던 문제, 스킬 설명에 따옴표와 주석이 함께 나오던 문제, 빠진 스킬이 없는데도 목록이 잘렸다고 경고하던 문제, 이름이 다른 폴더로 연결된 시스템 스킬이 개인 스킬로 나오던 문제를 고쳤습니다. 홈 기호로 시작하는 추가 스킬 폴더 경로에 ..가 있으면 거부합니다.
+- 3.7.6에서 올리면 시작 스킬의 설명 문장도 바뀌므로 설치 계획에 그 파일의 백업과 교체가 나옵니다. 저장된 선택은 그대로 유지됩니다.
+- Parallel cards: when a provider already runs a card, its remaining usage decides whether it takes another. Level 1 needs at least 75% left, level 2 (default) 50% and level 3 25%. The higher of the 5-hour and weekly usage counts. When neither is reported, cards are allowed until a quota error. There is no cap on the number of cards, and running work is never stopped. Tell the coordinator session which level you want. No reinstall is needed. Each session record folder keeps its own level, and a new one starts at level 2.
+- Coordination rules: only hard limits that you approved can block work. An agent that wants to add or tighten a limit must ask first. When cards of the same line stop for the second time, you are asked whether to cut the scope before a redesign. Each task spec opens with three lines for your decision, added limits and lifted limits. Replies follow your language instructions, or the language of the conversation when there are none.
+- gm3 dispatch: Orca answers are still read when a known field changes its spelling or moves to another known place. Two values that disagree still stop it. When an answer cannot be used, the command and the field are named without showing values, ids or user paths.
+- gm3 dispatch: a stop now tells you whether it is a runtime problem or a review decision, whether a worker started, the next safe step and the record to resume from. GM3.runtime and GM3.live-disabled keep their earlier short message.
+- Wizard steps 3 and 4: changing the model of a cell saves it at once. If the new model does not support the current effort, the wizard says that nothing is saved yet and asks for an effort. After a provider change, automatic picks give lighter models to small tasks and stronger ones to large tasks. Picking the value a backup already gets automatically keeps it automatic. If the 2D correction and its backup name the same provider, the page explains why and lists the providers you can pick.
+- Wizard step 5: 83 official and 5 system skills have one sentence in Korean and English on when to use them. Names are no longer repeated, and the keyboard position is kept while you switch items or search. The priority of personal skills is a separate checkbox above the list. Descriptions of personal skills are shown in their original language.
+- Display fixes: extra tracks no longer appear twice in the guide, skill descriptions no longer show quotes and comments, the list is reported as cut only when a skill is really left out, and a system skill linked to a folder with another name is no longer listed as personal. An extra skill folder path that starts with the home sign and contains .. is refused.
+- Updating from 3.7.6 also changes the description line of the entry skill, so the install plan lists a backup and a replacement of that file. Your stored choices are kept.
 
 ### 3.7.6 변경 · New in 3.7.6
 
@@ -399,7 +418,8 @@ Unregistered model providers have deterministic ordering. Most regression and va
 
 ## 버전 이력 · History
 
-- **v3.7.6 (현재)** 처음 설치 확인, 모델 직접 선택, 절약형 Haiku 우선 / Setup checks, explicit model choices, Haiku-first economy
+- **v3.7.7 (현재)** 사용량 기준 병렬 작업, Orca 응답 읽기 보강, 마법사 모델·백업·스킬 화면 개선 / Usage-based parallel cards, sturdier Orca reads, clearer model, backup and skill steps
+- **v3.7.6**: 처음 설치 확인, 모델 직접 선택, 절약형 Haiku 우선 / Setup checks, explicit model choices, Haiku-first economy
 - **v3.7.5**: ZIP 팩 업데이트, 한글 안내, Orca 1.4.318 배정 수정 / ZIP pack updates, Korean texts, Orca 1.4.318 dispatch fixes
 - **v3.7.4**: Orca 1.4.315 배정 형식 호환, Claude Sonnet·Opus 5.6 / Orca 1.4.315 dispatch format, Claude Sonnet and Opus 5.6
 - **v3.7.3**: 계정 전환, 승인, 검수·백업 편집, 배정 연속성 / Account conversion, approvals, reviewer and backup edits, continuity

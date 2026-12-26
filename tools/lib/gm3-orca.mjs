@@ -1,6 +1,6 @@
 // Pure Orca 1.4.315 compatibility, normalization, and safety helpers (DESIGN.md R5). No I/O.
 import { canonical, sha256 } from './canonical-json.mjs';
-import { workerKey, normRole } from './runtime.mjs';
+import { workerKey, normRole, validInstant, instantKey, cmpInstant } from './runtime.mjs';
 
 export const FILTERS = ['active', 'reclaimable', 'retained', 'release_pending', 'release_unknown'];
 export const PERSISTENT_HOLDS = new Set(['ambiguous-effects', 'fresh-delivery', 'not-dispatch']);
@@ -34,10 +34,11 @@ export function diag(code) {
   return null;
 }
 
-export function fail(reason, detail) {
+export function fail(reason, detail, at) {
   const err = new Error(reason);
   const d = diag(detail);
   if (d) err.detail = d;
+  if (at) err.at = at;
   return err;
 }
 
@@ -60,17 +61,169 @@ function noErr(obj) {
   return !has(obj, 'error') || obj.error === undefined || obj.error === null || obj.error === false;
 }
 
-export function envelopeOk(envelope) {
-  if (!isObj(envelope) || envelope.ok !== true || !noErr(envelope)) return false;
-  if (!noFlag(envelope, 'partial') || !noFlag(envelope, 'truncated')) return false;
-  const meta = envelope._meta;
-  if (meta !== undefined && meta !== null) {
-    if (!isObj(meta) || !noFlag(meta, 'partial') || !noFlag(meta, 'truncated')) return false;
+// Path of the first envelope field that forbids reading the result, or null. Unknown extra fields are ignored.
+export function envelopeIssue(envelope) {
+  if (!isObj(envelope)) return 'envelope';
+  if (!noErr(envelope)) return 'error';
+  if (envelope.ok !== true) return 'ok';
+  const meta = envelope._meta, r = envelope.result;
+  if (meta !== undefined && meta !== null && !isObj(meta)) return '_meta';
+  if (!isObj(r)) return 'result';
+  if (!noErr(r)) return 'result.error';
+  for (const [at, node] of [['', envelope], ['_meta.', meta], ['result.', r]]) {
+    for (const flag of ['partial', 'truncated']) if (!noFlag(node, flag)) return at + flag;
   }
-  const r = envelope.result;
-  if (!isObj(r) || !noErr(r)) return false;
-  if (!noFlag(r, 'partial') || !noFlag(r, 'truncated')) return false;
-  return true;
+  return null;
+}
+export const envelopeOk = (envelope) => envelopeIssue(envelope) === null;
+
+// ---------- v3.7.7: the single Orca response layer ----------
+// canon() returns a copy in which every known field has its canonical name and place. A field may arrive in camelCase or snake_case, and the
+// Run or the paging may sit in another known place. Two spellings that disagree are a contradiction: list readers stop, shows and receipts
+// become a conflict. Unknown fields stay in the copy and are never judged.
+const IDS = ['runId', 'taskId', 'dispatchId'];
+const PAGING = ['hasMore', 'nextCursor'];
+const RESOURCE = { names: ['ownerDispatchId', 'originDispatchId', 'terminalHandle', 'ownershipState', 'releaseState', 'terminalState', 'priorOwnerDispatchIds'] };
+const WHO = [...IDS, 'followUpOf', 'conversationId', 'cardId'];
+const LIST = { names: ['runId', ...PAGING, 'totalCount', 'legacyReadOnly'], in: { page: { names: PAGING } } };
+const NAMES = {
+  'task-list': { ...LIST, in: { ...LIST.in, tasks: { names: ['runId', 'dispatchId', 'parentId'] } } },
+  'task-list-full': { ...LIST, in: { ...LIST.in, tasks: { names: ['run_id', 'task_title', 'display_name', 'dispatch_id', 'assignee_handle', 'parent_id'] } } },
+  'worker-list': { ...LIST, in: { ...LIST.in, workers: {
+    names: [...IDS, 'workerState', 'dispatchStatus', 'agentTerminalHandle', 'terminalState', 'cardId'],
+    in: { resource: RESOURCE, projection: { names: IDS, in: { parent: { names: ['taskId'] } } } } } } },
+  'worker-show': { names: [...WHO, 'terminalResource', 'handedOnTo'], in: {
+    dispatch: { names: [...WHO, 'assigneeHandle'] },
+    worker: { names: [...WHO, 'agentTerminalHandle', 'startOptions'] },
+    projection: { names: [...WHO], in: { resource: RESOURCE } },
+    terminalResource: RESOURCE, observation: { names: ['exactWorker'] } } },
+  // run_id alone never binds a receipt (3.7.3 rule), so the Run is left to bindRun().
+  receipt: { names: ['taskId', 'dispatchId', 'followUpOf'], in: { mutation: { names: ['requestId'] } } },
+};
+const NOTES = new WeakMap();
+const otherCase = (k) => (k.includes('_') ? k.replace(/_([a-z])/g, (m, c) => c.toUpperCase()) : k.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()));
+const same = (a, b) => a === b || (a !== null && b !== null && typeof a === 'object' && typeof b === 'object' && canonical(a) === canonical(b));
+
+function fold(node, spec, at, bad) {
+  if (Array.isArray(node)) return node.map((x) => fold(x, spec, at + '[]', bad));
+  if (!isObj(node)) return node;
+  const out = { ...node };
+  for (const name of spec.names) {
+    const alias = otherCase(name);
+    if (alias === name || !has(node, alias) || node[alias] === undefined) continue;
+    if (!has(node, name) || node[name] === undefined) out[name] = node[alias];
+    // A null alias is no evidence, except for paging, where null and a cursor mean different things.
+    else if (!same(node[name], node[alias]) && (node[alias] !== null || PAGING.includes(name))) bad.push(at + '.' + name);
+  }
+  for (const [key, child] of Object.entries(spec.in ?? {})) if (has(out, key)) out[key] = fold(out[key], child, at + '.' + key, bad);
+  return out;
+}
+
+export function canon(kind, r) {
+  const known = isObj(r) ? NOTES.get(r) : null;
+  if (!isObj(r) || known?.kind === kind) return r;
+  const bad = [...(known?.bad ?? [])], out = fold(r, NAMES[kind], 'result', bad);
+  let paging = has(out, 'page') ? 'page' : 'none';
+  if (kind === 'worker-list' && paging === 'none' && has(out, 'counts') && has(out, 'hasMore')) {
+    paging = 'top';
+    out.page = { limit: out.limit, total: out.total ?? out.totalCount, hasMore: out.hasMore, nextCursor: out.nextCursor };
+  }
+  if (kind.startsWith('task-list') && !has(out, 'runId') && isObj(out.scope) && nonEmptyStr(out.scope.run)) out.runId = out.scope.run;
+  if (kind === 'worker-show' && isObj(out.dispatch) && out.dispatch.runId === undefined && nonEmptyStr(out.runId)) out.dispatch.runId = out.runId;
+  NOTES.set(out, { kind, bad, paging });
+  return out;
+}
+export const contradicted = (r) => (NOTES.get(r)?.bad.length ?? 0) > 0;
+function refuse(r) {
+  const at = NOTES.get(r)?.bad[0];
+  if (at) throw fail('WAIT.incomplete', /\.run_?id$/i.test(at) ? 'run-mismatch' : 'format-mixed', at);
+}
+/** The form this Orca answers in, read from the answer itself. No Orca version number is consulted. One inspection must stay in one form. */
+export function contractOf(r) {
+  const c = canon('worker-list', r);
+  if (!has(c, 'page') && !has(c, 'counts') && !has(c, 'scope')) return 'LEGACY';
+  return ['NEW', has(c, 'scope') ? 'scope' : 'runId', NOTES.get(c).paging].join(':');
+}
+
+// ---------- v3.7.7: which command and which field stopped the read ----------
+// Built only from the constants below, JSON type names and an Orca error code. Never a value, an id, a path on disk or an unknown field name.
+const COMMAND = {
+  'task-list': 'orchestration task-list --json', 'task-list-full': 'orchestration task-list --json --full',
+  'worker-list': 'orchestration worker-list --json --full', 'worker-show': 'orchestration worker-show --json --full',
+  'worker-start': 'orchestration worker-start --json --full', send: 'orchestration send --json --full',
+};
+const SHAPES = {
+  'task-list': 'runId:string tasks:array tasks[].id:string tasks[].title:string tasks[].status:string',
+  'task-list-full': 'runId:string legacyReadOnly:boolean count:number tasks:array tasks[].id:string tasks[].run_id:string tasks[].task_title:string tasks[].status:string',
+  'worker-list': 'page:object page.limit:number page.total:number page.hasMore:boolean page.nextCursor:string|null counts:object workers:array ' +
+    ['dispatchId', 'taskId', 'runId', 'terminalState', 'agentTerminalHandle', 'resource.ownerDispatchId', 'resource.terminalHandle',
+      'projection.runId', 'projection.dispatchId', 'projection.taskId'].map((k) => 'workers[].' + k + ':string').join(' '),
+  'worker-show': 'dispatch:object dispatch.id:string dispatch.runId:string dispatch.taskId:string dispatch.status:string dispatch.assigneeHandle:string dispatch.followUpOf:string|null ' +
+    'worker:object worker.dispatchId:string worker.state:string worker.agentTerminalHandle:string worker.startOptions:object worker.startOptions.mode.mode:string ' +
+    'projection:object projection.runId:string projection.dispatchId:string projection.taskId:string projection.stage.dispatch:string projection.stage.worker:string projection.stage.detail:string ' +
+    'projection.outcome:string projection.liveness.verdict:string projection.resource.id:string projection.resource.state:string projection.resource.releaseState:string projection.resource.terminalState:string ' +
+    'terminalResource:object terminalResource.id:string terminalResource.ownerDispatchId:string terminalResource.terminalHandle:string terminalResource.ownershipState:string terminalResource.releaseState:string ' +
+    'observation:object observation.status:string observation.exactWorker:boolean',
+  receipt: 'state:string runId:string taskId:string dispatchId:string launch.effective.model:string launch.effective.effort:string effects:array',
+};
+const PLACES = {
+  'worker-list': { 'run-missing': 'scope.run', 'run-mismatch': 'scope.run', 'run-scope': 'scope.source', 'page-limit': 'page', counts: 'counts', cursor: 'page.nextCursor', truncated: 'page.hasMore', 'worker-row': 'workers[]' },
+  'task-list': { 'run-missing': 'runId', 'run-mismatch': 'runId', 'run-scope': 'scope.source', 'task-page': '' },
+  'task-list-full': { 'run-missing': 'runId', 'run-mismatch': 'runId', 'run-scope': 'scope.source', 'task-page': '', 'task-full': '', 'task-title': 'tasks[].task_title' },
+  'worker-show': { 'run-missing': 'dispatch.runId', 'run-mismatch': 'dispatch.runId', 'show-shape': '' },
+  receipt: { 'run-missing': 'runId', 'run-mismatch': 'runId', 'receipt-shape': '' },
+};
+const jsonType = (x) => (x === null ? 'null' : Array.isArray(x) ? 'array' : typeof x);
+const under = (at) => (at ? 'result.' + at : 'result');
+
+function inspect(kind, r) {
+  for (const item of SHAPES[kind].split(' ')) {
+    const cut = item.lastIndexOf(':'), expected = item.slice(cut + 1);
+    let nodes = [r], at = '';
+    for (const key of item.slice(0, cut).split('.')) {
+      const name = key.replace('[]', ''), next = [];
+      at += (at ? '.' : '') + name;
+      for (const n of nodes) {
+        if (!has(n, name) || n[name] === undefined) return { path: under(at), issue: 'missing', expected: at === item.slice(0, cut) ? expected : 'object' };
+        if (key !== name && Array.isArray(n[name])) next.push(...n[name]);
+        else next.push(n[name]);
+      }
+      if (key !== name) at += '[]';
+      nodes = next;
+    }
+    const odd = nodes.find((x) => !expected.split('|').includes(jsonType(x)));
+    if (odd !== undefined) return { path: under(at), issue: 'type', expected, found: jsonType(odd) };
+  }
+  return null;
+}
+/** Describe why one Orca answer was not usable: {command, path, issue, expected?, found?} or null when the answer itself is fine. */
+export function explain(command, r, error = null) {
+  const kind = SHAPES[command] ? command : 'receipt', c = canon(kind, r), base = { command: COMMAND[command] };
+  if (!isObj(c)) return { ...base, path: 'result', issue: 'type', expected: 'object', found: jsonType(c) };
+  const bad = NOTES.get(c).bad[0];
+  if (bad) return { ...base, path: bad, issue: 'contradiction' };
+  const old = kind === 'worker-list' ? contractOf(c) === 'LEGACY'
+    : kind === 'worker-show' ? !['projection', 'terminalResource', 'observation'].some((k) => has(c, k)) : kind === 'receipt' && !has(c, 'state');
+  const found = old ? null : inspect(kind, c);
+  if (found) return { ...base, ...found };
+  if (error?.at) return { ...base, path: error.at, issue: 'value' };
+  if (error?.detail === 'format-mixed') return { ...base, path: 'result', issue: 'form-changed' };
+  const place = PLACES[kind][error?.detail];
+  return place === undefined ? null : { ...base, path: under(place), issue: 'value' };
+}
+export function reading(command, r, fn) {
+  try { return fn(); } catch (error) {
+    if (!error.response) {
+      const response = explain(command, r, error);
+      if (response) error.response = response;
+    }
+    throw error;
+  }
+}
+/** An answer that is not a readable Orca envelope, or a command that ended without one. Only a plain Orca error code is copied. */
+export function unreadable(error, command, issue, { path = 'envelope', code = null } = {}) {
+  error.response ??= { command: COMMAND[command] ?? 'orchestration', path, issue, ...(typeof code === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(code) ? { code } : {}) };
+  return error;
 }
 
 export function bindRun(kind, format, r, expectedRun) {
@@ -78,6 +231,11 @@ export function bindRun(kind, format, r, expectedRun) {
   if (kind === 'message') return null;
   if (kind === 'worker-list') {
     if (format === 'NEW') {
+      // Without a scope the answer must name the Run itself. A scope that is present always has to pass every check below.
+      if (!has(r, 'scope') && nonEmptyStr(r.runId)) {
+        if (r.runId !== expectedRun) throw fail('WAIT.incomplete', 'run-mismatch', 'result.runId');
+        return expectedRun;
+      }
       if (!isObj(r.scope)) throw fail('WAIT.incomplete', 'format-mixed');
       if (r.scope.source !== 'flag') throw fail('WAIT.incomplete', 'run-scope');
       if (!nonEmptyStr(r.scope.run)) throw fail('WAIT.incomplete', 'run-missing');
@@ -135,9 +293,11 @@ export function bindRun(kind, format, r, expectedRun) {
 
 export function classifyList(r, expectedRun) {
   if (!isObj(r)) throw fail('WAIT.incomplete', 'format-mixed');
+  r = canon('worker-list', r);
+  refuse(r);
   const hs = has(r, 'scope'), hp = has(r, 'page'), hc = has(r, 'counts');
-  if (hs && hp && hc) {
-    if (!isObj(r.scope) || !isObj(r.page) || !isObj(r.counts)) throw fail('WAIT.incomplete', 'format-mixed');
+  if ((hs || nonEmptyStr(r.runId)) && hp && hc) {
+    if ((hs && !isObj(r.scope)) || !isObj(r.page) || !isObj(r.counts)) throw fail('WAIT.incomplete', 'format-mixed');
     bindRun('worker-list', 'NEW', r, expectedRun);
     if (has(r, 'nextCursor') && r.nextCursor !== r.page.nextCursor) throw fail('WAIT.incomplete', 'format-mixed');
     if (has(r, 'hasMore') && r.hasMore !== r.page.hasMore) throw fail('WAIT.incomplete', 'format-mixed');
@@ -154,6 +314,7 @@ export function classifyList(r, expectedRun) {
 }
 
 export function classifyShow(r) {
+  r = canon('worker-show', r);
   if (!isObj(r) || !isObj(r.dispatch)) throw fail('WAIT.incomplete', 'show-shape');
   const d = r.dispatch;
   const newClue = has(d, 'id') || has(r, 'projection') || has(r, 'terminalResource') ||
@@ -178,7 +339,7 @@ export function classifyShow(r) {
   throw fail('WAIT.incomplete', 'show-shape');
 }
 
-const LEGACY_TOP_FORBIDDEN_IN_NEW = ['handle', 'assigneeHandle', 'agentTerminalHandle', 'provider', 'receiptModel', 'receiptEffort', 'requestId'];
+const LEGACY_TOP_FORBIDDEN_IN_NEW = ['handle', 'assigneeHandle', 'agentTerminalHandle', 'receiptModel', 'receiptEffort', 'requestId'];
 const NEW_CLUES_FORBIDDEN_IN_LEGACY = ['message', 'launch', 'effects', 'mutation', 'run', 'delivery'];
 
 export function classifyReceipt(r) {
@@ -204,6 +365,8 @@ export function classifyReceipt(r) {
 
 export function taskListIntact(r, run, { full = false } = {}) {
   if (!isObj(r) || !Array.isArray(r.tasks)) throw fail('WAIT.incomplete', full ? 'task-full' : 'task-page');
+  r = canon(full ? 'task-list-full' : 'task-list', r);
+  refuse(r);
   bindRun('task-list', full ? 'NEW' : 'LEGACY', r, run);
   const len = r.tasks.length;
   if (full) {
@@ -229,6 +392,7 @@ export function taskListIntact(r, run, { full = false } = {}) {
 }
 
 export function briefTaskRows(r, run, { includeAssignee = true } = {}) {
+  r = canon('task-list', r);
   taskListIntact(r, run, { full: false });
   const map = new Map(), dispatchIds = new Set();
   for (const t of r.tasks) {
@@ -237,7 +401,7 @@ export function briefTaskRows(r, run, { includeAssignee = true } = {}) {
     }
     if ((has(t, 'runId') && t.runId !== undefined && t.runId !== run) ||
         (has(t, 'run_id') && t.run_id !== undefined && t.run_id !== run)) {
-      throw fail('WAIT.task-row', 'run-mismatch');
+      throw fail('WAIT.task-row', 'run-mismatch', 'result.tasks[].runId');
     }
     if (t.dispatchId != null) {
       if (!id(t.dispatchId) || dispatchIds.has(t.dispatchId)) throw fail('WAIT.duplicate-dispatch');
@@ -251,6 +415,8 @@ export function briefTaskRows(r, run, { includeAssignee = true } = {}) {
 }
 
 export function taskRows(briefResult, fullResult, run) {
+  briefResult = canon('task-list', briefResult);
+  fullResult = canon('task-list-full', fullResult);
   const briefMap = briefTaskRows(briefResult, run, { includeAssignee: true });
   taskListIntact(fullResult, run, { full: true });
   const fullMap = new Map();
@@ -259,7 +425,7 @@ export function taskRows(briefResult, fullResult, run) {
       throw fail('WAIT.incomplete', 'task-full');
     }
     if (!nonEmptyStr(t.run_id) || t.run_id !== run) {
-      throw fail('WAIT.incomplete', t.run_id != null ? 'run-mismatch' : 'task-full');
+      throw fail('WAIT.incomplete', t.run_id != null ? 'run-mismatch' : 'task-full', 'result.tasks[].run_id');
     }
     if (!nonEmptyStr(t.task_title)) throw fail('WAIT.incomplete', 'task-title');
     if (has(t, 'display_name') && t.display_name !== null && t.display_name !== undefined && typeof t.display_name !== 'string') {
@@ -333,6 +499,7 @@ export function taskRows(briefResult, fullResult, run) {
 }
 
 export function workerPage(r, { run, state, pageIndex = 0, prevTotal, prevCount = 0, cursors = new Set(), beforeTasks = null, seenDispatches = null } = {}) {
+  r = canon('worker-list', r);
   const fmt = classifyList(r, run);
   if (fmt !== 'NEW') throw fail('WAIT.incomplete', 'format-mixed');
   const { page, counts, workers } = r;
@@ -346,8 +513,8 @@ export function workerPage(r, { run, state, pageIndex = 0, prevTotal, prevCount 
       throw fail('WAIT.incomplete', 'cursor');
     }
   }
-  for (const v of Object.values(counts)) {
-    if (!nonNegInt(v)) throw fail('WAIT.incomplete', 'counts');
+  for (const s of [...FILTERS, 'released']) {
+    if (has(counts, s) && !nonNegInt(counts[s])) throw fail('WAIT.incomplete', 'counts');
   }
   if (has(counts, state)) {
     if (counts[state] !== page.total) throw fail('WAIT.incomplete', 'counts');
@@ -390,6 +557,7 @@ export function workerPage(r, { run, state, pageIndex = 0, prevTotal, prevCount 
 }
 
 export function showInput(r, { expectedRun = null, expectedDispatch = null } = {}) {
+  r = canon('worker-show', r);
   if (classifyShow(r) !== 'NEW') throw fail('WAIT.incomplete', 'show-shape');
   const d = r.dispatch, w = r.worker, p = r.projection, tr = r.terminalResource, ob = r.observation;
   if (!id(d.id) || !id(w.dispatchId) || !id(p.dispatchId) || !id(tr.ownerDispatchId) ||
@@ -401,7 +569,7 @@ export function showInput(r, { expectedRun = null, expectedDispatch = null } = {
   }
   if (d.followUpOf !== null && !id(d.followUpOf)) throw fail('WAIT.incomplete', 'show-shape');
 
-  let conflict = false;
+  let conflict = contradicted(r);
 
   // Dispatch IDs
   const dispVals = [
@@ -579,9 +747,10 @@ export function showInput(r, { expectedRun = null, expectedDispatch = null } = {
 }
 
 export function launchInput(r, { expectedRun = null, operation = 'start', parent = null } = {}) {
+  r = canon('receipt', r);
   const cls = classifyReceipt(r);
   if (cls.format === 'LEGACY') {
-    return { format: 'LEGACY', kind: cls.kind, input: r, conflict: false, hold: null, handleHint: null, effectIds: [], seen: {} };
+    return { format: 'LEGACY', kind: cls.kind, input: r, conflict: contradicted(r), hold: null, handleHint: null, effectIds: [], seen: {} };
   }
   if (cls.kind === 'message') {
     const hold = operation === 'followup' ? 'not-dispatch' : null;
@@ -617,13 +786,16 @@ export function launchInput(r, { expectedRun = null, operation = 'start', parent
     followUpOf = r.followUpOf;
   }
 
-  let conflict = false;
+  let conflict = contradicted(r);
   const reqL = isObj(r.launch?.requested) ? r.launch.requested : null;
   const effL = isObj(r.launch?.effective) ? r.launch.effective : null;
   if (reqL?.agent != null && effL?.agent != null && reqL.agent !== effL.agent) conflict = true;
   if (reqL?.model != null && effL?.model != null && reqL.model !== effL.model) conflict = true;
   if (reqL?.effort != null && effL?.effort != null && reqL.effort !== effL.effort) conflict = true;
   const provider = [effL?.agent, reqL?.agent].find((v) => nonEmptyStr(v)) ?? undefined;
+  // Extra provider metadata is allowed next to the launch record, but it may not name another agent.
+  const extraProvider = isObj(r.provider) ? r.provider.id : r.provider;
+  if (extraProvider != null && provider !== undefined && extraProvider !== provider) conflict = true;
   const receiptModel = nonEmptyStr(effL?.model) ? effL.model : undefined;
   const receiptEffort = nonEmptyStr(effL?.effort) ? effL.effort : undefined;
 
@@ -881,6 +1053,112 @@ export function startRecord(e, intent, { ck = null, validateCk = null } = {}) {
     if (errs.length) return { error: 'GM3.checkpoint-shape', errors: errs };
   }
   return { checkpointStart, requestIdSource };
+}
+
+// ---------- v3.7.7: one stop summary ----------
+const HALTED = new Set(['WAIT', 'BLOCK', 'STOP', 'unknown', 'unverified-paused', 'mismatch-stop', 'proven-not-launched']);
+const GATE_REASONS = new Set(['gate', 'verdict', 'prior-gates', 'stale', 'judge', 'qa', 'reviewer', 'phase'].map((x) => 'GM3.' + x));
+const SAID = {
+  'runtime-block': '호환·실행 문제로 멈춤(검수 판정 아님)', 'review-stop': '설계·검수 판정으로 멈춤(실행 오류 아님)',
+  no: '작업자 시작 안 됨(0명)', unknown: '작업자 시작 여부 미확인',
+  check: '다음: 같은 요청으로 check(작업을 보내지 않음)', reconcile: '다음: 같은 요청으로 reconcile(작업을 보내지 않음)',
+  'user-decision': '다음: 이용자 결정 필요(다시 보내지 않음)',
+};
+/** A STOP recorded on the card itself: its state, its last verdict, or the last tier's used-up core fixes. */
+export function reviewStop(ck) {
+  const tier = ck?.tier?.value, last = ck?.verdicts?.at?.(-1);
+  if (last?.verdict === 'STOP') return 'verdict';
+  if (ck?.attempts?.fixCore?.[tier] >= 2) return tier + ' 2/2';
+  return ck?.state === 'stopped' ? 'state' : null;
+}
+function workerOf(event, read) {
+  if (!read) return { started: 'unknown', dispatchId: null };
+  if (!event || ['prepared', 'proven-not-launched'].includes(event.status)) return { started: 'no', dispatchId: null };
+  const found = [event.dispatchId, event.observation?.dispatchId, event.seen?.dispatchId].find(id) ?? null;
+  return { started: found ? 'yes' : 'unknown', dispatchId: found };
+}
+/**
+ * Why GM3 stopped, for the user: kind (runtime problem or review decision), worker (started or not), next (never a resend) and resume (which record).
+ * out: a GM3 answer, or {status:'STOP'} for a review STOP without an operator call. Returns null when out is not a stop.
+ * context: event = this intent's last journal event, read = the journal was read, launchCalls = launch calls made by this request, ck, resume.
+ */
+export function haltSummary(out, { event = null, read = false, launchCalls = 0, ck = null, resume = null, verb = null } = {}) {
+  if (!isObj(out) || !HALTED.has(out.status)) return null;
+  const stop = reviewStop(ck), decided = out.status === 'BLOCK' && !out.response &&
+    (GATE_REASONS.has(out.reason) || (stop !== null && ['GM3.writer', 'GM3.state'].includes(out.reason)));
+  const kind = out.status === 'STOP' || decided ? 'review-stop' : 'runtime-block';
+  const worker = { launchCalls, ...workerOf(event, read) };
+  const drift = out.response && !['value', 'exit', 'no-answer'].includes(out.response.issue);
+  let action = 'user-decision';
+  if (kind === 'runtime-block' && !drift && !['mismatch-stop', 'proven-not-launched'].includes(out.status) && !PERSISTENT_HOLDS.has(out.detail)) {
+    if (out.reason === 'GM3.commit-required') action = verb === 'reconcile' ? 'user-decision' : 'reconcile';
+    else if (out.status !== 'BLOCK' || out.reason === 'GM3.transport') action = worker.started === 'no' ? 'check' : 'reconcile';
+  }
+  const text = [SAID[kind], worker.started === 'yes' ? '작업자 시작됨(' + worker.dispatchId + ')' : SAID[worker.started], SAID[action],
+    resume ? '재개 위치: ' + resume.checkpoint : '재개 위치: 요청 파일의 기록 폴더를 읽지 못함'].join('. ') + '.';
+  return { kind, ...(kind === 'review-stop' && stop ? { stop } : {}), worker, next: { action, resend: false }, resume, text };
+}
+
+// ---------- v3.7.7: optional progress notes from a delegated coordinator to a waiting item ----------
+// Pure and event driven. A note exists only for a real change and only when the waiting item asked for it (replyTo). Nothing here sends, waits,
+// starts work or moves ownership, and a note has no field that could ask for any of these.
+const PROGRESS = { resumed: 'active', split: 'active', gate_passed: 'active', decision_requested: 'owner-decision', stopped: null, completed: 'idle' };
+const ONLY = { split: 'children', gate_passed: 'gate', decision_requested: 'ref', stopped: 'decision' };
+const NOTE_KEYS = ['event', 'runId', 'cardId', 'coordinator', 'replyTo', 'at', 'checkpoint', 'children', 'gate', 'ref', 'decision'];
+const CARD = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,47}$/, REF = /^[A-Za-z0-9_][A-Za-z0-9_:-]{0,159}$/;
+const RECORD = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.checkpoint\.json$/;
+const FIELD = {
+  event: (x) => has(PROGRESS, x), runId: (x) => id(x) && x.startsWith('run_'), cardId: (x) => typeof x === 'string' && CARD.test(x),
+  coordinator: (x) => typeof x === 'string' && REF.test(x), replyTo: (x) => typeof x === 'string' && REF.test(x), at: validInstant,
+  checkpoint: (x) => typeof x === 'string' && x.length <= 240 && RECORD.test(x), gate: (x) => typeof x === 'string' && /^[a-z][a-z_]{0,47}$/.test(x),
+  ref: (x) => typeof x === 'string' && REF.test(x), decision: (x) => typeof x === 'boolean',
+  children: (x) => Array.isArray(x) && x.length >= 2 && x.length <= 8 && x.every((c) => typeof c === 'string' && CARD.test(c)) && new Set(x).size === x.length,
+};
+const progress = (ok, why) => { if (!ok) throw fail('GM3.progress-' + why); };
+function noteBody(input) {
+  progress(isObj(input) && Object.keys(input).every((k) => NOTE_KEYS.includes(k)), 'field');
+  const want = ['event', 'runId', 'cardId', 'coordinator', 'replyTo', 'at', 'checkpoint', ONLY[input.event]].filter(Boolean);
+  progress(Object.keys(input).length === want.length && want.every((k) => has(input, k) && FIELD[k](input[k])), 'field');
+  progress(!input.children?.includes(input.cardId), 'field');
+  return Object.fromEntries(want.map((k) => [k, Array.isArray(input[k]) ? [...input[k]] : input[k]]));
+}
+const stateOf = (b) => PROGRESS[b.event] ?? (b.decision ? 'owner-decision' : 'idle');
+const sealed = (body, sequence) => ({ kind: 'gmmp-progress', version: 1, sequence, state: stateOf(body), ...body });
+export function validProgress(note) {
+  try {
+    const { kind, version, sequence, state, ...body } = note;
+    return Number.isSafeInteger(sequence) && sequence >= 1 && canonical(sealed(noteBody(body), sequence)) === canonical(note);
+  } catch { return false; }
+}
+const chain = (n) => canonical([n.runId, n.cardId, n.coordinator, n.replyTo]);
+/** Next note after prev, or null when there is nothing to report: nobody asked, or nothing changed. */
+export function progressNote(input, prev = null) {
+  if (isObj(input) && input.replyTo == null) return null;
+  const body = noteBody(input);
+  if (prev === null) return sealed(body, 1);
+  progress(validProgress(prev), 'field');
+  progress(chain(prev) === chain(body), 'owner');
+  progress(prev.event !== 'completed', 'closed');
+  progress(cmpInstant(instantKey(body.at), instantKey(prev.at)) >= 0, 'order');
+  const { kind, version, sequence, state, ...last } = prev;
+  if (canonical({ ...last, at: null }) === canonical({ ...body, at: null })) return null;
+  if (body.event === 'resumed' && prev.state === 'active') return null;
+  return sealed(body, sequence + 1);
+}
+/** What the waiting item may show from the notes it received, in any order and with repeats. It never permits a dispatch: the delegated coordinator keeps the card. */
+export function waitingView(notes, expected) {
+  const bySequence = new Map();
+  progress(Array.isArray(notes) && isObj(expected), 'field');
+  for (const n of notes) {
+    progress(validProgress(n), 'field');
+    progress(chain(n) === chain(expected), 'owner');
+    progress(!bySequence.has(n.sequence) || canonical(bySequence.get(n.sequence)) === canonical(n), 'conflict');
+    bySequence.set(n.sequence, n);
+  }
+  const last = bySequence.get(Math.max(0, ...bySequence.keys())) ?? null;
+  progress([...bySequence.values()].every((n) => n === last || n.event !== 'completed'), 'closed');
+  return { state: last?.state ?? 'no-report', event: last?.event ?? null, sequence: last?.sequence ?? 0, checkpoint: last?.checkpoint ?? null,
+    ...(last?.ref ? { ref: last.ref } : {}), ...(last?.children ? { children: [...last.children] } : {}), mayDispatch: false };
 }
 
 export function readBinding({ index, kind, state = null, page = null, run, sha256: hash }) {

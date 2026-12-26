@@ -1,6 +1,6 @@
 ---
 name: {{MODE_ID}}
-description: {{DISPLAY_NAME}} 감독형 협업 모드. 이용자가 {{TRIGGERS}}로 명시 요청할 때만 사용한다. 이름이나 기능 설명 요청은 작업 착수가 아니다.
+description: {{DISPLAY_NAME}} supervised mode. Use only on explicit request via {{TRIGGERS}}. Asking about the name or features is not a start approval.
 ---
 # {{DISPLAY_NAME}} ({{MODE_ID}})
 

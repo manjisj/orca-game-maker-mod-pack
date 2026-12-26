@@ -27,7 +27,7 @@
 // only there is personal, is named for workers and never linked, and its real path is replaced by SESSION_ROOT/<name>. A skill that is not in the
 // canonical root is marked `limited`. Names a mode needs for itself (its mode id and the three mode skills) are never switched on (resolveSkillSets `reserved`).
 import fs from 'node:fs';
-import { expandHome, physical, joinP, parentOf, cmpKey, within, isAbs, hasDotSegment, fwd } from './paths.mjs';
+import { expandHome, physical, joinP, parentOf, leafOf, cmpKey, within, isAbs, hasDotSegment, fwd } from './paths.mjs';
 import { UNIQUE_SKILLS } from './bytes.mjs';
 import { sessionSkillRoot, defaultClaudeSkills, privateText, accountSegments } from './accounts.mjs';
 
@@ -46,8 +46,17 @@ const unquote = (s) => {
   if (t.length >= 2 && t[0] === "'" && t.endsWith("'")) return t.slice(1, -1).replace(/''/g, "'");
   return t;
 };
-/** The description of a SKILL.md front matter as one line of text ('' when there is none). Handles a plain or quoted value, a value continued on
- *  indented lines, and the block scalars `>`, `>-`, `>+`, `|`, `|-`, `|+` (with an optional indentation digit), whose indented lines are joined. */
+// v3.7.7: a whole quoted value that is followed by nothing or by a comment; a comment starts at a '#' after a space or at the start of a line
+const QUOTED = /^(?:"(?:[^"\\]|\\[^])*"|'(?:[^']|'')*')(?=[ \t]+#|$)/, COMMENT = /(?:^|[ \t])#[^]*/;
+/** A flow value without its trailing comment. A '#' inside quotes stays; a quoted text that does not end properly is shown as it is, never cut. */
+function flowValue(lines) {
+  const at = lines.findIndex((l) => l !== '' && l[0] !== '#'), rest = at < 0 ? [] : lines.slice(at), all = rest.join(' ').trim();
+  if (all[0] === '"' || all[0] === "'") { const q = QUOTED.exec(all); return unquote(q ? q[0] : all); }
+  return rest.map((l) => l.replace(COMMENT, '')).join(' ');
+}
+/** The description of a SKILL.md front matter as one line of text ('' when there is none). Handles a plain or quoted value (a trailing comment is
+ *  left out), a value continued on indented lines,
+ *  and the block scalars `>`, `>-`, `>+`, `|`, `|-`, `|+` (with an optional indentation digit), whose indented lines are joined. */
 export function parseSkillDescription(text) {
   const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
   if (lines[0].trim() !== '---') return '';
@@ -61,7 +70,7 @@ export function parseSkillDescription(text) {
     more.push(fm[i].trim());
   }
   const block = /^[>|][0-9]?[-+]?[0-9]?(\s+#.*)?$/.test(first);
-  const raw = block ? more.join(' ') : unquote([first, ...more].join(' '));
+  const raw = block ? more.join(' ') : flowValue([first, ...more]);
   return raw.replace(/\s+/g, ' ').trim();
 }
 /** The first bytes of a SKILL.md: {text, open}; open: its front matter starts but does not end within them. */
@@ -87,7 +96,9 @@ export function skillRoots(pin, extraRoots = [], orcaHome = null, sessionRoot = 
   const roots = [], seen = new Set(), home = orcaHome && isAbs(orcaHome) ? phys(orcaHome) : null;
   const add = (p, canonical, session = false) => {
     const dir = fwd(expandHome(p)), r = { path: session ? SESSION_ROOT : p, dir, real: dir, canonical, state: 'ok', ...(session ? { session } : {}) };
-    if (typeof dir !== 'string' || !isAbs(dir) || hasDotSegment(dir)) r.state = 'not-absolute';
+    // v3.7.7: expandHome resolves '..' in a path that starts at the home sign, so a parent step of a root that is not the pin's is looked for in the text as written
+    const up = !canonical && String(p).split(/[\\/]/).includes('..');
+    if (typeof dir !== 'string' || !isAbs(dir) || up || hasDotSegment(dir)) r.state = 'not-absolute';
     else {
       r.real = phys(dir);
       let st = null;
@@ -134,8 +145,8 @@ export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = nul
     let kept = 0, read = 0;
     for (const n of names) {
       if (off.has(n) || seen.has(n)) continue;
-      // the cut counts skills that pass the filters (folders without SKILL.md never use it up); MAX_READ_PER_ROOT bounds the work in a huge folder
-      if (kept >= MAX_PER_ROOT || read >= MAX_READ_PER_ROOT) { r.truncated = true; break; }
+      // MAX_READ_PER_ROOT bounds the work in a huge folder
+      if (read >= MAX_READ_PER_ROOT) { r.truncated = true; break; }
       read++;
       const at = joinP(r.real, n), md = joinP(at, 'SKILL.md');
       let isFile = false;
@@ -145,6 +156,8 @@ export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = nul
       if (home && within(target, home)) continue;
       // a link to the same name in another scan root (never the session root: a configured root keeps what it lists) belongs to that root (an earlier root already has it in `seen`, a later one lists it itself)
       if (cmpKey(target) !== cmpKey(at) && roots.some((o) => o !== r && !o.session && o.state === 'ok' && cmpKey(target) === cmpKey(joinP(o.real, n)))) continue;
+      // the cut counts skills that pass the filters; only one more such skill marks the root (v3.7.7: a folder without SKILL.md after the last one does not)
+      if (kept >= MAX_PER_ROOT) { r.truncated = true; break; }
       const moved = cmpKey(target) !== cmpKey(at);
       if (moved) aliases.add(target);
       pending.push({ r, n, md, moved, target });
@@ -197,8 +210,9 @@ export function resolveSkillSets(cfg, scan, reservedNames = []) {
 }
 /** scanSkills + resolveSkillSets for one config (its mode id and the mode skill names are reserved). */
 export const skillSetsOf = (cfg, { pin, official = [], orcaHome = null, pins } = {}) => resolveSkillSets(cfg, scanSkills({ pin, official, extraRoots: skillPrefs(cfg).extraRoots, orcaHome, ...(pins ? { pins } : {}) }), reservedSkillNames(cfg));
-/** The place a finding may name: the target, or the configured root and name when the target leads into an account folder. */
-export const skillPlace = (x) => (x.hiddenTarget ? joinP(fwd(x.root).replace(/\/+$/, ''), x.name) : x.target);
+/** The place a finding may name: the target, or the configured root and name when the target leads into an account folder or (v3.7.7) its folder has
+ *  another name: the approval page reads the skill name from the end of this path (render.mjs skillChoices). Links always use the target. */
+export const skillPlace = (x) => (x.hiddenTarget || leafOf(x.target) !== x.name ? joinP(fwd(x.root).replace(/\/+$/, ''), x.name) : x.target);
 /** The generated PLAYBOOK section 9 line (none when nothing is on). The priority switch speaks about personal skills only; mode skills keep
  *  gates, verdict format and approvals through the fixed section 9 rule above it. names: {system: [name], personal: [name], personalFirst}. */
 export function skillLines(names) {

@@ -10,6 +10,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import * as io from './engine-io.mjs';
 import * as engine from './engine.mjs';
 import { readLiveSkillCatalog } from './pin.mjs';
+import { withIntros } from './skill-intro.mjs';
 import { renumberTrackIds, secondaryRows } from './tracks.mjs';
 import * as upd from './update-check.mjs';
 import { spawnCliSync, driveAbs, SENDER } from './winexec.mjs';
@@ -148,7 +149,8 @@ const KO=new Map(Object.entries({
   'W5.skill-bytes':'작업자용 스킬이 권장 크기보다 큽니다. 설치는 진행됩니다. 필요 없는 개인·시스템 스킬을 꺼 주세요.'
 }));
 const BILINGUAL=new Set(['B1.account','B3.router','B4.mode-skill-foreign','B4.mode-skill-link','E22.journal-unreadable','W4.skill-lock','W5.playbook-bytes','W5.skill-bytes']);
-const EN_ONLY=new Map([['B4.gm3-pack','Release verification failed. Check the location and integrity of the approved release.'],
+const EN_ONLY=new Map([['E01.backup-self','The primary and backup providers are the same. Choose a different backup provider.'],
+  ['E17','A backup set by hand does not fit the current settings. Check the backups in step 4.'],['B4.gm3-pack','Release verification failed. Check the location and integrity of the approved release.'],
   ['I23.claude-account-converted','The fixed Claude account was removed. Workers run with the account Orca selects. Links in the previous account folder are left as they are.']]);
 export function findingKo(f){
   const code=String(f.code),m=String(f.message??'').split(/[\r\n]/)[0].slice(0,300);
@@ -161,24 +163,35 @@ export function findingKo(f){
 }
 function localized(f){
   if(!object(f)||typeof f.code!=='string')return f;
-  const cut=BILINGUAL.has(f.code)?String(f.message).search(/ \/ (?=[가-힣])/):-1,en=EN_ONLY.get(f.code)??(cut>0?f.message.slice(0,cut):undefined);
+  const cut=BILINGUAL.has(f.code)?String(f.message).search(/ \/ (?=[가-힣])/):-1,en=EN_ONLY.get(f.code)??EN_ONLY.get(f.code.split('.')[0])??(cut>0?f.message.slice(0,cut):undefined);
   return {...f,ko:findingKo(f),...(en?{en}:{})};
 }
 // v3.7.5 display order of model ids: the provider's own family, then version (new to old), tier (strong to weak), name. Never used for a pick:
-// catalogModels keeps the ladder order because the page's tCf() picks by it.
+// the page's tCf() picks by pickOrder (v3.7.7).
 const FAMILY={claude:'claude',codex:'gpt',antigravity:'gemini'};
 const TIER=['haiku','sonnet','opus','fable','luna','terra','sol','astra','carbon','hydrogen','neon'];
+function modelKey(provider,id){
+  const w=String(id).toLowerCase().split('-'),v=w.filter(x=>/^\d{1,3}(\.\d{1,3})*$/.test(x)).flatMap(x=>x.split('.').map(Number));
+  return {id:String(id),family:w[0],own:w[0]===(Object.hasOwn(FAMILY,provider)?FAMILY[provider]:w[0])?0:1,v,tier:Math.max(...w.map(x=>TIER.indexOf(x)))};
+}
+const byVersion=(a,b)=>{for(let i=0;i<Math.max(a.v.length,b.v.length);i++){const d=(a.v[i]??-1)-(b.v[i]??-1);if(d)return d;}return 0;};
+const byId=(a,b)=>a.id<b.id?-1:a.id>b.id?1:0;
 export function displayOrder(provider,ids){
-  const key=id=>{
-    const w=String(id).toLowerCase().split('-'),v=w.filter(x=>/^\d{1,3}(\.\d{1,3})*$/.test(x)).flatMap(x=>x.split('.').map(Number));
-    return {id:String(id),own:w[0]===(Object.hasOwn(FAMILY,provider)?FAMILY[provider]:w[0])?0:1,v,tier:Math.max(...w.map(x=>TIER.indexOf(x)))};
-  };
-  const cmp=(a,b)=>{
-    if(a.own!==b.own)return a.own-b.own;
-    for(let i=0;i<Math.max(a.v.length,b.v.length);i++){const d=(b.v[i]??-1)-(a.v[i]??-1);if(d)return d;}
-    return b.tier-a.tier||(a.id<b.id?-1:a.id>b.id?1:0);
-  };
-  return [...new Set(ids)].map(key).sort(cmp).map(x=>x.id);
+  return [...new Set(ids)].map(id=>modelKey(provider,id)).sort((a,b)=>a.own-b.own||byVersion(b,a)||b.tier-a.tier||byId(a,b)).map(x=>x.id);
+}
+/** v3.7.7 (BL-4): the order the page picks by, weak to strong. The ladder decides for the models it names. Another model goes right behind the last
+ *  model of its family with a lower tier, or with the same tier and an older version. Without a known tier or family it has no rank: it is left out,
+ *  and the page uses it only when no ranked model is allowed. A placed model without a known tier keeps its place and ranks no other model.
+ *  The order of ids never matters. */
+export function pickOrder(provider,ladder,ids){
+  const up=(a,b)=>a.tier-b.tier||byVersion(a,b)||byId(a,b),out=ladder.map(id=>modelKey(provider,id));
+  for(const m of [...new Set(ids)].filter(id=>!ladder.includes(id)).map(id=>modelKey(provider,id))){
+    const first=out.findIndex(x=>x.family===m.family&&x.tier>=0);
+    if(m.tier<0||first<0)continue;
+    const i=out.findLastIndex(x=>x.family===m.family&&x.tier>=0&&up(x,m)<0);
+    out.splice(i<0?first:i+1,0,m);
+  }
+  return out.map(x=>x.id);
 }
 // v3.7.5 sender of the post-install notice: only the identity this process inherited from Orca, or the caller's own --from. An empty result means
 // nothing is sent: without --from the Orca CLI may resolve the only terminal of the folder, which is another pane.
@@ -216,6 +229,9 @@ function noticeText({modeId,sent,failed,external,subject,body}){
     ko:'Orca에 열린 '+modeId+' 세션에 업데이트 알림을 보내 줘. 아래 to의 주소마다 orca orchestration send --type status를 한 번씩 실행하고 subject와 body는 그대로 써 줘. 보내는 쪽은 지금 이 세션이어야 하니 --from에 다른 창의 핸들을 넣지 마. 실패한 주소는 다시 보내지 말고 알려 줘.'+data,
     en:'Send an update notice to the open '+modeId+' sessions in Orca. For each address under to, run orca orchestration send --type status once and use the subject and body as they are. The sender must be this session, so never pass another pane\'s handle to --from. Do not retry an address that fails; report it to me.'+data}:null};
 }
+// v3.7.7 (BL-3) texts of the cell window; the page file is close to its size limit
+const TEXTS={unsaved:{ko:'아직 저장되지 않았습니다. 이 모델에서 쓸 강도를 누르면 저장됩니다.',en:'Not saved yet. Pick an effort for this model to save it.'},
+  discard:{ko:'저장하지 않고 닫기',en:'Close without saving'}};
 const domain=(code,message)=>failure(code==='E61.staging-scope'?{usage:message,code}:{packError:{code,class:'ERROR',message}});
 const refuse=(httpCode,code,allow)=>{throw Object.assign(Error(code),{httpCode,code,allow});};
 const requireShape=v=>{if(!v)refuse(400,'E60.request');};
@@ -273,6 +289,15 @@ function presetChoices(C,O,bl,preset,providers){
     }
     return choice(C,O,bl,p,ko.join(' '),en.join(' '));
   });
+}
+/** v3.7.7 (BL-5): the 2D correction names one company for the work and for its backup. The page shows this text in the backup row. */
+function artClash({artCorrection:a},eligible){
+  if(!a?.backup||a.backup!==a.provider)return null;
+  const name=nm(a.provider),others=Object.keys(eligible).filter(p=>p!==a.provider&&eligible[p].length).map(nm).join(', ');
+  return others?say('담당 회사와 백업 회사가 같아('+name+') 백업이 작동하지 않습니다. 아래에서 다른 백업 회사('+others+')를 고르거나 "없음"을 눌러 백업을 해제해 주세요.',
+      name+' is both the owner and the backup, so the backup does not work. Choose another backup provider below ('+others+') or press "None" to clear it.')
+    :say('담당 회사와 백업 회사가 같은데('+name+') 백업으로 쓸 수 있는 다른 회사가 없습니다. "없음"을 눌러 백업을 해제해 주세요. 다른 회사를 쓰려면 1단계에서 회사를, 2단계에서 모델을 켜 주세요.',
+      name+' is both the owner and the backup, and no other provider can be used as a backup. Press "None" to clear it. To use another provider, turn it on in step 1 and allow a model in step 2.');
 }
 const modelsOf=(...lists)=>new Set(lists.flat().map(x=>x.model));
 function draftChoices(C,O,bl,{blocked,findings,eligible}){
@@ -367,11 +392,20 @@ function evaluated(x,converted=false,liveSkills=officialNames(x.pin)){
   for(const k of ['cells','backupCells','delegateCells','clamps','suggestions','capBlocked'])evaluation[k]=res?.[k]??null;
   const choices=draftChoices(draft,x.O,x.bl,evaluation);
   if(choices.length)evaluation.choices=choices;
+  const clash=artClash(draft,eligible);
+  if(clash)evaluation.artClash=clash;
   return {draft,evaluation};
+}
+/** v3.7.7 (BL-6): compares a picked backup cell with the one the recommendation fills in when the cell has no override. own: it has one now. */
+function autoBackup({C,O,bl},c){
+  const at=x=>x.track===c.track&&x.role===c.role&&x.tier===c.tier,bare=structuredClone(C),all=bare.backupPolicy?.overrides??[],own=all.some(at);
+  if(own)bare.backupPolicy.overrides=all.filter(x=>!at(x));
+  const cell=engine.resolveCells(bare,O,bl).backupCells.find(at);
+  return {own,same:!!cell&&cell.model===c.model&&cell.effort===c.effort};
 }
 function backup(base,x,b,converted){
   const actions=[],groups=['owner','reviewQa'],efforts=['low','medium','high','xhigh','max'];
-  requireShape(keys(b,['draft','clearOverrides','maxEffortByRoleGroup','overrides','rule','pinAll','clearCap']));
+  requireShape(keys(b,['draft','clearOverrides','maxEffortByRoleGroup','overrides','keepAuto','rule','pinAll','clearCap']));
   for(const k of ['clearOverrides','overrides'])if(k in b){
     requireShape(Array.isArray(b[k])&&b[k].length<=21&&b[k].length>0);
     for(const c of b[k])requireShape(keys(c,k==='overrides'?['track','role','tier','model','effort']:['track','role','tier'])&&['implementation','planning','art'].includes(c.track)&&['owner','stageReviewer','finalQa'].includes(c.role)&&['S','M','L'].includes(c.tier));
@@ -387,8 +421,9 @@ function backup(base,x,b,converted){
   for(const c of b.overrides??[]){
     const provider=x.C.tracks[c.track]?.[c.role]?.backup;
     requireShape(typeof provider==='string'&&typeof c.model==='string'&&!/\s/.test(c.model)&&efforts.includes(c.effort));
-    actions.push({rule:[provider,c.track,c.role,c.tier,'backup =',c.model,c.effort].join(' '),pinAll:true});
+    actions.push({rule:[provider,c.track,c.role,c.tier,'backup =',c.model,c.effort].join(' '),pinAll:true,cell:c});
   }
+  if('keepAuto' in b)requireShape(typeof b.keepAuto==='boolean'&&'overrides' in b);
   if('pinAll' in b)requireShape(typeof b.pinAll==='boolean'&&'rule' in b);
   if('rule' in b){requireShape(typeof b.rule==='string');actions.push({rule:b.rule,pinAll:b.pinAll});}
   if('clearCap' in b){requireShape(groups.includes(b.clearCap));actions.push({clearCap:b.clearCap});}
@@ -401,10 +436,16 @@ function backup(base,x,b,converted){
     const {primaryCount,unchangedPrimaryCount}=steps.at(-1);
     return {...r,bytes:undefined,data:{draft:null,evaluation:null,steps,failedStep:steps.length-1,primaryUnchanged:false,primaryCount,unchangedPrimaryCount}};
   }
-  for(const a of actions){
-    const ctx=context(base,{C:draft});
+  for(let a of actions){
+    const ctx=context(base,{C:draft}),auto=a.cell&&autoBackup(ctx,a.cell);
     let r;
-    if(a.remove){
+    // v3.7.7 (BL-6): picking what the cell already gets automatically pins nothing. keepAuto: the cell was automatic when the page opened it,
+    // so going back to the automatic value drops the override made in between. An override that was there before stays one.
+    if(auto?.same&&auto.own&&b.keepAuto){const {track,role,tier}=a.cell;a={remove:[{track,role,tier}]};}
+    if(auto?.same&&!auto.own){
+      const now=evaluated(ctx,converted,names).evaluation,n=now.cells?.length??0;
+      r={status:'DRAFT',findings:now.findings,data:{kind:'keep-auto',rule:null,normalized:null,matched:1,written:0,skippedAlreadyDerived:1,skippedAlreadyOverride:0,conflicts:0,linkedMirrors:[],cells:[],config:draft,primaryCount:n,unchangedPrimaryCount:n}};
+    }else if(a.remove){
       const before=evaluated(ctx,false,names).evaluation;
       draft=structuredClone(draft);
       for(const {track,role,tier} of a.remove){
@@ -490,14 +531,24 @@ function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins
     }
     return [p,list];
   }));
+  // v3.7.7 (BL-4): the order of automatic picks on the page: the ladder with the placements of the config, then the other models by tier
+  const pickOrders=Object.fromEntries(Object.entries(catalogModels).map(([p,list])=>{
+    const ids=list.map(m=>m.model),ranked=(pl.bl.ladders[p]??[]).map(r=>r.model);
+    if(!ranked.length)return [p,ids];
+    for(const x of draft?.recommendationPolicy?.placements??[])if(x.provider===p&&!ranked.includes(x.model))ranked.splice(x.after?ranked.lastIndexOf(x.after.model)+1:0,0,x.model);
+    return [p,pickOrder(p,ranked,p==='codex'?ids:ids.concat((base.O.providers[p]?.models??[]).map(m=>m.id)))];
+  }));
+  // a provider that is turned on starts with the first entry: the lowest ranked model, never the one that was found last
+  const place=m=>{const i=pickOrders.codex.indexOf(m.model);return i<0?1e9:i;};
+  catalogModels.codex?.sort((a,b)=>place(a)-place(b));
   // v3.7.5: display order only (step 2); a superset of what the page shows, which filters it
   const modelOrder=Object.fromEntries(Object.entries(catalogModels).map(([p,list])=>[p,displayOrder(p,[...list,...(draft?.providers?.[p]?.allowedPool??[])].map(m=>m.model).concat((base.O.providers[p]?.models??[]).map(m=>m.id)))]));
   // v3.7.3: the pins the loaded config recorded stay in this process; the scan uses them to leave out what would name the account
-  const cat=readLiveSkillCatalog(pl.pin,{orcaHome,extraRoots:scanRoots??draft?.externalSkills?.extraRoots,pins});
+  const cat=withIntros(readLiveSkillCatalog(pl.pin,{orcaHome,extraRoots:scanRoots??draft?.externalSkills?.extraRoots,pins}),pl.pin,{orcaHome,pins});
   const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
   const data={draft,existingConfig:draft,renumberedTracks,mode,upgrade,
-    observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,modelOrder,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
-    pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
+    observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,modelOrder,pickOrder:pickOrders,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
+    pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,skillGroups:cat.skillGroups,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
     presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft}),converted).evaluation:null};
   return data;
 }
@@ -527,8 +578,8 @@ export async function createWizardServer(opts){
   const timeoutMs=opts.idleMs??opts.timeoutMs??600000;
   let staging,active,installBusy=false,closing=false,timer,port,resolveClosed,closeReason,scanRoots;
   // v3.7.2: system and personal skill candidates of the current scan roots, as the page shows them (read-only scan, skillsets.mjs)
-  const skillScan=()=>{const cat=readLiveSkillCatalog(snap.base.pl.pin,{orcaHome:opts.orcaHome,extraRoots:scanRoots??snap.data.draft?.externalSkills?.extraRoots,pins:snap.pins});
-    return {customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[]};};
+  const skillScan=()=>{const pin=snap.base.pl.pin,cat=withIntros(readLiveSkillCatalog(pin,{orcaHome:opts.orcaHome,extraRoots:scanRoots??snap.data.draft?.externalSkills?.extraRoots,pins:snap.pins}),pin,{orcaHome:opts.orcaHome,pins:snap.pins});
+    return {skillGroups:cat.skillGroups,customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[]};};
   // v3.7 update check (PLAN-r6 1-2): on only when the CLI passes updateCheck:true (embedded tests may pass {transport,hasGit,timeoutMs}); read-only
   const updOn=opts.updateCheck===true||object(opts.updateCheck),updT=object(opts.updateCheck)?opts.updateCheck:{},updCtl=new AbortController();
   const hasGit=()=>typeof updT.hasGit==='function'?updT.hasGit()===true:typeof updT.hasGit==='boolean'?updT.hasGit:fs.existsSync(path.join(io.TOOL_ROOT,'.git'));
@@ -588,7 +639,7 @@ export async function createWizardServer(opts){
   function touch(){clearTimeout(timer);if(timeoutMs)timer=setTimeout(()=>close('idle'),timeoutMs);}
   const setup=(view=snap)=>setupReport(view.base,opts.setupCheck);
   function state(view=snap,rev=revision,busy=!!flight){
-    return ok('OK',{...view.data,setup:setup(view),skillPack:pack.state(),refreshRevision:rev,refreshBusy:busy,version:io.TOOL.version,toolRoot:io.TOOL_ROOT.replace(/\\/g,'/'),update:{enabled:updOn,releasesUrl:upd.RELEASES_URL},session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},view.findings);
+    return ok('OK',{...view.data,texts:TEXTS,setup:setup(view),skillPack:pack.state(),refreshRevision:rev,refreshBusy:busy,version:io.TOOL.version,toolRoot:io.TOOL_ROOT.replace(/\\/g,'/'),update:{enabled:updOn,releasesUrl:upd.RELEASES_URL},session:{port,orcaHome:opts.orcaHome,timeoutMs,stagingParent:sel.parent}},view.findings);
   }
   function guard(f){
     if(closing||flight!==f||f.response.destroyed||Atomics.load(f.stop,0)||process.hrtime.bigint()>=f.deadline||

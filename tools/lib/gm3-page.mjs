@@ -1,5 +1,5 @@
 // gm3 only. Keep the launcher's exact UTF-8 bytes independent of checkout length.
-const dispatch = `3. Before EVERY start/follow-up/resume/retry/reconnect save pending intent (intentId,role,specSha256,started true,status intent,route) or same-task event. Set ORCA_CLI_COMMAND to trusted orca.exe's absolute path. Verify paths. Trusted clean Node (no shell): -e NEXT_JS -- ROOT TREE BOOT run REQUEST.json (or help/reconcile).
+const dispatch = `3. Before EVERY start/follow-up/resume/retry/reconnect save pending intent (intentId,role,specSha256,started true,status intent,route) or same-task event. Set ORCA_CLI_COMMAND to trusted orca.exe's absolute path. Verify paths. Trusted clean Node (no shell): -e NEXT_JS -- ROOT TREE BOOT run REQUEST.json (or help/reconcile/parallel DIR [1-3]).
 GM3PIN ROOT TREE BOOT
 const [r,t,h,...args]=process.argv.slice(1),f=require('node:fs'),p=require('node:path'),d=Buffer.from(r,'base64url').toString(),x=p.join(d,'tools','gm3-dispatch.mjs');try{if(!p.isAbsolute(d)||f.realpathSync.native(x)!==x)throw 0;const b=f.readFileSync(x);if(require('node:crypto').createHash('sha256').update(b).digest('hex')!==h)throw 0;process.exit(require('node:child_process').spawnSync(process.execPath,['--input-type=commonjs','-',r,t,...args],{input:b,stdio:['pipe','inherit','inherit'],shell:false,env:{...process.env,NODE_OPTIONS:''}}).status??3)}catch{console.error('배포본 확인 필요');process.exit(3)}`;
 const sections = [
@@ -8,8 +8,30 @@ const sections = [
   ['6. One writer and one stage reviewer', "6. Follow each role's latest verified dispatch even after release, expiry or compaction. Same owner through fixes, separate same reviewer through re-reviews. Fresh only for first use, QA after stage PASS (null mirrors stage cell), proven cell change (§5/7), loss, stop or failed resumption. Record reason/proof, fence new writer, pass judge criteria/defects/revision. Quota: waiting-quota, resume same session after reset, reconnect only proven same conversation."],
   ['- On resume or restart rebuild', '- Resume/compaction: reread page/config, reconcile open checkpoints and ops via §4 and current engine mail.'],
   ['- Settled with a result:', '- Live: wait. Unknown: reconcile only. Require matching inputRevision. Replan changed dependencies.'],
-  ['- After conversation compaction', '- 외부 직접 명령은 보호되지 않습니다.']
+  ['- After conversation compaction', '- Direct external commands are not protected by GM3.']
 ];
+
+// Parallel level: runtime state beside the checkpoints, never in PLAYBOOK.md or config.json. Remaining quota a provider needs to take another card.
+export const PARALLEL_LEVELS = { 1: 75, 2: 50, 3: 25 }, PARALLEL_FILE = 'parallel.json';
+/** Saved level from the file text, 2 when there is no file (null). A damaged file throws: the user picks the level again. */
+export function parallelLevel(text) {
+  if (text === null) return 2;
+  let level;
+  try { level = JSON.parse(text).level; } catch { /* refused below */ }
+  if (!Number.isInteger(level) || !Object.hasOwn(PARALLEL_LEVELS, level)) throw Error('GM3.parallel-level');
+  return level;
+}
+/** rateLimits of `orca account list --json` -> per provider the remaining percent (null = no numbers, allowed until a quota error) and whether
+ *  another card may start there. Nothing else of the account list is passed on. */
+export function parallelQuota(rateLimits, level) {
+  const out = {};
+  for (const p of ['claude', 'codex', 'antigravity']) {
+    const used = [rateLimits?.[p]?.session?.usedPercent, rateLimits?.[p]?.weekly?.usedPercent].filter(Number.isFinite);
+    const remaining = used.length ? 100 - Math.max(...used) : null;
+    out[p] = { remaining, another: remaining === null || remaining >= PARALLEL_LEVELS[level] };
+  }
+  return out;
+}
 
 export function gm3Page(tpl, pin) {
   const lines = tpl.split('\n');

@@ -202,7 +202,8 @@ export function backupMapEqual(installedCfg, rec) { return canonical(installedCf
 const fill = (tpl, vars) => tpl.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => { if (!(k in vars)) throw new Error('unknown placeholder ' + m); return vars[k]; });
 /** Section 11 is generated from the config. v3.7.2: one rule line that points at derived.extraTracks, then one line per extra track (art3d, audio,
  *  customTracks) with its review order, owner model and reviewer; a trackMeta entry of art3d or audio is merged into that track's line (and dropped
- *  while the track is off). A config without an extra track renders the v3.7.1 section. When the page would pass the hard limit the generated lines
+ *  while the track is off); v3.7.7: so is a trackMeta entry with the id of a custom track, whose own name and scope win.
+ *  A config without an extra track renders the v3.7.1 section. When the page would pass the hard limit the generated lines
  *  are shortened level by level (tracks.mjs FIT_LEVELS); the first level that fits is used, the last one otherwise (E10 then blocks the plan).
  *  playbookAt renders the page at one fit level (0 = full). */
 import { gm3Page } from './gm3-page.mjs';
@@ -211,8 +212,11 @@ export function playbookAt(tpl, cfg, level = 0, skills = null, pin = null) {
   if (cfg.mode.id === 'gm3') tpl = gm3Page(tpl, pin);
   const out = fill(tpl, { MODE_ID: cfg.mode.id, GATE_TABLE: renderGateTable(), RISK_LABEL, NEW_PROJECT_ENGINE: cfg.routing.newProjectEngine, VENDOR_TOOLS: cfg.routing.vendorTools });
   const lv = FIT_LEVELS[level], full = level === 0;
-  const extra = [], xt = extraTrackLines(cfg, { ...lv, full }), meta = [];
-  for (const [id, m] of Object.entries(cfg.trackMeta || {})) if (!Object.prototype.hasOwnProperty.call(BUILTIN_EXTRA, id) && (lv.meta || !xt.length)) meta.push('- ' + id + ' (' + (m.nameKo || id) + ', ' + (m.scale === 'single' ? 'single-slot' : 'tiered S/M/L') + '): ' + (m.scope || 'default scope'));
+  // v3.7.7: only the page borrows a scope from trackMeta; the config and derived.extraTracks stay as they are
+  const own = Array.isArray(cfg.customTracks) ? cfg.customTracks : [], listed = new Set(own.map((x) => x.id)), tm = cfg.trackMeta || {};
+  const view = own.length ? { ...cfg, customTracks: own.map((x) => (x.scope ? x : { ...x, scope: (tm[x.id] || {}).scope })) } : cfg;
+  const extra = [], xt = extraTrackLines(view, { ...lv, full }), meta = [];
+  for (const [id, m] of Object.entries(tm)) if (!Object.prototype.hasOwnProperty.call(BUILTIN_EXTRA, id) && !listed.has(id) && (lv.meta || !xt.length)) meta.push('- ' + id + ' (' + (m.nameKo || id) + ', ' + (m.scale === 'single' ? 'single-slot' : 'tiered S/M/L') + '): ' + (m.scope || 'default scope'));
   if (xt.length || meta.length) extra.push('## 11. Custom track definitions (auto-generated)');
   extra.push(...xt, ...meta);
   return extra.length ? out.trimEnd() + '\n\n' + extra.join('\n') + '\n' : out;

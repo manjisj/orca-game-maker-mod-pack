@@ -3,8 +3,9 @@ import { observation, historyOf } from './gm3-history.mjs';
 import { canonical, sha256 } from './canonical-json.mjs';
 import { taskTitle } from './runtime.mjs';
 import {
-  FILTERS, envelopeOk, bindRun, classifyList, classifyShow,
+  FILTERS, envelopeIssue, bindRun, classifyList, classifyShow,
   briefTaskRows, taskRows, workerPage, showInput, readBinding, fail,
+  canon, contractOf, contradicted, explain, reading, unreadable,
 } from './gm3-orca.mjs';
 
 export function json(bytes) {
@@ -178,8 +179,12 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
     need(typeof raw==='string' && clock()-at<=timeout && clock()-start<=12000,'read');
     const n=Buffer.byteLength(raw);
     need(n<=limit && (bytes+=n)<=4*limit,'size');
-    const envelope=json(Buffer.from(raw));
-    need(envelopeOk(envelope),'incomplete');
+    const kind=args[0]==='task-list' && args.includes('--full')?'task-list-full':args[0];
+    let envelope;
+    try { envelope=json(Buffer.from(raw)); }
+    catch(error) { throw unreadable(error,kind,error.message==='WAIT.duplicate-key'?'duplicate-key':'not-json'); }
+    const issue=envelopeIssue(envelope);
+    if(issue) throw unreadable(fail('WAIT.incomplete'),kind,'envelope',{path:issue,code:(envelope?.error ?? envelope?.result?.error)?.code});
     const hash=sha256(raw);
     const index=hashes.length;
     hashes.push(hash);
@@ -187,13 +192,19 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
       const kind=meta.kind, state=meta.state??null, page=meta.page??null;
       readLog.push({index,kind,state,page,sha256:hash,binding:readBinding({index,kind,state,page,run,sha256:hash})});
     }
-    return envelope.result;
+    return canon(kind,envelope.result);
   }
   const scope=['--environment','local','--run',run];
   const beforeRaw=get(['task-list',...scope,'--json'],{kind:'task-list-brief-before'});
-  const beforeBrief=briefTaskRows(beforeRaw,run,{includeAssignee:true});
+  const beforeBrief=reading('task-list',beforeRaw,()=>briefTaskRows(beforeRaw,run,{includeAssignee:true}));
 
-  let format=null;
+  // One inspection reads one response form. A form that changes between two answers stops the read.
+  let format=null, contract=null;
+  function formOf(r) {
+    const pf=classifyList(r,run), form=contractOf(r);
+    contract??=form;
+    if((format??=pf)!==pf || contract!==form) throw fail('WAIT.incomplete','format-mixed');
+  }
   const resources=new Map(), workerRows=[], listings={};
   for(const state of FILTERS) {
     const cursors=new Set();
@@ -201,12 +212,10 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
     for(let i=0;i<4;i++) {
       const r=get(['worker-list',...scope,'--terminal-state',state,'--limit','100','--json','--full',
         ...(cursor?['--cursor',cursor]:[])],{kind:'worker-list',state,page:i+1});
-      const pf=classifyList(r,run);
-      if(format===null) format=pf;
-      else if(pf!==format) throw fail('WAIT.incomplete','format-mixed');
+      reading('worker-list',r,()=>formOf(r));
       pages++;
       if(format==='NEW') {
-        const st=workerPage(r,{run,state,pageIndex:i,prevTotal:total,prevCount:count,cursors,beforeTasks:beforeBrief,seenDispatches:resources});
+        const st=reading('worker-list',r,()=>workerPage(r,{run,state,pageIndex:i,prevTotal:total,prevCount:count,cursors,beforeTasks:beforeBrief,seenDispatches:resources}));
         total=st.total; count=st.count;
         for(const row of r.workers) {
           resources.set(row.dispatchId,row);
@@ -245,7 +254,7 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
   let tasksMap=beforeBrief, fullCount=null;
   if(format==='NEW') {
     const fullRaw=get(['task-list',...scope,'--json','--full'],{kind:'task-list-full'});
-    tasksMap=taskRows(beforeRaw,fullRaw,run);
+    tasksMap=reading('task-list-full',fullRaw,()=>taskRows(beforeRaw,fullRaw,run));
     fullCount=tasksMap.size;
   }
 
@@ -275,7 +284,10 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
     for(let i=0;i<4;i++) {
       const r=get(['worker-list',...scope,'--terminal-state','released','--limit','100','--json','--full',
         ...(cursor?['--cursor',cursor]:[])],{kind:'worker-list-released',state:'released',page:i+1});
-      const st=workerPage(r,{run,state:'released',pageIndex:i,prevTotal:total,prevCount:count,cursors:relCursors,beforeTasks:beforeBrief,seenDispatches:relSeen});
+      const st=reading('worker-list',r,()=>{
+        formOf(r);
+        return workerPage(r,{run,state:'released',pageIndex:i,prevTotal:total,prevCount:count,cursors:relCursors,beforeTasks:beforeBrief,seenDispatches:relSeen});
+      });
       total=st.total; count=st.count; pages++;
       for(const row of r.workers) {
         relSeen.add(row.dispatchId);
@@ -543,6 +555,9 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
   need(wanted.size<=8,'show-limit');
   for(const dispatchId of wanted) {
     const r=get(['worker-show','--dispatch',dispatchId,'--json','--full'],{kind:'worker-show',state:dispatchId});
+    reading('worker-show',r,()=>readShow(dispatchId,r));
+  }
+  function readShow(dispatchId,r) {
     const sf=classifyShow(r);
     if(sf!==format) throw fail('WAIT.incomplete','format-mixed');
     if(format==='NEW') {
@@ -565,6 +580,7 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
       bindRun('worker-show','LEGACY',r,run);
       need(r.dispatch,'dispatch');
       const d=observation(r);
+      d.conflict=d.conflict || contradicted(r);
       need(d?.dispatchId===dispatchId && d.runId===run && (!resources.has(dispatchId)||resume&&dispatchId===q.parent) &&
         (known.get(d.taskId)===dispatchId || (match?.id===d.taskId && matchDispatchId===dispatchId)),'show-link');
       if(known.has(d.taskId) && !(resume && dispatchId===q.parent)) need(d.status==='released' && d.liveness==='exited','not-settled');
@@ -573,7 +589,7 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
   }
 
   const afterRaw=get(['task-list',...scope,'--json'],{kind:'task-list-brief-after'});
-  const afterBrief=briefTaskRows(afterRaw,run,{includeAssignee:format==='NEW'});
+  const afterBrief=reading('task-list',afterRaw,()=>briefTaskRows(afterRaw,run,{includeAssignee:format==='NEW'}));
   need(beforeBrief.size===afterBrief.size,'drift');
   const stripLegacy=x=>x?{id:x.id,title:x.title,status:x.status,dispatchId:x.dispatchId}:x;
   for(const [key,t] of beforeBrief) {
@@ -588,17 +604,19 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
     const result=get(['worker-show','--dispatch',dispatchId,'--json','--full']);
     if(format==='NEW') {
       let sf;
-      try { sf=classifyShow(result); } catch { return {format:'INVALID',obs:null}; }
-      if(sf!=='NEW') return {format:sf,obs:null};
-      const pre=showInput(result,{expectedRun:run,expectedDispatch:dispatchId});
+      try { sf=classifyShow(result); } catch(error) { return {format:'INVALID',obs:null,response:explain('worker-show',result,error)}; }
+      if(sf!=='NEW') return {format:sf,obs:null,response:explain('worker-show',result,fail('WAIT.incomplete','format-mixed'))};
+      const pre=reading('worker-show',result,()=>showInput(result,{expectedRun:run,expectedDispatch:dispatchId}));
       const obs=observation(pre.input);
       obs.conflict=obs.conflict || pre.conflict;
-      return {format:'NEW',obs,state:pre.state,mode:pre.mode,conflict:pre.conflict};
+      return {format:'NEW',obs,state:pre.state,mode:pre.mode,conflict:pre.conflict,response:pre.state==='ACTIVE'?null:explain('worker-show',result)};
     }
     if(classifyShow(result)!=='LEGACY') throw fail('WAIT.incomplete','format-mixed');
     bindRun('worker-show','LEGACY',result,run);
     need(result.dispatch?.dispatchId===dispatchId,'post-link');
-    return observation(result);
+    const seen=observation(result);
+    seen.conflict=seen.conflict || contradicted(result);
+    return seen;
   }
 
   const evidence=format==='NEW'?{

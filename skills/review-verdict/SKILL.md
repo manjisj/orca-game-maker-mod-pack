@@ -1,8 +1,13 @@
 ---
 name: review-verdict
-description: GMMP reviewer rules - the 5-line verdict, FIX(minor) and FIX(core) counting, reading originals instead of summaries, re-review scope and the escalation checklist. Use for every stage review and final QA verdict; domain checks come from each loaded skill's closing checks.
+description: GMMP dispatch and review rules for coordinators, stage reviewers and final QA. Apply domain skill closing checks, 5-line verdicts, FIX counts and escalation.
 ---
 # Review verdict (GMMP)
+
+Coordinator: require §4 in every spec. For long tests, estimate cost or mark unknown, define units and require done/left/delays per batch. Assign every tester these duties on success or failure: verify child exit per batch, keep first failure/repro, remove only verified own disposable paths without following links, protect originals/records/locks/backups, log residue/free space.
+Group findings once. Each blocker needs impact or required criterion, proof and repro. Block data loss, contract, required accessibility/safety, play/recovery failures and unverified requirements. Record optional ideas separately with proof, owner and revisit date. No approval implied. New or tighter limits without user approval are optional ideas. At plan review check the 3 intent lines.
+Directly retest changes, callers and counterexamples. Mark direct, compared (cite identical revision/environment/test/input/scope) or unverified. Expand on drift, gaps, failure or doubt. Keep required repeats and full pre-release regression. Gated QA must execute.
+Coordinator: hash separate details with stable item keys in Evidence. On resume replay verdicts and reconcile attempts. After two minor verdicts on different issues per card, reassess scope/cost/all findings in the next spec. No automatic pass/escalation/deferral.
 
 ## Before judging
 - Load the owner's `loadedSkills.owner`, then classify the artifact yourself with router; add missing skills to `reviewerAdded` (at most 4). Never drop an owner skill.
