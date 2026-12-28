@@ -263,12 +263,19 @@ export function stable(a, aAt, b, bAt) {
 // ---------------- router disclosure (RO-02, RO-05, RO-06, RO-07) ----------------
 const ENGINE_PREFIX = /^(unity|godot|unreal|bevy|phaser|pixijs|threejs|roblox|defold|love|pygame|ebitengine)-/;
 /** Check a card's loadedSkills against the routing contract. installed: pinned names plus the system and personal skills that are on (the
- *  generated PLAYBOOK section 9 line); engines: installed engine sets. */
-export function checkLoadedSkills(ls, { installed, engines = ['unity'], conceptOnly = false, reviewer = null } = {}) {
+ *  generated PLAYBOOK section 9 line); engines: installed engine sets; project: names the project skills tool hands out here (v3.7.8). A name
+ *  written project:<name> is checked against that list only (RO10); without the option every such name is refused. */
+export function checkLoadedSkills(ls, { installed, engines = ['unity'], conceptOnly = false, reviewer = null, project = [] } = {}) {
   const e = [];
   if (ls.owner.length > 8) e.push('RO02.owner-over-8');
   if ((ls.reviewerAdded || []).length > 4) e.push('RO07.reviewer-over-4');
   for (const n of [...ls.owner, ...(ls.reviewerAdded || [])]) {
+    const own = /^project:([^]*)$/.exec(n);
+    if (own) {
+      if (!project.includes(own[1])) e.push('RO10.project-scope:' + n);
+      else if (ls.owner.includes(own[1]) || (ls.reviewerAdded || []).includes(own[1])) e.push('RO10.same-name:' + own[1]);
+      continue;
+    }
     const m = ENGINE_PREFIX.exec(n);
     if (m && !engines.includes(m[1])) e.push('RO05.non-installed-engine:' + n);
     else if (!installed.includes(n)) e.push('RO05.not-installed:' + n);

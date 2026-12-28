@@ -75,6 +75,20 @@ export const hasDotSegment = (p) => rootAndSegs(p).segs.some((s) => s === '.' ||
 export const lexists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 const joinP = (a, b) => (a.endsWith('/') ? a + b : a + '/' + b);
 const parentP = (a) => { const i = a.replace(/\/+$/, '').lastIndexOf('/'); return i <= 2 && PLATFORM === 'win32' ? a.slice(0, 3) : i <= 0 ? '/' : a.slice(0, i); };
+// v3.7.8 R3: the real paths one plan calculation has looked up, by the exact text asked for; null outside of one. Items that do not exist are never kept.
+let planReal = null;
+const realAt = (p) => { let r = planReal?.get(p); if (r === undefined) { r = fwd(fs.realpathSync.native(p)); planReal?.set(p, r); } return r; };
+/** Runs one plan calculation (synchronous) with its own empty table and drops the table on return and on a throw. Before the plan is given back, every
+ *  kept path is looked up on the disk once more: a link changed in the meantime ends in an error, never in a plan. Only for plan.mjs buildFromInputs:
+ *  install, recovery, locks and write targets look at the disk each time, and the rebuild under the lock starts empty. */
+export function withPlanPaths(fn) {
+  const seen = planReal = new Map();
+  let out;
+  try { out = fn(); } finally { planReal = null; }
+  const moved = ([p, r]) => { try { return realAt(p) !== r; } catch { return true; } };
+  if ([...seen].some(moved)) throw new Error('a folder or link changed while the plan was calculated; plan again / 계획하는 동안 폴더나 링크가 바뀌었습니다. 다시 계획하세요.');
+  return out;
+}
 /** Physical resolution, left to right: each existing component is replaced by its realpath before the next one is read. */
 export function physical(p) {
   if (!isAbs(p)) throw new Error('not absolute: ' + p);
@@ -84,7 +98,7 @@ export function physical(p) {
     if (s === '.') continue;
     if (s === '..') { cur = parentP(cur); continue; }
     const nxt = joinP(cur, s);
-    if (!missing && lexists(nxt)) cur = fwd(fs.realpathSync.native(nxt));
+    if (!missing && (planReal?.has(nxt) || lexists(nxt))) cur = realAt(nxt);
     else { missing = true; cur = nxt; }
   }
   return cur;
@@ -93,7 +107,7 @@ export const leafOf = (p) => fwd(p).replace(/\/+$/, '').split('/').pop();
 export const parentOf = (p) => parentP(fwd(p));
 /** A link entry resolves its containing directory and keeps the literal leaf (never follows the link itself). */
 export const linkEntryPath = (p) => joinP(physical(parentOf(p)), leafOf(p));
-export const candReal = () => fwd(fs.realpathSync.native(TOOL_ROOT));
+export const candReal = () => realAt(TOOL_ROOT);
 export const within = (child, root) => { const c = cmpKey(child), r = cmpKey(root); return c === r || c.startsWith(r === '/' ? '/' : r + '/'); };
 export const scopeRoot = () => joinP(candReal(), 'qa/tmp');
 export const isCandidateMode = () => process.env.GMMP_CANDIDATE_MODE === '1' || /(?:^|\/)build\//.test(cmpKey(candReal()));

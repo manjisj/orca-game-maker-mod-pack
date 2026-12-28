@@ -9,7 +9,7 @@ import { checkWrite, joinP, parentOf, isAbs, within, cmpKey, physical } from './
 import * as fsx from './fsx.mjs';
 import { pathState, fsId, tryFsId, isEmptyDir, sameFile } from './fsx.mjs';
 import { acquire, release, listLocks, isStale, lockPath, clearStale } from './lock.mjs';
-import { journalPath, journalDir, writeJournal, listJournals, loadJournal, newTxId, nowIso, event, TERMINAL_STATES, TXID_RX, MODEID_RX, stagingDirOf, backupDirOf } from './journal.mjs';
+import { journalPath, journalDir, writeJournal, ownJournal, listJournals, loadJournal, newTxId, nowIso, event, TERMINAL_STATES, TXID_RX, MODEID_RX, stagingDirOf, backupDirOf } from './journal.mjs';
 import { verifyPlanEnvelope, rebuild, loadPayload, manifest } from './plan.mjs';
 import { revertDecision, sharedLinkDecision, TERMINAL } from './rules.mjs';
 import { budgetFindings, RENDERED_SKILLS } from './bytes.mjs';
@@ -216,7 +216,7 @@ function installLocked(plan, gd, txId, keys, opts, ctx) {
 }
 function autoRollback(j, jp, home, gd, opts, ctx, failure) {
   let rr;
-  try { j.state = 'failed'; event(j, failure); writeJournal(jp, j); rr = revertAll(j, jp, home, gd, opts); }
+  try { rr = revertAll(j, jp, home, gd, opts, failure); }
   catch (e) { return R('RECOVERY_REQUIRED', 6, [ERR('E43.rollback-incomplete', 'automatic rollback could not finish: ' + e.message, jp), ERR('E41.failure', failure)], { txId: j.txId, journal: jp, failure }); }
   if (rr.crashed) { ctx.crashed = true; return { crashed: true }; }
   try { cleanupStaging(gd.dirs.staging); } catch { /* quarantine kept */ }
@@ -273,22 +273,31 @@ function cleanupStaging(dir) {
 }
 
 /** TX-04 revert table over the real filesystem (reverse order, terminal mutations skipped, 'reverting' written first).
- *  Paths come only from the guarded map (gd.checked), never from journal directory fields. */
-function revertAll(j, jp, home, gd, opts = {}) {
-  j.state = 'rolling-back'; event(j, 'rolling back'); writeJournal(jp, j);
+ *  Paths come only from the guarded map (gd.checked), never from journal directory fields.
+ *  v3.7.8 R2: the own journal is proven unchanged on disk before every action and every save (own.check, own.save); a difference throws out of
+ *  here, past the per-step catch, and the caller reports RECOVERY_REQUIRED. All other journals are read from disk before each link removal. */
+function revertAll(j, jp, home, gd, opts, failure) {
+  const own = ownJournal(jp, j);
+  try { return revertSteps(j, jp, home, gd, opts, failure, own); } finally { own.close(); }
+}
+function revertSteps(j, jp, home, gd, opts, failure, own) {
+  if (failure) { j.state = 'failed'; event(j, failure); own.save(); }
+  j.state = 'rolling-back'; event(j, 'rolling back'); own.save();
   const conflicts = [], findings = [];
   for (let i = j.mutations.length - 1; i >= 0; i--) {
     const m = j.mutations[i];
     if (TERMINAL.has(m.status)) continue;
-    if (m.status !== 'not-applied') { m.status = 'reverting'; m.at = nowIso(); writeJournal(jp, j); if (opts.crashAfterReverting === m.seq) return { crashed: true, conflicts, findings }; }
+    if (m.status !== 'not-applied') { m.status = 'reverting'; m.at = nowIso(); own.save(); if (opts.crashAfterReverting === m.seq) return { crashed: true, conflicts, findings }; }
     if (opts.hooks && opts.hooks.duringRevert) opts.hooks.duringRevert(m);
     const c = gd.checked.get(m.seq), dest = c.dest, cur = pathState(dest), backupP = c.backup || null;
     const rctx = { destId: tryFsId(dest, { link: m.op === 'link' }), empty: isEmptyDir(dest), backup: backupP ? pathState(backupP) : undefined };
     let [d] = revertDecision(m, cur, rctx);
     const set = (s, extra = {}) => { m.status = s; m.at = nowIso(); Object.assign(m, extra); };
+    const all = d === 'remove-link' ? listJournals(home, null, jp) : [];
+    own.check();
     try {
       if (d === 'remove-link') {
-        const all = listJournals(home), others = all.filter((x) => x.j).map((x) => x.j);
+        const others = all.filter((x) => x.j).map((x) => x.j);
         if (all.some((x) => x.error) || sharedLinkDecision(m.lockKey, j.modeId, others)[0] !== 'remove-link') { set('kept-unowned', { note: 'I21 shared link kept: another committed mode depends on it (or a journal is unreadable)' }); findings.push({ code: 'I21.shared-link-kept', class: 'INFO', message: 'link kept for another committed mode', path: dest }); }
         else { fsx.removeLink(dest); set('reverted'); }
       } else if (d === 'quarantine') { try { fsx.moveNew(dest, c.quarantine); set('reverted'); } catch (e) { if (e.code === 'EEXIST') set('conflict', { observed: cur, note: 'quarantine path already holds a file; destination preserved' }); else throw e; } }
@@ -302,11 +311,11 @@ function revertAll(j, jp, home, gd, opts = {}) {
       else if (d) set(d);
     } catch (e) { set('conflict', { observed: pathState(dest), note: ('revert failed: ' + e.message).slice(0, 200) }); }
     if (m.status === 'conflict') conflicts.push({ seq: m.seq, op: m.op, path: dest, observed: m.observed });
-    writeJournal(jp, j);
+    own.save();
   }
   j.state = conflicts.length ? 'rollback-conflict' : 'rolled-back';
   event(j, j.state);
-  writeJournal(jp, j);
+  own.save();
   return { conflicts, findings };
 }
 function selectTarget(entries, tx) {
@@ -433,6 +442,6 @@ export function rollback({ orcaHome, modeId, tx = null, dryRun = false, breakSta
     if (rr.conflicts.length) return R('CONFLICT', 3, [ERR('E40.rollback-conflict', 'conflicting paths preserved'), ...rr.findings], { ...data, conflicts: rr.conflicts });
     return R('ROLLED_BACK', 0, rr.findings, data);
   } catch (e) {
-    return R('RECOVERY_REQUIRED', 6, [ERR('E43.rollback-incomplete', 'rollback stopped on an I/O failure: ' + e.message)], { txId: j0.txId });
+    return R('RECOVERY_REQUIRED', 6, [ERR('E43.rollback-incomplete', (e.code === 'EJOURNALCHANGED' ? 'rollback stopped: ' : 'rollback stopped on an I/O failure: ') + e.message, target.path)], { txId: j0.txId });
   } finally { if (!ctx.crashed) release(acq.held); }
 }

@@ -119,6 +119,9 @@
                   }
                 }
               },
+              "projectSkills": {
+                "type": "array"
+              },
               "recommendation": {
                 "type": "object",
                 "required": [
@@ -815,7 +818,8 @@
                   "pin",
                   "payload",
                   "edit",
-                  "current-config"
+                  "current-config",
+                  "project-skills"
                 ]
               },
               "path": {
@@ -1212,6 +1216,58 @@
               "$ref": "#/$defs/recommendation"
             }
           ]
+        },
+        "projectSkills": {
+          "description": "v3.7.8: the rows of project-skills.json as they are published. null: the document is damaged or not ours (BLOCK only). Absent only in an early BLOCK preimage, which publishes nothing",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/projectRow"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "localPath": {
+      "$comment": "v3.7.8: the same as localPath in project-skills.schema.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 260,
+      "pattern": "^(?!.*/\\.{1,2}(/|$))([A-Za-z]:/[^:\\\\\\u0000-\\u001f]*|/(?!/)[^\\\\\\u0000-\\u001f]*)$"
+    },
+    "projectRow": {
+      "$comment": "v3.7.8: the same as root in project-skills.schema.json",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "path",
+        "projectRoot",
+        "enabled"
+      ],
+      "properties": {
+        "scope": {
+          "const": "project"
+        },
+        "path": {
+          "$ref": "#/$defs/localPath"
+        },
+        "projectRoot": {
+          "$ref": "#/$defs/localPath"
+        },
+        "enabled": {
+          "type": "array",
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+          }
         }
       }
     },

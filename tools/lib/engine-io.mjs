@@ -13,7 +13,8 @@ import path from 'node:path';
 import { sha256Buf, hashCanonical } from './canonical-json.mjs';
 import { check, loadSchemas as loadSchemaMap } from './schema-lite.mjs';
 import { checkWrite, isAbs, expandHome } from './paths.mjs';
-import { loadPayload, DEFAULT_PAYLOAD, CONFIG_VERSION_MSG, buildFromInputs, sealPlan, TOOL, rebuild, verifyPlanEnvelope } from './plan.mjs';
+import { loadPayload, DEFAULT_PAYLOAD, CONFIG_VERSION_MSG, buildFromInputs, sealPlan, TOOL, rebuild, verifyPlanEnvelope, renderProjectSkills } from './plan.mjs';
+import { DOC_NAME, documentFindings } from './project-scope.mjs';
 import { approvalPage, renderDetail, splitPages } from './approval.mjs';
 import { baselineSha256, loadBaseline as loadBaselineFile } from './recommend.mjs';
 import { materializeQ1, q1Error } from './preset.mjs';
@@ -199,6 +200,19 @@ export function inputsFromValues(args) {
   return {...checked,O,pl,source:fromQ1?'q1':'config-draft',...(fromQ1?{q1}:{}),inputSha256:null,
     inputsMeta:{[key]:meta,observations:oMeta,payload:payloadMeta(pl)}};
 }
+/** v3.7.8: the rows of the project-skills.json a mode has installed. {rows} (empty without a file), or {rows: null, finding} when it is damaged or not
+ *  written by GMMP; it is never read as an empty one, and plan.mjs blocks the plan for the same reason. */
+export function readProjectSkills(orcaHome,modeId) {
+  if (!modeId) return {rows:[]};
+  const p=path.join(orcaHome,modeId,DOC_NAME),no=(code,message)=>({rows:null,finding:{code,class:'BLOCK',message,path:p}});
+  let doc;
+  try {
+    if (!fs.lstatSync(p).isFile()) return no('B4.project-skills-foreign',DOC_NAME+' is not a file of GMMP');
+    doc=JSON.parse(fs.readFileSync(p,'utf8'));
+  } catch(e) { return e.code==='ENOENT'||e.code==='ENOTDIR'?{rows:[]}:no('B4.project-skills',DOC_NAME+' cannot be read'); }
+  if (doc?.owner!=='gmmp-v3') return no('B4.project-skills-foreign',DOC_NAME+' was not written by GMMP');
+  return documentFindings(doc).length?no('B4.project-skills',DOC_NAME+' is not valid'):{rows:doc.roots};
+}
 
 const fail = (code, message) => Object.assign(new Error(message), {code});
 const stat = p => fs.lstatSync(p,{bigint:true});
@@ -374,7 +388,7 @@ export function sweepStagingResidue(parent){
         if(!Number.isSafeInteger(seq))throw Error();
         for(const f of names){
           const p=path.join(d,f),id=stat(p);
-          if(!id.isFile()||!(f==='observations.json'?names.length===1:['config.json','plan.json'].includes(f)))throw Error();
+          if(!id.isFile()||!(f==='observations.json'?names.length===1:['config.json','plan.json',DOC_NAME].includes(f)))throw Error();
           record(p,id);
         }
         h.children.set(seq,s);
@@ -393,18 +407,21 @@ export function makeChild(h){
   h.children.set(seq,dirIdentity);
   return {seq,dir,dirIdentity};
 }
-/** Only the converting wizard seals a private document. Bind the decoder to exactly the bytes just written. */
-export function planFromDraft({C,converted=false,pins,obsPath,orcaHome,payloadDir,staging:h}){
+/** Only the converting wizard seals a private document. Bind the decoder to exactly the bytes just written.
+ *  projectSkills (v3.7.8): the rows of the page; without them the installed project-skills.json goes on. */
+export function planFromDraft({C,converted=false,pins,obsPath,orcaHome,payloadDir,staging:h,projectSkills}){
   const {seq,dir,dirIdentity}=makeChild(h);
   try{
     const configPath=path.join(dir,'config.json'),planPath=path.join(dir,'plan.json'),bytes=Buffer.from(pretty(converted?stageConversion(C,pins):C));
     const record=remember(h,seq);
     exclusive(configPath,bytes,record);
-    const {result,planBytes,plan}=sealPlanBytes({kind:'plan',configPath,obsPath,orcaHome,payloadDir,out:planPath,...(converted?{stageSha256:sha256Buf(bytes)}:{})});
+    const docPath=path.join(dir,DOC_NAME),docBytes=projectSkills&&renderProjectSkills(projectSkills);
+    if(docBytes)exclusive(docPath,docBytes,record);
+    const {result,planBytes,plan}=sealPlanBytes({kind:'plan',configPath,obsPath,orcaHome,payloadDir,out:planPath,...(converted?{stageSha256:sha256Buf(bytes)}:{}),...(docBytes?{projectSkillsPath:docPath}:{})});
     if(!plan){removeChild(h,seq);return {result,entry:null};}
     exclusive(planPath,planBytes,record);
     const pg=approvalPage(plan.preimage,plan.approval?.challenge??null,plan.planHash);
-    return {result,entry:{seq,detail:pg.detail,shown:pg.detail?{summarySha256:plan.derived.summarySha256,detailSha256:pg.detail.sha256}:null,planBytes,planSha256:sha256Buf(planBytes),planPath,configPath,configSha256:sha256Buf(bytes),dirIdentity,planHash:plan.planHash,status:plan.status,challenge:plan.approval?.challenge,modeId:C.mode.id,orcaHome,operations:plan.preimage.operations.map(({seq,op,dest})=>({seq,op,dest}))}};
+    return {result,entry:{seq,detail:pg.detail,shown:pg.detail?{summarySha256:plan.derived.summarySha256,detailSha256:pg.detail.sha256}:null,planBytes,planSha256:sha256Buf(planBytes),planPath,configPath,configSha256:sha256Buf(bytes),document:docBytes?[docPath,sha256Buf(docBytes)]:null,dirIdentity,planHash:plan.planHash,status:plan.status,challenge:plan.approval?.challenge,modeId:C.mode.id,orcaHome,operations:plan.preimage.operations.map(({seq,op,dest})=>({seq,op,dest}))}};
   }catch(e){
     if(e.code==='EEXIST'){h.children.delete(seq);h.kept.add(seq);}
     else removeChild(h,seq);
@@ -412,7 +429,7 @@ export function planFromDraft({C,converted=false,pins,obsPath,orcaHome,payloadDi
   }
 }
 export function stagingIntact(h,e){
-  try{return same(h.root,h.rootIdentity)&&same(path.dirname(e.planPath),e.dirIdentity)&&[[e.configPath,e.configSha256],[e.planPath,e.planSha256]].every(([p,hash])=>stat(p).isFile()&&sha256Buf(fs.readFileSync(p))===hash);}catch{return false;}
+  try{return same(h.root,h.rootIdentity)&&same(path.dirname(e.planPath),e.dirIdentity)&&[[e.configPath,e.configSha256],[e.planPath,e.planSha256],...(e.document?[e.document]:[])].every(([p,hash])=>stat(p).isFile()&&sha256Buf(fs.readFileSync(p))===hash);}catch{return false;}
 }
 export {TOOL_ROOT,DEFAULT_PAYLOAD};
 export function readWizardUi(){

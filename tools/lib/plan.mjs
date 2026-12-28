@@ -8,21 +8,22 @@ import { canonical, sha256Buf, hashCanonical, eq, clone, byUtf8, sha256 } from '
 import { check } from './schema-lite.mjs';
 import { baselineCheck } from './recommend.mjs';
 import { budgetFindings, toLf, UNIQUE_SKILLS, RENDERED_SKILLS, hasPackMarker } from './bytes.mjs';
-import { physical, checkWrite, joinP, parentOf, leafOf, pathKey, cmpKey, within, nfcLower, TOOL_ROOT, fwd, isCandidateMode, scopeRoot, expandHome, isAbs } from './paths.mjs';
+import { physical, checkWrite, joinP, parentOf, leafOf, pathKey, cmpKey, within, nfcLower, TOOL_ROOT, fwd, isCandidateMode, scopeRoot, expandHome, isAbs, withPlanPaths } from './paths.mjs';
 import { pathState, tryFsId, LINK_KIND } from './fsx.mjs';
 import { evaluate31, evaluateFull, sortFindings, dedupe } from './rules.mjs';
 import { MSG_MAX, listMsg } from './recommend.mjs';
 import { approvalPage } from './approval.mjs';
 import { renderPlaybook, playbookFit, renderEntry, renderQuick, renderModeSkill, renderConfig, RENDER_RECIPE, pretty } from './render.mjs';
 import { drift as pinDrift, readLiveSkillCatalog } from './pin.mjs';
-import { skillSetsOf, skillPlace, skillNames, skillLines, MAX_PER_ROOT } from './skillsets.mjs';
+import { skillSetsOf, skillPlace, skillNames, skillLines, projectFolders, inFolders, MAX_PER_ROOT, SESSION_ROOT } from './skillsets.mjs';
+import { DOC_NAME, documentFindings } from './project-scope.mjs';
 import { extraTracks } from './gates.mjs';
 import { applyEdits, reachFor, CHANGED_NODES } from './edit-graph.mjs';
 import { listJournals } from './journal.mjs';
 import { badPinEdit, normalizeConfig, hasClaudePin, isPinnedClaudeRow, convertedFinding, currentRows, redactEdits, executableEdits, scanPins, decodeConversion, mergePins, parseInput, schemaErrors } from './accounts.mjs';
 
 // v3.2 (D10, D11): tool version and render recipe change together; a plan sealed by another version or recipe is B5.plan-version.
-export const TOOL_VERSION = '3.7.7';
+export const TOOL_VERSION = '3.7.8';
 export const TOOL = { name: 'gmmp-v3', version: TOOL_VERSION };
 export { RENDER_RECIPE };
 export const DEFAULT_PAYLOAD = path.join(TOOL_ROOT, 'payload');
@@ -49,23 +50,26 @@ const text = (pl, rel) => toLf(pl.files.get(rel).toString('utf8'));
 
 /** Owned manifest of a mode folder (ARCHITECTURE.md 3): files and containers. */
 export function manifest(modeId) {
-  const files = ['PLAYBOOK.md', 'config.json', 'observations.json', ...UNIQUE_SKILLS.map((s) => 'skills/' + s + '/SKILL.md'), 'skills/' + modeId + '/SKILL.md', 'prompts/quick-command.txt'];
+  const files = ['PLAYBOOK.md', 'config.json', 'observations.json', DOC_NAME, ...UNIQUE_SKILLS.map((s) => 'skills/' + s + '/SKILL.md'), 'skills/' + modeId + '/SKILL.md', 'prompts/quick-command.txt'];
   const containers = ['skills', ...UNIQUE_SKILLS.map((s) => 'skills/' + s), 'skills/' + modeId, 'prompts'];
   return { files, containers };
 }
 /** Ordered creation sequence: containers before the files they hold. */
 function orderedEntries(modeId) {
-  const out = [{ rel: 'PLAYBOOK.md', file: true }, { rel: 'config.json', file: true }, { rel: 'observations.json', file: true }, { rel: 'skills', file: false }];
+  const out = [{ rel: 'PLAYBOOK.md', file: true }, { rel: 'config.json', file: true }, { rel: 'observations.json', file: true }, { rel: DOC_NAME, file: true }, { rel: 'skills', file: false }];
   for (const s of [...UNIQUE_SKILLS, modeId]) out.push({ rel: 'skills/' + s, file: false }, { rel: 'skills/' + s + '/SKILL.md', file: true });
   out.push({ rel: 'prompts', file: false }, { rel: 'prompts/quick-command.txt', file: true });
   return out;
 }
 import { planPin } from './gm3-pin.mjs';
-export function renderFiles(cfg, installId, pl, modeDir, obsBuf, rec, skills = null, pin = null) {
+/** v3.7.8: the bytes of project-skills.json. Only this file of a mode folder names a project, its paths or its skills. */
+export const renderProjectSkills = (rows) => Buffer.from(pretty({ schemaVersion: 1, owner: 'gmmp-v3', roots: rows }), 'utf8');
+export function renderFiles(cfg, installId, pl, modeDir, obsBuf, rec, skills = null, pin = null, projects = []) {
   const m = new Map();
   m.set('PLAYBOOK.md', Buffer.from(renderPlaybook(text(pl, 'payload/PLAYBOOK.md'), cfg, skills, pin), 'utf8'));
   m.set('config.json', Buffer.from(renderConfig(cfg, installId, rec), 'utf8'));
   m.set('observations.json', obsBuf);
+  m.set(DOC_NAME, renderProjectSkills(projects));
   for (const s of UNIQUE_SKILLS) m.set('skills/' + s + '/SKILL.md', Buffer.from(RENDERED_SKILLS.includes(s) ? renderModeSkill(text(pl, 'skills/' + s + '/SKILL.md'), cfg, modeDir, skills) : text(pl, 'skills/' + s + '/SKILL.md'), 'utf8'));
   m.set('skills/' + cfg.mode.id + '/SKILL.md', Buffer.from(renderEntry(text(pl, 'payload/entry-skill.template.md'), cfg, modeDir), 'utf8'));
   m.set('prompts/quick-command.txt', Buffer.from(renderQuick(text(pl, 'payload/prompts/quick-command.txt'), cfg), 'utf8'));
@@ -148,18 +152,62 @@ function scopeFindings(cfg, orcaHome, linkPaths, pin) {
   return F;
 }
 
+// ---------------- project-skills.json (v3.7.8) ----------------
+const block = (code, message, p) => ({ code, class: 'BLOCK', message: message.length > MSG_MAX ? message.slice(0, MSG_MAX - 3) + '...' : message, path: p });
+const DOC_HINT = '; nothing was changed. Repair the file or put its backup in place, then plan again / 이 파일을 고치거나 백업으로 되돌린 뒤 다시 계획하세요.';
+/** The rows of one document, in one spelling, or a B4.project-skills finding. A damaged document is never read as an empty one. */
+function projectRows(buf, p) {
+  let doc;
+  try { doc = JSON.parse(buf.toString('utf8')); } catch { return { finding: block('B4.project-skills', DOC_NAME + ' is not valid JSON' + DOC_HINT, p) }; }
+  // a path a person typed may hold backslashes: they are turned before the check, because the document knows forward slashes only
+  if (doc && Array.isArray(doc.roots)) for (const r of doc.roots) for (const k of ['path', 'projectRoot']) if (r && typeof r[k] === 'string') r[k] = fwd(r[k]);
+  const e = documentFindings(doc), trim = (s) => s.replace(/(?<=[^/:])\/+$/, '');
+  if (e.length) return { finding: block('B4.project-skills', DOC_NAME + ' is not valid (' + e.slice(0, 2).join('; ').slice(0, 160) + ')' + DOC_HINT, p) };
+  return { rows: doc.roots.map((r) => ({ scope: 'project', path: trim(r.path), projectRoot: trim(r.projectRoot), enabled: [...r.enabled].sort(byUtf8) })) };
+}
+/** The document of an installed mode folder: null when there is none, {finding} when it is not this tool's file, else {input, rows | finding}. */
+function installedProjects(f) {
+  if (!f || f.state !== 'v3-same' || f.entries[DOC_NAME].state === 'absent') return null;
+  const p = joinP(f.path, DOC_NAME), foreign = { finding: block('B4.project-skills-foreign', DOC_NAME + ' in the mode folder was not written by GMMP; it stays untouched. Move it out of the mode folder, then plan again / GMMP가 쓴 파일이 아니어서 그대로 두었습니다. 모드 폴더 밖으로 옮긴 뒤 다시 계획하세요.', p) };
+  if (f.entries[DOC_NAME].state !== 'file') return foreign;
+  const { input, buf } = readInput('project-skills', p);
+  let doc;
+  try { doc = JSON.parse(buf.toString('utf8')); } catch { return { input, ...projectRows(buf, p) }; }
+  return doc && doc.owner === 'gmmp-v3' ? { input, ...projectRows(buf, p) } : foreign;
+}
+const realOf = (p) => { try { return physical(p); } catch { return fwd(p); } };
+const hasSkill = (dir, n) => { try { return fs.statSync(joinP(joinP(dir, n), 'SKILL.md')).isFile(); } catch { return false; } };
+/** What the approval page says about the rows. One folder has one scope: a project folder may not be a shared folder too, and a name picked as a
+ *  shared skill (it is written into config.json) may not be one that only a project folder has. */
+function projectFindings(rows, folders, cfg, sets, canonRoot) {
+  const F = [], homes = rows.map((r) => realOf(r.projectRoot)), shared = sets.roots.filter((r) => !r.session && !r.canonical).map((r) => r.real);
+  const scope = (i, why) => F.push(block('B4.skill-folder-scope', why + '; give the folder one scope, then plan again / 스킬 폴더는 공용과 프로젝트 전용 중 하나로만 등록할 수 있습니다.', rows[i].path));
+  rows.forEach((r, i) => {
+    const at = folders[i], project = leafOf(homes[i]) || homes[i];
+    if (folders.findIndex((o) => cmpKey(o) === cmpKey(at)) < i) scope(i, 'this skill folder is registered for a project twice');
+    if (within(at, canonRoot) || within(canonRoot, at) || shared.some((s) => within(s, at))) scope(i, 'this skill folder is registered for a project and as a shared folder');
+    for (const n of sets.missing) if (r.enabled.includes(n) || hasSkill(at, n)) scope(i, 'skill ' + n + ' is picked as a shared skill (externalSkills.custom), but only this project folder has it');
+    if (homes.some((h) => cmpKey(h) !== cmpKey(homes[i]) && within(at, h)) && !within(at, homes[i])) F.push({ code: 'W4.project-source-other', class: 'WARN', message: 'the skill folder of project ' + project + ' lies inside another registered project', path: r.path });
+    F.push({ code: 'I22.project-skills', class: 'INFO', message: listMsg('project-only skill folder / 프로젝트 전용: ' + project + ' (' + r.projectRoot + '), ' + r.enabled.length + ' on: ', r.enabled.length ? r.enabled : ['-'], '; no shared link'), path: r.path });
+    const gone = r.enabled.filter((n) => !hasSkill(at, n));
+    if (gone.length) F.push({ code: 'W4.project-skill-missing', class: 'WARN', message: listMsg('not found in this folder now, kept in the list / 찾지 못함: ', gone), path: r.path });
+  });
+  return F;
+}
+
 /** Link planning (TX-07, TX-09, C10): diff the previous installed link set (from the installed config) against the desired one.
  *  Desired links that are absent get a link op. Previous links that are no longer desired (a removed home, a deselected skill, the old
  *  entry after a mode-id change) are retired: the entry link when it still points at this mode's stub, an external link only when this
  *  mode's committed journal created it and no other committed mode depends on it. Every retired path is in base.links, so it is locked. */
-function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState = 'ok', pins = { ids: [], dirs: [] }) {
+function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState = 'ok', pins = { ids: [], dirs: [] }, projects = []) {
+  const folders = projectFolders(projects), inProject = (p) => inFolders(p, folders);
   const canonRoot = physical(expandHome(pin.canonicalRoot)), pinList = pin.skills.map((s) => s.name);
   const allNames = liveSkills.length ? liveSkills : pinList;
   const validNames = [...new Set([...pinList, ...liveSkills])];
   const selOf = (c) => (c.externalSkills.selected === 'all-pinned' ? allNames : c.externalSkills.selected.filter((n) => validNames.includes(n)));
   // v3.7.2 (skillsets.mjs): the skills outside the pack that are on. System skills are on unless listed in externalSkills.systemOff, personal skills
   // only when picked in externalSkills.custom. Both get the same link as a pack skill; the link target is the folder in the scan root that has it.
-  const setsOf = (c) => skillSetsOf(c, { pin, official: validNames, orcaHome, pins: c === cfg ? pins : { ...pins, suppressed: undefined } });
+  const setsOf = (c) => skillSetsOf(c, { pin, official: validNames, orcaHome, protect: c === cfg ? folders : [], pins: c === cfg ? pins : { ...pins, suppressed: undefined } });
   // v3.7.3: a skill found only in the session's own Claude folder is named for workers and never linked (its real path never reaches a plan)
   const extraOf = (st) => [...st.system, ...st.personal].filter((x) => !x.session).map((x) => ({ name: x.name, target: x.target, kind: 'external', group: x.group }));
   const samePlace = (a, b) => { try { return cmpKey(physical(a)) === cmpKey(physical(b)); } catch { return false; } };
@@ -179,18 +227,22 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState
   if (here.length) findings.push({ code: 'I22.skill-limited', class: 'INFO', message: listMsg('picked skill(s) found only in the skills folder of this Claude session, named for workers and not linked: ', here, '; other accounts and other AIs may not have them') });
   const onLine = skillLines(skillNames(sets))[0];
   if (onLine) findings.push({ code: 'I22.skill-sets', class: 'INFO', message: onLine.length - 2 > MSG_MAX ? onLine.slice(2, MSG_MAX - 1) + '...' : onLine.slice(2) });
+  findings.push(...projectFindings(projects, folders, cfg, sets, canonRoot));
+  const stray = [];
   for (const h of cfg.homes.allowlist) {
     let dir;
     try { dir = physical(h.skillsDir); } catch { continue; }
     const want = [];
     if (h.links.includes('entry')) want.push({ name: cfg.mode.id, target: joinP(modeDir, 'skills/' + cfg.mode.id), kind: 'entry' });
-    if (h.links.includes('external')) { for (const n of sel) want.push({ name: n, target: joinP(canonRoot, n), kind: 'external' }); want.push(...extraOf(sets)); }
+    if (h.links.includes('external')) { for (const n of sel) if (!inProject(joinP(canonRoot, n))) want.push({ name: n, target: joinP(canonRoot, n), kind: 'external' }); want.push(...extraOf(sets)); }
     for (const w of want) {
       const p = joinP(dir, w.name), prior = pathState(p), key = pathKey(p);
       desired.add(cmpKey(p));
       let own = 'none';
       if (prior.state === 'link') own = cmpKey(prior.target) === cmpKey(w.target) ? (w.kind === 'entry' ? 'this-mode' : 'shared-canonical') : 'foreign';
       else if (prior.state !== 'absent') own = 'foreign';
+      // v3.7.8: a link into a project-only folder cannot serve a shared skill of the same name: it is retired below when this mode made it
+      if (own === 'foreign' && w.kind === 'external' && prior.state === 'link' && inProject(p)) { desired.delete(cmpKey(p)); stray.push(p); continue; }
       // v3.7.2: a system or personal skill that this path already reaches (the folder itself when the home is a scan root, or another link that
       // resolves to it) needs nothing. A system skill path held by anything else is left as it is without a finding (owner decision 2): Orca or
       // the agent keeps its own copy there. A personal skill keeps the W4.foreign warning.
@@ -241,7 +293,7 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState
         // a system or personal skill link is compared by where it leads: the scan reports the physical folder, a link may spell the same place differently
         const prior = pathState(p), key = pathKey(p), isOurs = prior.state === 'link' && (cmpKey(prior.target) === cmpKey(w.target) || (!!w.group && samePlace(prior.target, w.target)));
         if (w.journal && !(isOurs && createdByUs(key, p, prior.target))) continue; // gone, replaced or re-made by someone else: not this mode's link any more
-        if (w.journal && lockState !== 'ok' && linkedNow.has(cmpKey(dir)) && isSkill(w.target)) { lockKept.push(w.name); continue; }
+        if (w.journal && lockState !== 'ok' && linkedNow.has(cmpKey(dir)) && isSkill(w.target) && !inProject(w.target)) { lockKept.push(w.name); continue; }
         let own = prior.state === 'absent' ? 'none' : isOurs ? 'this-mode' : 'foreign';
         if (isOurs && w.kind === 'external') {
           if (unreadable || othersNeed(key)) { own = 'shared-canonical'; findings.push({ code: 'I21.shared-link-kept', class: 'INFO', message: 'retired link kept: another committed mode depends on it (or a journal is unreadable)', path: p }); }
@@ -258,6 +310,15 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState
     if (lockKept.length) {
       findings.push({ code: 'W4.skill-lock', class: 'WARN', message: skillLockMessage(lockState, lockKept.length, [...new Set(lockKept)].sort(byUtf8)), path: fwd(expandHome(pin.lockFile || '')).slice(0, 260) });
     }
+  }
+  // v3.7.8: what this plan leaves in a folder that every project reads and that leads into a project-only folder. Named, never removed
+  const gone = new Set(unlinkOps.map((o) => cmpKey(o.dest))), looked = new Set();
+  for (const p of stray) if (gone.has(cmpKey(p))) findings.push({ code: 'W4.project-relink', class: 'WARN', message: 'this link led into a project-only folder and is removed; plan once more to link the shared skill of the same name', path: p });
+  for (const [dir, shown] of folders.length ? [...cfg.homes.allowlist.map((h) => [realOf(h.skillsDir), realOf(h.skillsDir)]), [canonRoot, displayRoot], ...sets.roots.filter((r) => r.session).map((r) => [r.real, null])] : []) {
+    let ents = [];
+    if (!looked.has(cmpKey(dir))) try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { /* reported by scope */ }
+    looked.add(cmpKey(dir));
+    for (const e of ents) if (e.isSymbolicLink() && !gone.has(cmpKey(joinP(dir, e.name))) && inProject(joinP(dir, e.name))) findings.push({ code: 'W4.project-global-copy', class: 'WARN', message: 'a shared link leads into a project-only skill folder, so every project can see that skill; this plan does not remove it / 공용 바로가기가 남아 있어 다른 프로젝트에서도 보입니다.', path: shown ? joinP(shown, e.name) : SESSION_ROOT });
   }
   return { links, findings, linkOps, unlinkOps, deps, selected: sel, canonRoot, displayRoot, skills: skillNames(sets) };
 }
@@ -364,10 +425,11 @@ function exportRoots(docs) {
   }
   return { known: true, roots: [...roots] };
 }
-/** Build the preimage. args: {kind:'plan', configPath, obsPath, orcaHome, payloadDir} or {kind:'edit', orcaHome, modeId, editPath, obsPath, payloadDir}.
+/** Build the preimage. args: {kind:'plan', configPath, obsPath, orcaHome, payloadDir, projectSkillsPath?} (v3.7.8; without it the installed project-skills.json goes on) or {kind:'edit', orcaHome, modeId, editPath, obsPath, payloadDir}.
  *  Returns {preimage, rendered, linkDeps, pl, scope, suggestedEdits?} (scope: exportRoots) or {usage, code?} (USAGE 64) or {stale} (STALE 5, E30.stale-base: the round-2 edit
  *  file names a baseSha256 that the installed config.json no longer hashes to) or {packError} (ERROR 70, E15.baseline). */
-export function buildFromInputs(args) {
+export function buildFromInputs(args) { return withPlanPaths(() => calculatePlan(args)); }
+function calculatePlan(args) {
   const orcaHome = physical(args.orcaHome), pl = loadPayload(args.payloadDir || DEFAULT_PAYLOAD), F = [];
   if (pl.blErrors.length) return { packError: { code: 'E15.baseline', class: 'ERROR', message: ('payload recommendation-baseline.json invalid: ' + [...new Set(pl.blErrors)].slice(0, 4).join('; ')).slice(0, 400) } };
   const inputs = [], ins = {};
@@ -412,6 +474,8 @@ export function buildFromInputs(args) {
   try { obs = parseInput(ob.buf.toString('utf8'), 'observations'); } catch (e) { unparsable.observations = e.message; }
   inputs.push(ins.config, ob.input, { role: 'pin', path: pl.pinPath, sha256: pl.pinSha }, { role: 'payload', path: pl.dir, sha256: pl.treeSha });
   if (ins.edit) inputs.push(ins.edit, ins.cur);
+  const given = args.projectSkillsPath === undefined ? null : readInput('project-skills', args.projectSkillsPath);
+  if (given) inputs.push(given.input);
   const isObj = cfg && typeof cfg === 'object' && !Array.isArray(cfg), typed = cfg;
   const unparsed = (code, m) => ({ code, class: 'ERROR', message: m.length > MSG_MAX ? m.slice(0, MSG_MAX - 3) + '...' : m });
   // 1.9 / D8: a v3.0 config (schemaVersion 2, or any version other than 3) is rejected before the schema check
@@ -448,11 +512,15 @@ export function buildFromInputs(args) {
   const kind = args.kind === 'edit' ? 'partial-edit' : folder.state === 'v3-same' ? 'update' : 'install';
   const others = otherModes(orcaHome, [modeId, previousModeId].filter(Boolean));
   const prevFolder = oldFolder || (folder.state === 'v3-same' ? folder : null);
+  // v3.7.8: the given document, else the installed one, else no rows; an installed document that is damaged or not ours blocks in any case
+  const held = [folder, oldFolder].map(installedProjects).filter(Boolean), doc = given ? projectRows(given.buf, given.input.path) : held.find((x) => x.input) || { rows: [] };
+  if (!given && doc.input) inputs.push(doc.input);
+  const docFindings = [doc, ...held].flatMap((x) => (x.finding ? [x.finding] : [])), projectSkills = docFindings.length ? null : doc.rows;
   const liveCat = readLiveSkillCatalog(pl.pin);
   const pins = mergePins(scanPins(typed), scanPins(prevFolder?.config));
   if (stage) { pins.partial = true; pins.suppressed = stage.suppressed; }
-  const lp = planLinks(cfg, pl.pin, modeDir, prevFolder ? { config: prevFolder.config, dir: prevFolder.path } : null, orcaHome, liveCat.liveSkillNames, liveCat.lockState, pins);
-  const extra = [...lp.findings, ...routerGuard(cfg, lp), ...(stage || norm.converted || (prevFolder && hasClaudePin(prevFolder.config)) ? [convertedFinding(cfg)] : []), ...scopeFindings(cfg, orcaHome, lp.links.map((l) => l.path), pl.pin)];
+  const lp = planLinks(cfg, pl.pin, modeDir, prevFolder ? { config: prevFolder.config, dir: prevFolder.path } : null, orcaHome, liveCat.liveSkillNames, liveCat.lockState, pins, projectSkills || []);
+  const extra = [...docFindings, ...lp.findings, ...routerGuard(cfg, lp), ...(stage || norm.converted || (prevFolder && hasClaudePin(prevFolder.config)) ? [convertedFinding(cfg)] : []), ...scopeFindings(cfg, orcaHome, lp.links.map((l) => l.path), pl.pin)];
   if (folder.state === 'foreign') extra.push({ code: 'B4.' + folder.reason, class: 'BLOCK', message: 'mode folder is foreign (' + folder.reason + ')', path: modeDir });
   if (previousModeId && folder.state !== 'absent') extra.push({ code: 'B4.mode-id-collision', class: 'BLOCK', message: 'new mode id folder already exists', path: modeDir });
   if (others.ids.includes(modeId)) extra.push({ code: 'B4.mode-id-collision', class: 'BLOCK', message: 'mode id ' + modeId + ' is used by another mode' });
@@ -482,7 +550,7 @@ export function buildFromInputs(args) {
       return {preimage:blockedPreimage({args,orcaHome,inputs,decisions,F:[...F,failure],cfg,cfgOk}),pl,scope};
     }
   }
-  const rendered = renderFiles(cfg, installId, pl, modeDir, obsBuf, rec, lp.skills, pagePin);
+  const rendered = renderFiles(cfg, installId, pl, modeDir, obsBuf, rec, lp.skills, pagePin, projectSkills || []);
   const budget = [...shortenedFindings(playbookFit(text(pl, 'payload/PLAYBOOK.md'), cfg, lp.skills, pagePin), joinP(modeDir, 'PLAYBOOK.md')), ...budgetFindings('playbook', rendered.get('PLAYBOOK.md'), joinP(modeDir, 'PLAYBOOK.md'), { installed: true }), ...budgetFindings('entry', rendered.get('skills/' + modeId + '/SKILL.md'), joinP(modeDir, 'skills/' + modeId + '/SKILL.md')),
     ...budgetFindings('quick', rendered.get('prompts/quick-command.txt')), ...UNIQUE_SKILLS.flatMap((s) => budgetFindings(s, rendered.get('skills/' + s + '/SKILL.md'), joinP(modeDir, 'skills/' + s + '/SKILL.md'), { installed: true }))];
   let ops = [], opFind = [];
@@ -500,7 +568,7 @@ export function buildFromInputs(args) {
     const hit = (cls) => findings.some((f) => f.class === cls && (f.code === n || f.code.startsWith(n + '.')));
     derivedChanges.push({ from: ptr, to: n, check: n, result: CHANGED_NODES.test(n) ? 'CHANGED' : hit('BLOCK') || hit('ERROR') ? 'BLOCK' : hit('WARN') ? 'WARN' : 'PASS' });
   }
-  const preimage = { schemaVersion: 3, kind, modeId, previousModeId, orcaHome, tool: { ...TOOL, renderRecipe: RENDER_RECIPE }, inputs, installId, base, decisions, edits, findings, claims, destinations, operations: ops, derivedChanges, recommendation: rec };
+  const preimage = { schemaVersion: 3, kind, modeId, previousModeId, orcaHome, tool: { ...TOOL, renderRecipe: RENDER_RECIPE }, inputs, installId, base, decisions, projectSkills, edits, findings, claims, destinations, operations: ops, derivedChanges, recommendation: rec };
   const out = { preimage, rendered, linkDeps: lp.deps, pl, scope };
   // 3.6 round 1: the suggestions of every out-of-range stored cell become field-level patches after the round-1 edits, against the base read now
   if (editList && rec && rec.suggestions.length) out.suggestedEdits = { baseSha256: ins.cur.sha256, edits: [...executableEdits(editList, cfg), ...rec.suggestions.flatMap((s) => s.patches)] };
@@ -519,7 +587,7 @@ function blockedPreimage({ args, orcaHome, inputs, decisions, F, cfg, cfgOk }) {
 export function rebuild(pre) {
   const get = (r) => (pre.inputs.find((i) => i.role === r) || {}).path;
   if (pre.kind === 'partial-edit') return buildFromInputs({ kind: 'edit', orcaHome: pre.orcaHome, modeId: leafOf(parentOf(get('current-config'))), editPath: get('edit'), obsPath: get('observations'), payloadDir: get('payload') });
-  const args = { kind: 'plan', configPath: get('config'), obsPath: get('observations'), orcaHome: pre.orcaHome, payloadDir: get('payload') };
+  const args = { kind: 'plan', configPath: get('config'), obsPath: get('observations'), orcaHome: pre.orcaHome, payloadDir: get('payload'), projectSkillsPath: get('project-skills') };
   const ordinary = buildFromInputs(args);
   // A CLI BLOCK for a copied marker must replay as that very BLOCK, even under a stage-shaped path.
   if (!isStagePath(args.configPath) || !ordinary.preimage?.findings.some(f => f.code === 'E00.config-schema')) return ordinary;
@@ -541,7 +609,8 @@ export function sealPlan(pre) {
   return { schemaVersion: 3, status, preimage: pre, planHash, approval: challenge ? { challenge } : null, derived: { summaryMarkdown: md, summarySha256: sha256(md) } };
 }
 /** Every envelope field is recomputed from the preimage alone. A schemaVersion 2 envelope or preimage is B5.plan-version before anything else;
- *  B5.backup-map re-renders config.json from the sealed preimage and compares sha256 and bytes with the one sealed config.json publish operation. */
+ *  B5.backup-map re-renders config.json from the sealed preimage and compares sha256 and bytes with the one sealed config.json publish operation.
+ *  v3.7.8: B5.project-skills does the same for project-skills.json; without an operation the file that is there must already hold those bytes. */
 export function verifyPlanEnvelope(plan, token) {
   if (!plan || plan.schemaVersion !== 3 || !plan.preimage || plan.preimage.schemaVersion !== 3) return ['B5.plan-version'];
   // v3.2 (D11): a preimage sealed by another tool version or render recipe (a v3.1 gmmp-render-2 plan included) is B5.plan-version before anything else
@@ -557,6 +626,8 @@ export function verifyPlanEnvelope(plan, token) {
   if (st === 'READY' && pre.recommendation) {
     const ops = pre.operations.filter((o) => o.op === 'publish' && o.dest === pre.orcaHome + '/' + pre.modeId + '/config.json'), txt = renderConfig(pre.decisions, pre.installId, pre.recommendation);
     if (ops.length !== 1 || ops[0].expected.sha256 !== sha256(txt) || ops[0].expected.bytes !== Buffer.byteLength(txt, 'utf8')) e.push('B5.backup-map');
+    const at = pre.orcaHome + '/' + pre.modeId, last = pre.operations.filter((o) => o.dest === at + '/' + DOC_NAME).pop(), now = pre.base.modeFolders.find((f) => f.path === at);
+    if (pre.projectSkills ? !eq(last ? last.expected : now && now.entries && now.entries[DOC_NAME], fileState(renderProjectSkills(pre.projectSkills))) : last || pre.projectSkills === null) e.push('B5.project-skills');
   }
   return [...new Set(e)];
 }

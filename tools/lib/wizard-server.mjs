@@ -15,6 +15,7 @@ import { renumberTrackIds, secondaryRows } from './tracks.mjs';
 import * as upd from './update-check.mjs';
 import { spawnCliSync, driveAbs, SENDER } from './winexec.mjs';
 import { convertedFinding, mergePins } from './accounts.mjs';
+import * as sf from './skill-folders.mjs';
 
 // Orca CLI launch: on Windows resolved by winexec.mjs (PATH x PATHEXT, no current directory, npm wrappers run directly, other wrappers skipped)
 const cliSpawn=(cmd,args,o)=>process.platform==='win32'?spawnCliSync(cmd,args,o):spawnSync(cmd,args,o);
@@ -149,6 +150,9 @@ const KO=new Map(Object.entries({
   'W5.skill-bytes':'작업자용 스킬이 권장 크기보다 큽니다. 설치는 진행됩니다. 필요 없는 개인·시스템 스킬을 꺼 주세요.'
 }));
 const BILINGUAL=new Set(['B1.account','B3.router','B4.mode-skill-foreign','B4.mode-skill-link','E22.journal-unreadable','W4.skill-lock','W5.playbook-bytes','W5.skill-bytes']);
+// v3.7.8: texts about project-only skill folders
+for(const [code,text] of Object.entries(sf.FINDINGS_KO))KO.set(code,text);
+for(const code of sf.FINDINGS_BILINGUAL)BILINGUAL.add(code);
 const EN_ONLY=new Map([['E01.backup-self','The primary and backup providers are the same. Choose a different backup provider.'],
   ['E17','A backup set by hand does not fit the current settings. Check the backups in step 4.'],['B4.gm3-pack','Release verification failed. Check the location and integrity of the approved release.'],
   ['I23.claude-account-converted','The fixed Claude account was removed. Workers run with the account Orca selects. Links in the previous account folder are left as they are.']]);
@@ -505,11 +509,14 @@ function snapshot(opts,scanRoots){
   if(draft&&Array.isArray(draft.customTracks)&&new Set(draft.customTracks.map(t=>t&&t.id)).size!==draft.customTracks.length){draft=structuredClone(draft);renumberedTracks=renumberTrackIds(draft);}
   if(opts.config&&modeId&&draft.mode.id!==modeId)throw Object.assign(Error(),{result:failure({usage:'mode ID differs from config'})});
   const mode=draft?.mode??{id:modeId,displayName:'',triggers:[]};
+  const {rows,finding}=io.readProjectSkills(opts.orcaHome,mode.id);
+  if(finding)findings=[...findings,finding];
   const data=projection({draft,mode:{...mode,source:draft?(opts.config?'config':'installed'):'none'},upgrade:!!draft&&fs.existsSync(path.join(opts.orcaHome,mode.id,'config.json')),
-    orcaHome:opts.orcaHome,renumberedTracks,converted,pins,scanRoots},base);
+    orcaHome:opts.orcaHome,renumberedTracks,converted,pins,scanRoots,rows},base);
   return {base,configPath,data,findings,converted,pins};
 }
-function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins,scanRoots},base){
+// v3.7.8: rows = the project-only folders of the opened mode (null: damaged); shownRows = the ones on the page, when it has changed them
+function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins,scanRoots,rows,shownRows=rows},base){
   const {pl}=base,meta=io.payloadMeta(pl);
   const LEGACY_CODEX=/^gpt-(6\.1-(sol|astra)|6-(sol|astra)|[0-5]\.)/,SKIP_CODEX=/^(gpt-reserve|codex-auto-review)$/;
   const catalogModels=Object.fromEntries(Object.keys(base.O.providers).map(p=>{
@@ -550,11 +557,11 @@ function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins
     observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,modelOrder,pickOrder:pickOrders,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
     pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,skillGroups:cat.skillGroups,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
     presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft}),converted).evaluation:null};
-  return data;
+  return {...sf.unlisted(data,shownRows),projectSkills:rows};
 }
 export function projectRefresh(job,base){
   const data=projection({...job,draft:job.loaded,scanRoots:job.roots},base);
-  const posted=job.posted?evaluated(context(base,{C:job.draft}),job.converted):null;
+  const posted=job.posted?{...evaluated(context(base,{C:job.draft}),job.converted),projectSkills:job.shownRows}:null;
   return {data,posted};
 }
 export function workerEnv(source){
@@ -576,6 +583,8 @@ export async function createWizardServer(opts){
   snap.findings.push(...residue);
   if(residue.length)(opts.stderr??(s=>process.stderr.write(s)))('I61.staging-residue-kept '+residue.length+'\n');
   const timeoutMs=opts.idleMs??opts.timeoutMs??600000;
+  let shownRows=snap.data.projectSkills,found=null,finding=null;
+  const findCtl=new AbortController();
   let staging,active,installBusy=false,closing=false,timer,port,resolveClosed,closeReason,scanRoots;
   // v3.7.2: system and personal skill candidates of the current scan roots, as the page shows them (read-only scan, skillsets.mjs)
   const skillScan=()=>{const pin=snap.base.pl.pin,cat=withIntros(readLiveSkillCatalog(pin,{orcaHome:opts.orcaHome,extraRoots:scanRoots??snap.data.draft?.externalSkills?.extraRoots,pins:snap.pins}),pin,{orcaHome:opts.orcaHome,pins:snap.pins});
@@ -599,7 +608,7 @@ export async function createWizardServer(opts){
     catalog:()=>{
       const c=readLiveSkillCatalog(snap.base.pl.pin);
       const data={pinSkills:c.skills.map(s=>s.name),skillCatalog:c.skills,installedSkills:c.installedSkills,
-        liveSkillMeta:{fromLock:c.fromLock,liveCommit:c.liveCommit,pinCommit:c.pinCommit,addedSkills:c.addedSkills,removedSkills:c.removedSkills,isUpdated:c.isUpdated},...skillScan()};
+        liveSkillMeta:{fromLock:c.fromLock,liveCommit:c.liveCommit,pinCommit:c.pinCommit,addedSkills:c.addedSkills,removedSkills:c.removedSkills,isUpdated:c.isUpdated},...sf.unlisted(skillScan(),shownRows)};
       Object.assign(snap.data,data);
       return {...data,setup:setup()};
     }
@@ -624,14 +633,14 @@ export async function createWizardServer(opts){
   function drain(){
     if(draining)return;
     draining=true;
-    clearTimeout(timer);updCtl.abort();
+    clearTimeout(timer);updCtl.abort();findCtl.abort();
     const f=flight;cancel(f);
     const sockets=new Promise(resolve=>{
       const force=setTimeout(()=>server.closeAllConnections(),2000);
       server.close(()=>{clearTimeout(force);resolve();});
       server.closeIdleConnections();
     });
-    Promise.allSettled([sockets,f?.done,pack.close(),packAction]).then(()=>{
+    Promise.allSettled([sockets,f?.done,pack.close(),packAction,finding]).then(()=>{
       try{io.closeStaging(staging);}finally{resolveClosed(closeReason);}
     });
   }
@@ -705,7 +714,7 @@ export async function createWizardServer(opts){
       // Commit point. No async boundary before detaching the previous approval.
       const oldPlan=active,oldObs=obsEntry;
       if(active)detach('superseded');
-      snap=next;staging=handle;obsEntry=entry;obsPath=base.oMeta.path;scanRoots=input.roots;revision++;
+      snap=next;staging=handle;obsEntry=entry;obsPath=base.oMeta.path;scanRoots=input.roots;shownRows=input.shownRows;revision++;
       for(const retired of [oldPlan,oldObs!==entry?oldObs:null]){
         if(!retired)continue;
         try{if(!io.removeChild(staging,retired.seq))notes.push(kept);}catch{notes.push(kept);}
@@ -721,7 +730,8 @@ export async function createWizardServer(opts){
   }
   function refresh(b,response){
     if(installBusy)refuse(409,'E61.install-busy');
-    requireShape(keys(b,['draft'])&&(!('draft' in b)||object(b.draft)));
+    requireShape(keys(b,['draft','projectSkills'])&&(!('draft' in b)||object(b.draft)));
+    const pageRows='projectSkills'in b?rowsOf(b):shownRows;
     const raw=b.draft??snap.data.draft;
     let x;
     try{x=raw?context(snap.base,{C:raw}):null;}catch{return domain('E64.refresh-failed','draft');}
@@ -732,7 +742,7 @@ export async function createWizardServer(opts){
     const roots=b.draft?(draft.externalSkills?.extraRoots??[]):scanRoots??draft?.externalSkills?.extraRoots;
     const input={draft,pins,roots,converted:!!(snap.converted||x?.converted),posted:!!b.draft,
       loaded:snap.data.draft,mode:snap.data.mode,upgrade:snap.data.upgrade,renumberedTracks:snap.data.renumberedTracks,
-      orcaHome:opts.orcaHome,current:snap.base.O,payload:snap.base.pl.dir,treeSha:snap.base.pl.treeSha};
+      rows:snap.data.projectSkills,shownRows:pageRows,orcaHome:opts.orcaHome,current:snap.base.O,payload:snap.base.pl.dir,treeSha:snap.base.pl.treeSha};
     const ms=opts.refreshDeadlineMs??210000;
     pack.invalidate();
     const f=flight={response,snap,active,path:obsPath,env:workerEnv(process.env),stop:new Int32Array(new SharedArrayBuffer(4)),
@@ -769,6 +779,41 @@ export async function createWizardServer(opts){
     }
     return {orcaBin,sessions:targets,error:''};
   }
+  // v3.7.8 step 5: every change of a skill folder is one request. The draft and the rows live on the page, and a refusal carries neither, so nothing there
+  // can be half changed. A change that was made retires the plan sealed before it, so its approval no longer installs anything.
+  function rowsOf(b){
+    requireShape(b.projectSkills===null||Array.isArray(b.projectSkills)&&!sf.rowErrors(b.projectSkills).length);
+    return b.projectSkills;
+  }
+  function folderShape(b){
+    requireShape(keys(b,['draft','projectSkills','action'])&&object(b.draft)&&'projectSkills'in b&&sf.actionOk(b.action));
+    rowsOf(b);
+  }
+  const refused=why=>({status:'BLOCK',exitCode:2,findings:[{code:'E65.'+why,class:'BLOCK',message:sf.REFUSED[why][1]}],data:null});
+  function skillFolders(b){
+    folderShape(b);
+    const x=context(snap.base,{C:b.draft});
+    if(x.error)return {...x.error,data:null};
+    const ctx={pin:x.pin,official:[...officialNames(x.pin),...x.pin.skills.map(s=>s.name)],orcaHome:opts.orcaHome,pins:mergePins(...[snap.pins,x.pins].filter(Boolean)),found,projects:found?.projects};
+    const r=sf.changeFolders({config:x.C,roots:b.projectSkills},b.action,ctx);
+    if(r.error)return refused(r.error);
+    const view=sf.folderView(r,ctx);
+    if(r.changed)retire('superseded');
+    scanRoots=r.config.externalSkills?.extraRoots;shownRows=r.roots;
+    return ok('FOLDERS',{changed:r.changed,draft:r.config,projectSkills:r.roots,...view,...sf.unlisted(skillScan(),r.roots)});
+  }
+  // one question to Orca at a time; a failed one keeps the folders that were found before
+  function findFolders(){
+    return finding??=sf.findFolders({run:opts.repoRunner,signal:findCtl.signal})
+      .then(r=>{found=r.state==='ok'||!found?r:{...found,state:r.state};}).finally(()=>{finding=null;});
+  }
+  // undefined: plan.mjs goes on with the installed document. That is also right for an empty list when the page never saw the rows of this mode
+  function planRows(b,modeId){
+    if(!b.projectSkills||modeId===snap.data.mode.id)return b.projectSkills??undefined;
+    const own=io.readProjectSkills(opts.orcaHome,modeId);
+    if(!own.finding&&!own.rows.length)return b.projectSkills;
+    return b.projectSkills.length?null:undefined;
+  }
   function dispatch(name,b){
     if(name==='state')return state();
     if(name==='ping'){requireShape(keys(b,[]));return ok('PONG',{timeoutMs});}
@@ -777,9 +822,10 @@ export async function createWizardServer(opts){
       requireShape(keys(b,['extraRoots'])&&Array.isArray(b.extraRoots)&&b.extraRoots.length<=4&&new Set(b.extraRoots).size===b.extraRoots.length
         &&b.extraRoots.every(r=>typeof r==='string'&&r.length>=2&&r.length<=260&&/^(~\/|[A-Za-z]:\/|\/)./.test(r)));
       scanRoots=b.extraRoots.slice();
-      const data=skillScan();Object.assign(snap.data,data);
+      const data=sf.unlisted(skillScan(),shownRows);Object.assign(snap.data,data);
       return ok('SCANNED',data);
     }
+    if(name==='skill-folders')return skillFolders(b);
     if(name==='notify-sessions'){
       requireShape(keys(b,['modeId','txId','dryRun'])&&typeof b.modeId==='string'&&/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.modeId)&&(!('txId'in b)||typeof b.txId==='string')&&(!('dryRun'in b)||typeof b.dryRun==='boolean'));
       const {orcaBin,sessions:targets,error}=discoverModeSessions(b.modeId);
@@ -838,7 +884,8 @@ export async function createWizardServer(opts){
     // manual {company: model} is the user's own pick. With a preset it feeds that preset; alone it repairs the posted draft (pickModels).
     if(name==='preset')requireShape(keys(b,['draft','q1','preset','resetManual','manual'])&&('preset'in b?Object.hasOwn(presets,b.preset):object(b.draft)&&object(b.manual)&&!('resetManual'in b))&&(Object.hasOwn(b,'q1')!==Object.hasOwn(b,'draft'))&&(object(b.q1)||object(b.draft))&&(!('resetManual'in b)||typeof b.resetManual==='boolean')
       &&(!('manual'in b)||object(b.manual)&&Object.keys(b.manual).length>0&&Object.values(b.manual).every(m=>typeof m==='string'&&/^\S{1,64}$/.test(m))));
-    else requireShape(object(b.draft)&&(name==='backup-rule'||keys(b,['draft'])));
+    else requireShape(object(b.draft)&&(name==='backup-rule'||keys(b,name==='plan'?['draft','projectSkills']:['draft'])));
+    if(name==='plan'&&'projectSkills'in b)rowsOf(b);
     const x=context(snap.base,b.q1?{q1:b.q1}:{C:b.draft});
     if(x.error)return {...x.error,data:name==='plan'?null:{draft:null,evaluation:null}};
     const converted=snap.converted||x.converted;
@@ -860,11 +907,13 @@ export async function createWizardServer(opts){
       return {...r,bytes:undefined,data:{...data,draft,written:false,evaluation:draft?evaluated(context(snap.base,{C:draft}),converted).evaluation:null}};
     }
     if(name==='backup-rule')return backup(snap.base,x,b,converted);
+    const projectSkills=planRows(b,x.C.mode.id);
+    if(projectSkills===null)return refused('other-mode');
     try{
       if(obsEntry&&!io.observationsIntact(staging,obsEntry))refuse(409,'E61.plan-tampered');
       staging??=io.openStaging(sel);
       const pins=snap.pins?mergePins(snap.pins,x.pins):x.pins;
-      const {result,entry}=io.planFromDraft({C:x.C,converted,pins,obsPath,orcaHome:opts.orcaHome,payloadDir:snap.base.pl.dir,staging});
+      const {result,entry}=io.planFromDraft({C:x.C,converted,pins,obsPath,orcaHome:opts.orcaHome,payloadDir:snap.base.pl.dir,staging,projectSkills});
       if(!entry)return {...result,data:null};
       retire('superseded');active=entry;
       const {planHash,planSha256,operations,modeId,challenge}=entry;
@@ -903,7 +952,7 @@ export async function createWizardServer(opts){
       if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
       touch();
       const name=target.slice(5);
-      if(!['state','ping','setup-check','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','notify-sessions','update-check','update-request','skill-pack-check','skill-pack-inspect','shutdown'].includes(name))refuse(404,'E60.not-found');
+      if(!['state','ping','setup-check','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','skill-folders','notify-sessions','update-check','update-request','skill-pack-check','skill-pack-inspect','shutdown'].includes(name))refuse(404,'E60.not-found');
       const allowed=name==='state'?'GET':'POST';
       if(method!==allowed)refuse(405,'E60.method',allowed);
       let b;
@@ -921,7 +970,7 @@ export async function createWizardServer(opts){
         await pack.initial();
         if(closing||res.destroyed)return;
       }
-      if(flight&&['probe','plan','install','scan-skills','install-skill-pack','update-request','notify-sessions'].includes(name))refuse(409,'E61.refresh-busy');
+      if(flight&&['probe','plan','install','scan-skills','skill-folders','install-skill-pack','update-request','notify-sessions'].includes(name))refuse(409,'E61.refresh-busy');
       if(!['state','ping','shutdown','update-check'].includes(name)&&(installBusy||pack.fenced))refuse(409,'E61.install-busy');
       if(name==='skill-pack-check'||name==='skill-pack-inspect'){
         if(flight)refuse(409,'E61.refresh-busy');
@@ -958,6 +1007,11 @@ export async function createWizardServer(opts){
         closeReason='update-requested '+b.version;closing=true;drain();res.setHeader('Connection','close');return send(200,{status:'CLOSING'});
       }
       if(name==='shutdown'){requireShape(keys(b,[]));closeReason='shutdown';closing=true;drain();res.setHeader('Connection','close');return send(200,{status:'CLOSING'});}
+      if(name==='skill-folders'&&b.action?.type==='find'){
+        folderShape(b);
+        await findFolders();
+        if(closing||res.destroyed)return;
+      }
       send(200,dispatch(name,b));
     }catch(e){
       if(e.result)return send(200,e.result);

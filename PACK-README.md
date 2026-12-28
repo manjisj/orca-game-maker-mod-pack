@@ -1,6 +1,6 @@
 # GMMP v3.7 (ACCEPTED release)
 
-Game Maker Mod Pack `3.7.7` on top of v3.7.6: usage-based parallel cards, sturdier Orca reads, clearer model, backup and skill steps.
+Game Maker Mod Pack `3.7.8` on top of v3.7.7: project-only skill folders in wizard step 5, faster install, recovery and planning.
 
 ## 처음 설치 / First setup
 1. Node 20 이상(시험: Windows x64 22.18.0, 24.21.0)과 Orca를 설치하고 쓸 AI 도구에 로그인합니다. / Install Node 20+ and Orca; sign in to your AI tools.

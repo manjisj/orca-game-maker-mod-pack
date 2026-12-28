@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.invalid/gmmp/v3/project-skills.schema.json",
+  "title": "GMMP v3.7.8 project-skills.json",
+  "description": "Skill folders that belong to one project. Lives in the installed mode folder. config.json never mentions this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "owner",
+    "roots"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "owner": {
+      "const": "gmmp-v3"
+    },
+    "roots": {
+      "description": "One row per skill folder. The first row wins when two folders of one project hold the same name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/root"
+      }
+    }
+  },
+  "$defs": {
+    "localPath": {
+      "description": "Absolute local path with forward slashes, without . or .. parts; no network path",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 260,
+      "pattern": "^(?!.*/\\.{1,2}(/|$))([A-Za-z]:/[^:\\\\\\u0000-\\u001f]*|/(?!/)[^\\\\\\u0000-\\u001f]*)$"
+    },
+    "root": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "path",
+        "projectRoot",
+        "enabled"
+      ],
+      "properties": {
+        "scope": {
+          "const": "project"
+        },
+        "path": {
+          "description": "The skill folder: its direct child folders with a SKILL.md are the skills",
+          "$ref": "#/$defs/localPath"
+        },
+        "projectRoot": {
+          "description": "The project the folder belongs to, confirmed by the user",
+          "$ref": "#/$defs/localPath"
+        },
+        "enabled": {
+          "description": "Folder names of the skills that are on; a new skill in the folder stays off",
+          "type": "array",
+          "maxItems": 200,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+          }
+        }
+      }
+    }
+  }
+}

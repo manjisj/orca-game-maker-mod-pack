@@ -29,6 +29,8 @@
 import fs from 'node:fs';
 import { expandHome, physical, joinP, parentOf, leafOf, cmpKey, within, isAbs, hasDotSegment, fwd } from './paths.mjs';
 import { UNIQUE_SKILLS } from './bytes.mjs';
+import { clone } from './canonical-json.mjs';
+import { check } from './schema-lite.mjs';
 import { sessionSkillRoot, defaultClaudeSkills, privateText, accountSegments } from './accounts.mjs';
 
 export const SYSTEM_SOURCES = ['stablyai/orca', 'vercel-labs/skills'];
@@ -90,6 +92,9 @@ function lockSources(lockFile) {
   return out;
 }
 const phys = (p) => { try { return physical(p); } catch { return fwd(p); } };
+/** v3.7.8: the physical folders of the rows of project-skills.json, and whether a path leads into one of them. */
+export const projectFolders = (rows) => rows.map((r) => phys(r.path));
+export const inFolders = (p, folders) => folders.length > 0 && folders.some((d) => within(phys(p), d));
 /** Scan roots in order: the canonical root, the valid extra roots, then the session root (session: true, path SESSION_ROOT). Each: {path (as configured), dir (expanded), real, state}; only state 'ok' is
  *  read. scanSkills adds truncated: true to a root that holds more skills (or more unread folders) than it reads. */
 export function skillRoots(pin, extraRoots = [], orcaHome = null, sessionRoot = null) {
@@ -131,8 +136,9 @@ function scanPrivacy(roots, targets, pins) {
 /** Read-only scan. official: names of the pack (pin plus live lock entries). Returns {system, personal, roots}; every skill is
  *  {name, group, why, root, target, description, detail, limited?, session?, hiddenTarget?}: root is the configured root text, target the physical folder
  *  a link points at (SESSION_ROOT/<name> for a session-only skill, which is never linked). hiddenTarget: the target leads into an account folder, so
- *  only a link operation may show it. A session-only skill named after an account is left out. */
-export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = null, sessionRoot = sessionSkillRoot(), pins = { ids: [], dirs: [] } } = {}) {
+ *  only a link operation may show it. A session-only skill named after an account is left out.
+ *  protect (v3.7.8): physical folders that belong to one project; a skill that leads into one is not a shared skill, whichever root lists it. */
+export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = null, sessionRoot = sessionSkillRoot(), pins = { ids: [], dirs: [] }, protect = [] } = {}) {
   const off = new Set(official), roots = skillRoots(pin, extraRoots, orcaHome, sessionRoot), home = orcaHome && isAbs(orcaHome) ? phys(orcaHome) : null;
   const sources = lockSources(fwd(expandHome((pin && pin.lockFile) || ''))), seen = new Set(), system = [], personal = [];
   // Delay metadata until even the last root's child aliases are known. Reuse each resolved target.
@@ -154,6 +160,7 @@ export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = nul
       if (!isFile) continue;
       const target = phys(at);
       if (home && within(target, home)) continue;
+      if (inFolders(target, protect)) continue;
       // a link to the same name in another scan root (never the session root: a configured root keeps what it lists) belongs to that root (an earlier root already has it in `seen`, a later one lists it itself)
       if (cmpKey(target) !== cmpKey(at) && roots.some((o) => o !== r && !o.session && o.state === 'ok' && cmpKey(target) === cmpKey(joinP(o.real, n)))) continue;
       // the cut counts skills that pass the filters; only one more such skill marks the root (v3.7.7: a folder without SKILL.md after the last one does not)
@@ -209,7 +216,34 @@ export function resolveSkillSets(cfg, scan, reservedNames = []) {
     pickedSystem: scan.system.filter((s) => want.has(s.name) && !res.has(s.name)), reserved: [...sysOn, ...perOn].filter((s) => res.has(s.name)), roots: scan.roots, privateRoot: scan.privateRoot };
 }
 /** scanSkills + resolveSkillSets for one config (its mode id and the mode skill names are reserved). */
-export const skillSetsOf = (cfg, { pin, official = [], orcaHome = null, pins } = {}) => resolveSkillSets(cfg, scanSkills({ pin, official, extraRoots: skillPrefs(cfg).extraRoots, orcaHome, ...(pins ? { pins } : {}) }), reservedSkillNames(cfg));
+export const skillSetsOf = (cfg, { pin, official = [], orcaHome = null, pins, protect = [] } = {}) => resolveSkillSets(cfg, scanSkills({ pin, official, extraRoots: skillPrefs(cfg).extraRoots, orcaHome, protect, ...(pins ? { pins } : {}) }), reservedSkillNames(cfg));
+/** v3.7.8: moves one skill folder between the shared scope (externalSkills.extraRoots) and the project scope (a row of project-skills.json).
+ *  draft: {config, roots}, roots being the rows. Returns a new {config, roots}, or {error, limit?}; the given draft is never changed, so a refused
+ *  move leaves everything as it was. to 'project' needs projectRoot and a readable folder: a picked name goes along when the scan finds it in this very
+ *  folder. to 'shared' takes every name that is on, also one whose folder is missing now; a system skill that was off is listed in systemOff,
+ *  because it would be on by default. */
+export const MAX_NAMES = 32;
+export function moveFolder(draft, folder, to, { projectRoot, pin, official = [], orcaHome = null } = {}) {
+  const at = (p) => cmpKey(phys(expandHome(p))), key = at(folder), p = skillPrefs(draft.config), config = clone(draft.config);
+  const scan = (extraRoots, protect) => scanSkills({ pin, official, extraRoots, orcaHome, protect });
+  const done = (roots, change) => { Object.assign(config.externalSkills, change); return check('project-skills', { schemaVersion: 1, owner: 'gmmp-v3', roots }).length ? { error: 'row-invalid' } : { config, roots }; };
+  if (to === 'project') {
+    const from = p.extraRoots.filter((r) => at(r) === key), s = scan(p.extraRoots, []);
+    if (!from.length) return { error: 'not-shared' };
+    if (!s.roots.some((r) => r.state === 'ok' && !r.canonical && from.includes(r.path))) return { error: 'folder-unreadable' };
+    const here = new Set([...s.system, ...s.personal].filter((x) => from.includes(x.root)).map((x) => x.name));
+    const row = { scope: 'project', path: fwd(expandHome(from[0])).replace(/\/+$/, ''), projectRoot: typeof projectRoot === 'string' ? fwd(projectRoot) : null, enabled: p.custom.filter((n) => here.has(n)).sort() };
+    return done([...clone(draft.roots), row], { extraRoots: p.extraRoots.filter((r) => at(r) !== key), custom: p.custom.filter((n) => !here.has(n)) });
+  }
+  const rows = draft.roots.filter((r) => at(r.path) === key), rest = clone(draft.roots.filter((r) => at(r.path) !== key));
+  if (!rows.length) return { error: 'not-project' };
+  const on = rows.flatMap((r) => r.enabled), custom = [...new Set([...p.custom, ...on])], extraRoots = [...p.extraRoots.filter((r) => at(r) !== key), rows[0].path];
+  if (custom.length > MAX_NAMES) return { error: 'custom-full', limit: MAX_NAMES };
+  if (extraRoots.length > MAX_EXTRA_ROOTS) return { error: 'extra-roots-full', limit: MAX_EXTRA_ROOTS };
+  const off = scan(extraRoots, projectFolders(rest)).system.filter((x) => x.root === rows[0].path && !on.includes(x.name)).map((x) => x.name), systemOff = [...new Set([...p.systemOff, ...off])];
+  if (systemOff.length > MAX_NAMES) return { error: 'system-off-full', limit: MAX_NAMES };
+  return done(rest, { extraRoots, custom, systemOff });
+}
 /** The place a finding may name: the target, or the configured root and name when the target leads into an account folder or (v3.7.7) its folder has
  *  another name: the approval page reads the skill name from the end of this path (render.mjs skillChoices). Links always use the target. */
 export const skillPlace = (x) => (x.hiddenTarget || leafOf(x.target) !== x.name ? joinP(fwd(x.root).replace(/\/+$/, ''), x.name) : x.target);

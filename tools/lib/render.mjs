@@ -5,10 +5,11 @@
 // Nothing here reads planHash, the challenge or the summary when rendering payload bytes.
 // v3.7.3 (E12): approval.mjs tries renderSummary first and shows a grouped page only when this one is over SUMMARY_MAX.
 import { canonical } from './canonical-json.mjs';
-import { PLAYBOOK_MAX_BYTES, utf8Bytes } from './bytes.mjs';
+import { PLAYBOOK_MAX_BYTES, UNIQUE_SKILLS, utf8Bytes } from './bytes.mjs';
+import { TOOL_ROOT, cmpKey, fwd } from './paths.mjs';
 import { renderGateTable, RISK_LABEL, BUILTIN_EXTRA } from './gates.mjs';
 import { extraTracks, resolveExtra, extraTracksMap, extraTrackLines, cellsText, orderKo, FIT_LEVELS, FIT_DROPPED } from './tracks.mjs';
-import { skillLines } from './skillsets.mjs';
+import { skillLines, SYSTEM_NAMES } from './skillsets.mjs';
 import { TRACKS, TIERS, EFFORTS, PROVIDERS, ABBR, TRK_KO, ROLE_KO, cellTxt } from './recommend.mjs';
 
 // v3.2 (V32_ENGINE_PLAN 3.6, D10/D11): gmmp-render-3. For a preimage without decisions.backupPolicy it is the gmmp-render-2 function byte for byte
@@ -156,6 +157,59 @@ export function skillChoices(es, findings = []) {
   if (a('extraRoots').length) out.push(' + 추가 탐색 폴더(' + a('extraRoots').join(', ') + ')');
   return out.join('');
 }
+// ---------------- skill folders on the approval page (v3.7.8) ----------------
+const LOCK_WHY = { earlier: '먼저 등록한 폴더의 스킬을 사용 / the skill of the folder registered first is used', mode: '모드 스킬을 사용 / the mode skill is used', system: '같은 이름의 시스템 스킬을 사용 / the system skill with the same name is used' };
+/** What each row of project-skills.json hands out, from the plan alone: {rows: [{on, locked: [[name, why]]}], cut}. The order of the checks is the one of
+ *  project-scope.mjs skillsOf. System skills are the known names, the ones switched off and the ones this plan found (I22.skill-system, I22.skill-sets);
+ *  cut: that finding was shortened, so a system skill can be missing from it. */
+function projectSkillView(pre, folders) {
+  const es = pre.decisions.externalSkills || {}, system = new Set([...SYSTEM_NAMES, ...(es.systemOff || [])]), seen = new Set();
+  let cut = false;
+  for (const f of pre.findings) {
+    if (f.code === 'I22.skill-system' && f.path) system.add(leafOf(f.path));
+    if (f.code !== 'I22.skill-sets') continue;
+    const names = (/system skills (.+)$/.exec(f.message) || ['', ''])[1].replace(/\.+$/, '').split(', ');
+    if (f.message.endsWith('...')) { cut = true; names.pop(); } // the last name may be half a name
+    names.forEach((n) => system.add(n));
+  }
+  const rows = folders.map((r) => {
+    const on = [], locked = [];
+    for (const n of r.enabled) {
+      const id = cmpKey(r.projectRoot) + '\n' + n, why = seen.has(id) ? 'earlier' : n === pre.modeId || UNIQUE_SKILLS.includes(n) ? 'mode' : system.has(n) ? 'system' : null;
+      seen.add(id);
+      if (why) locked.push([n, why]); else on.push(n);
+    }
+    return { on, locked };
+  });
+  return { rows, cut };
+}
+/** Every registered skill folder with its scope, then the links this install removes and the links that stay. Read from the sealed preimage only. A plan
+ *  without a folder, or of a version before project-skills.json, adds nothing. */
+export function renderSkillFolders(pre, L) {
+  const es = (pre.decisions && pre.decisions.externalSkills) || {}, shared = Array.isArray(es.extraRoots) ? es.extraRoots : [], rows = pre.projectSkills;
+  if (!Array.isArray(rows) || rows.length + shared.length === 0) return;
+  const list = (a) => a.length + ': ' + (a.length ? a.join(', ') : '없음 / none'), at = (code) => pre.findings.filter((f) => f.code === code && f.path).map((f) => f.path);
+  L.push('## 스킬 폴더 / skill folders ' + (rows.length + shared.length));
+  for (const p of shared) L.push('- 공용 / Shared: ' + p + ' · 모든 프로젝트에서 사용 / used in every project');
+  if (shared.length) {
+    const off = new Set(['I22.skill-system', 'W4.skill-missing', 'W4.skill-name'].flatMap(at).map(leafOf));
+    L.push('- 켠 공용 개인 스킬 / shared personal skills on ' + list((es.custom || []).filter((n) => !off.has(n))));
+  }
+  const view = projectSkillView(pre, rows), gone = new Set(at('W4.project-skill-missing'));
+  rows.forEach((r, i) => {
+    const { on, locked } = view.rows[i];
+    L.push('- 프로젝트 전용 / Project only: ' + r.path + ' · 대상 프로젝트 / project: ' + (leafOf(r.projectRoot) || r.projectRoot) + ' (' + r.projectRoot + ')', '- · 켠 스킬 / on ' + list(on));
+    if (locked.length) L.push('- · 잠긴 스킬 / locked ' + locked.length + ': ' + Object.keys(LOCK_WHY).map((w) => [w, locked.filter((x) => x[1] === w).map((x) => x[0])]).filter((x) => x[1].length).map(([w, ns]) => ns.join(', ') + ' (' + LOCK_WHY[w] + ')').join('; '));
+    if (gone.has(r.path)) L.push('- · 켠 스킬 중 폴더에 없는 것이 있음 / some skills that are on are not in the folder: W4.project-skill-missing');
+  });
+  if (rows.length) L.push('- 프로젝트 전용 스킬은 작업 폴더가 대상 프로젝트로 확인될 때만 배정하며, 잠금도 그때 다시 확인합니다 / project-only skills are handed out only in a confirmed workspace of that project; locks are checked again then' + (view.cut ? ' · 시스템 스킬 목록이 길어 일부 잠금이 빠졌을 수 있음 / the list of system skills was shortened, so a lock can be missing here' : ''));
+  const homes = new Map(), un = pre.operations.filter((o) => o.op === 'unlink');
+  for (const o of un) homes.set(parentOf(o.dest), [...(homes.get(parentOf(o.dest)) || []), leafOf(o.dest)]);
+  if (un.length) L.push('- 회수할 바로가기 / links this install removes ' + un.length + ': ' + [...homes].map(([h, ns]) => h + ' [' + ns.join(', ') + ']').join('; '));
+  const needed = new Set(at('I21.shared-link-kept')), stay = at('W4.project-global-copy'), used = stay.filter((p) => needed.has(p)), outside = stay.filter((p) => !needed.has(p));
+  if (used.length) L.push('- 다른 모드가 쓰거나 설치 기록을 읽을 수 없어 남기는 바로가기 / links kept because another mode uses them or an install record is unreadable ' + list(used));
+  if (outside.length) L.push('- GMMP 밖에 남는 바로가기 / links that remain outside GMMP (이 모드가 만든 것으로 확인되지 않아 지우지 않음, 다른 프로젝트에서도 보임 / not proven to be made by this mode, so not removed; other projects still see the skill) ' + list(outside));
+}
 /** The approval page. planHash is passed only for the bounded pointers; it never feeds a hashed field. */
 export function renderSummary(pre, ch, planHash = '') {
   if (pre.recommendation === null || pre.findings.some((f) => /^E00\./.test(f.code))) return renderEarly(pre, planHash);
@@ -166,6 +220,7 @@ export function renderSummary(pre, ch, planHash = '') {
   renderCells(pre, L);
   if (D.homes) { L.push('## 홈 ' + D.homes.allowlist.length + '개'); for (const hm of D.homes.allowlist) L.push('- home ' + hm.id + ': ' + hm.skillsDir + ' [' + hm.links.join(', ') + ']' + (hm.provider ? ' ' + hm.provider + '/' + hm.accountId : '')); }
   if (D.externalSkills) L.push('- 외부 스킬: ' + (Array.isArray(D.externalSkills.selected) ? D.externalSkills.selected.join(', ') : D.externalSkills.selected) + skillChoices(D.externalSkills, pre.findings) + ', pin ' + D.externalSkills.pinSha256.slice(0, 12));
+  renderSkillFolders(pre, L);
   const sets = renderLinks(pre, L, over);
   const other = pre.operations.filter((o) => o.op !== 'link' && o.op !== 'unlink');
   L.push('## 작업 ' + pre.operations.length + '건 (링크 ' + (pre.operations.length - other.length) + '건은 위 링크 절에 포함)');
@@ -232,10 +287,11 @@ export function playbookFit(tpl, cfg, skills = null, pin = null) {
 }
 export function renderPlaybook(tpl, cfg, skills = null, pin = null) { return playbookFit(tpl, cfg, skills, pin).text; }
 /** v3.7.2 (BL-1a): a templated mode skill (bytes.mjs RENDERED_SKILLS): skills/worker-routing gets the worker rules of section 9 and the generated
- *  skill-names line, skills/mode-settings the settings and notify procedure. Both keep PACK_MARKER right after their front matter. */
+ *  skill-names line, skills/mode-settings the settings and notify procedure. Both keep PACK_MARKER right after their front matter.
+ *  v3.7.8: PACK_DIR is the folder of the pack that installs. Nothing about project-only skills is a value here: the text is the same for every project. */
 export function renderModeSkill(tpl, cfg, modeDir, skills = null) {
   const line = skillLines(skills)[0] || '- No personal or system skills are switched on for this mode.';
-  return fill(tpl, { MODE_ID: cfg.mode.id, MODE_DIR: modeDir, VENDOR_TOOLS: cfg.routing.vendorTools, SKILL_LINE: line });
+  return fill(tpl, { MODE_ID: cfg.mode.id, MODE_DIR: modeDir, PACK_DIR: fwd(TOOL_ROOT), VENDOR_TOOLS: cfg.routing.vendorTools, SKILL_LINE: line });
 }
 export function renderEntry(tpl, cfg, modeDir) {
   return fill(tpl, { MODE_ID: cfg.mode.id, DISPLAY_NAME: cfg.mode.displayName, TRIGGERS: cfg.mode.triggers.join(', '), PLAYBOOK_PATH: modeDir + '/PLAYBOOK.md', CONFIG_PATH: modeDir + '/config.json', MODE_DIR: modeDir });

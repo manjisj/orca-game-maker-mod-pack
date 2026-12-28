@@ -2,7 +2,7 @@
 // SUMMARY_MAX only chooses the form of the page and the size of one page of details: no plan is refused or emptied because its page is long.
 import { canonical, sha256 } from './canonical-json.mjs';
 import { SUMMARY_MAX } from './bytes.mjs';
-import { renderSummary, renderCells, skillChoices, linkEntries } from './render.mjs';
+import { renderSummary, renderCells, skillChoices, linkEntries, renderSkillFolders } from './render.mjs';
 
 // Fixed ranges, not \p{...}: the result must not depend on the Unicode version of the Node.js that seals or verifies.
 const BAD = '\\u0000-\\u001f\\u007f-\\u00a0\\u00ad\\u034f\\u061c\\u115f\\u1160\\u1680\\u17b4\\u17b5\\u180b-\\u180f\\u2000-\\u200f\\u2028-\\u202f\\u205f-\\u206f\\u3000\\u3164\\ud800-\\udfff\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufffb\\ufffe\\uffff\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}';
@@ -133,15 +133,16 @@ export function renderGrouped(pre, ch, detail) {
   const setText = (s) => (s.base ? s.base.id + s.diff : s.text), tail = named.map((s) => '- ' + s.id + ' (' + s.ns.length + ') = ' + setText(s));
   const txt = body.map((l) => l.replace(/\u0001(\d+)\u0002/g, (m, i) => all[i].id || setText(all[i])));
   const pick = pickRef === null ? null : all[pickRef], pickText = pick && (pick.id || pick.base) ? (pick.id || setText(pick)) + ' (' + pick.ns.length + ')' : null;
-  const safe = deep({ decisions: D, recommendation: pre.recommendation, findings: pre.findings }, esc), SD = safe.decisions, cells = [];
+  const safe = deep({ modeId: pre.modeId, decisions: D, recommendation: pre.recommendation, findings: pre.findings, operations: pre.operations, projectSkills: pre.projectSkills }, esc), SD = safe.decisions, cells = [], folders = [];
   renderCells(safe, cells);
+  renderSkillFolders(safe, folders); // v3.7.8: the same lines as on the full page, in display text
   const homes = ['## 홈/homes ' + D.homes.allowlist.length, ...D.homes.allowlist.map((h, i) => '- home ' + SD.homes.allowlist[i].id + ': ' + pathText(h.skillsDir) + ' [' + h.links.join(', ') + ']' + (h.provider ? ' ' + esc(h.provider) + '/' + esc(h.accountId) : ''))];
   L.push(GROUPED_TITLE, '- 모드: ' + esc(pre.modeId) + ' (' + pre.kind + (pre.previousModeId ? ', 이전 ' + esc(pre.previousModeId) : '') + '), installId ' + pre.installId + ', 상태/status ' + statusOf(pre), '- 입력: ' + pre.inputs.map((i) => i.role + ' ' + i.sha256.slice(0, 12)).join(', '),
     '- 개수/counts: 링크/links ' + ents.length + ' (연결/link ' + count((o) => o.op === 'link') + ', 해제/unlink ' + count((o) => o.op === 'unlink') + ', 외부 소유/foreign ' + ents.filter((e) => e.ownership === 'foreign').length + '), 작업/operations ' + pre.operations.length + ', 편집/edits ' + pre.edits.length + ', 판정/findings ' + ['BLOCK', 'ERROR', 'WARN', 'INFO'].map((c) => c + ' ' + (cls[c] || 0)).join(' '),
     '- 전체 상세/full details: chars ' + detail.chars + ', sha256 ' + detail.sha256, '- 승인 전에 전체 상세를 확인하세요 / review the full details before approving: wizard 또는/or CLI details --plan <plan.json>');
   if (SD.mode) L.push('- 표시 이름: ' + SD.mode.displayName + '; 트리거: ' + SD.mode.triggers.join(', '));
   L.push(...cells);
-  const ES = SD.externalSkills, tailLines = [...homes, ...(ES ? ['- 외부 스킬: ' + (pickText || (Array.isArray(ES.selected) ? ES.selected.join(', ') : ES.selected)) + skillChoices(ES, safe.findings) + ', pin ' + ES.pinSha256.slice(0, 12)] : []), ...txt];
+  const ES = SD.externalSkills, tailLines = [...homes, ...(ES ? ['- 외부 스킬: ' + (pickText || (Array.isArray(ES.selected) ? ES.selected.join(', ') : ES.selected)) + skillChoices(ES, safe.findings) + ', pin ' + ES.pinSha256.slice(0, 12)] : []), ...folders, ...txt];
   const order = (n) => 'HMPT'.indexOf(n[0]) * 1000 + Number(n.slice(1) || 0);
   if (used.size) L.push('## 경로 별칭/path aliases', ...[...used].sort((a, b) => order(a[0]) - order(b[0])).map(([n, p]) => '- ‹' + n + '› = ' + token(p, esc(p))));
   L.push(...tailLines); if (tail.length) L.push('## 이름 집합/name sets', ...tail);

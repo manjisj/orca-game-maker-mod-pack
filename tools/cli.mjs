@@ -29,7 +29,7 @@ const ALLOWED = {
   recommend: ['--config-draft', '--observations', '--out', '--payload'],
   probe: ['--orca-home', '--out', '--providers', '--accounts', '--timeout-ms', '--online-lookup', '--fixture', '--config', '--payload'],
   validate: ['--config', '--observations', '--orca-home', '--playbook', '--skills-dir', '--payload'],
-  plan: ['--config', '--observations', '--orca-home', '--out', '--payload'],
+  plan: ['--config', '--observations', '--orca-home', '--out', '--payload', '--project-skills'],
   'partial-edit': ['--orca-home', '--mode-id', '--edit', '--observations', '--out', '--payload'],
   install: ['--plan', '--approve'],
   details: ['--plan', '--page', '--out'],
@@ -114,7 +114,7 @@ function cmdPlan(f, edit) {
   let r;
   try {
     r = edit ? buildFromInputs({ kind: 'edit', orcaHome: f['--orca-home'], modeId: f['--mode-id'], editPath: f['--edit'], obsPath: f['--observations'], payloadDir: f['--payload'] })
-      : buildFromInputs({ kind: 'plan', configPath: f['--config'], obsPath: f['--observations'], orcaHome: f['--orca-home'], payloadDir: f['--payload'] });
+      : buildFromInputs({ kind: 'plan', configPath: f['--config'], obsPath: f['--observations'], orcaHome: f['--orca-home'], payloadDir: f['--payload'], projectSkillsPath: f['--project-skills'] });
   } catch (e) { return usage('input unreadable: ' + e.message); }
   if (r.usage) return usage(r.usage, r.code);
   if (r.packError) return packError(r.packError);
