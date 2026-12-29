@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mode-sessions (gmmp v3.8.0)",
+  "description": "Which Orca session has which GMMP mode. The file stays on this computer: worktreeId contains a local path.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "owner",
+    "revision",
+    "sessions"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "owner": {
+      "const": "gmmp-v3"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/session"
+      }
+    }
+  },
+  "$defs": {
+    "iso": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$"
+    },
+    "modeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "orcaSessionId",
+        "paneKey",
+        "agentType",
+        "worktreeId",
+        "modeId",
+        "registeredAt",
+        "updatedAt",
+        "state",
+        "source",
+        "endedReason"
+      ],
+      "properties": {
+        "orcaSessionId": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z._-]{0,127}$"
+        },
+        "paneKey": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z._:-]{0,255}$"
+        },
+        "agentType": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "worktreeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024,
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+        },
+        "modeId": {
+          "$ref": "#/$defs/modeId"
+        },
+        "registeredAt": {
+          "$ref": "#/$defs/iso"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/iso"
+        },
+        "state": {
+          "enum": [
+            "requested",
+            "active",
+            "ended"
+          ]
+        },
+        "source": {
+          "enum": [
+            "plugin",
+            "skill",
+            "dispatch"
+          ]
+        },
+        "endedReason": {
+          "enum": [
+            "user-off",
+            "provider-changed",
+            "session-changed",
+            "mode-missing",
+            null
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "ended"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "endedReason": {
+                "enum": [
+                  "user-off",
+                  "provider-changed",
+                  "session-changed",
+                  "mode-missing"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "enum": [
+                  "requested",
+                  "active"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "endedReason": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

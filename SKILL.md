@@ -1,8 +1,8 @@
 ---
 name: gmmp-v3-installer
-description: GMMP v3.7 installer and operator. Use when the user explicitly asks to set up, change or roll back the GMMP v3.7 game-maker mode with this CLI. Explaining the tool is not a start approval; real installs need explicit approval.
+description: GMMP v3.8 installer and operator. Use when the user explicitly asks to set up, change or roll back the GMMP v3.8 game-maker mode with this CLI. Explaining the tool is not a start approval; real installs need explicit approval.
 ---
-# GMMP v3.7 installer
+# GMMP v3.8 installer
 
 `<cand>` = the absolute path of this folder. Run `node tools/cli.mjs <subcommand>` from it. `<out>` = an absolute output folder: in a release clone a dedicated folder outside `<cand>` and the Orca home; in a `build/` candidate `<cand>/qa/` (Orca homes and skills dirs under `<cand>/qa/tmp/`). Show Korean summaries; keep the JSON as evidence. Network: wizard release and skill checks, explicit pack add. Before launching the wizard or updating, read UPDATE.md. First setup: README.md steps 1-4 (`router` skill first).
 

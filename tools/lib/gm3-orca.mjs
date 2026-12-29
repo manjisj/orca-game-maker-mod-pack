@@ -1,6 +1,6 @@
 // Pure Orca 1.4.315 compatibility, normalization, and safety helpers (DESIGN.md R5). No I/O.
 import { canonical, sha256 } from './canonical-json.mjs';
-import { workerKey, normRole, validInstant, instantKey, cmpInstant } from './runtime.mjs';
+import { workerKey, normRole, validInstant, instantKey, cmpInstant, fixLimit } from './runtime.mjs';
 
 export const FILTERS = ['active', 'reclaimable', 'retained', 'release_pending', 'release_unknown'];
 export const PERSISTENT_HOLDS = new Set(['ambiguous-effects', 'fresh-delivery', 'not-dispatch']);
@@ -1063,12 +1063,13 @@ const SAID = {
   no: '작업자 시작 안 됨(0명)', unknown: '작업자 시작 여부 미확인',
   check: '다음: 같은 요청으로 check(작업을 보내지 않음)', reconcile: '다음: 같은 요청으로 reconcile(작업을 보내지 않음)',
   'user-decision': '다음: 이용자 결정 필요(다시 보내지 않음)',
+  backup: '다음: 1:1 백업 경로로 바꾼 요청을 check(작업을 보내지 않음)', wait: '다음: 제공자를 켜거나 설정을 고칠 때까지 대기(다시 보내지 않음)',
 };
-/** A STOP recorded on the card itself: its state, its last verdict, or the last tier's used-up core fixes. */
-export function reviewStop(ck) {
-  const tier = ck?.tier?.value, last = ck?.verdicts?.at?.(-1);
+/** A STOP recorded on the card itself: its state, its last verdict, or the last tier's used-up core fixes. fix: the runtime settings (fixLimit). */
+export function reviewStop(ck, fix = null) {
+  const tier = ck?.tier?.value, last = ck?.verdicts?.at?.(-1), most = fixLimit(tier, fix);
   if (last?.verdict === 'STOP') return 'verdict';
-  if (ck?.attempts?.fixCore?.[tier] >= 2) return tier + ' 2/2';
+  if (ck?.attempts?.fixCore?.[tier] >= most) return tier + ' ' + most + '/' + most;
   return ck?.state === 'stopped' ? 'state' : null;
 }
 function workerOf(event, read) {
@@ -1080,17 +1081,18 @@ function workerOf(event, read) {
 /**
  * Why GM3 stopped, for the user: kind (runtime problem or review decision), worker (started or not), next (never a resend) and resume (which record).
  * out: a GM3 answer, or {status:'STOP'} for a review STOP without an operator call. Returns null when out is not a stop.
- * context: event = this intent's last journal event, read = the journal was read, launchCalls = launch calls made by this request, ck, resume.
+ * context: event = this intent's last journal event, read = the journal was read, launchCalls = launch calls made by this request, ck, resume, fix.
  */
-export function haltSummary(out, { event = null, read = false, launchCalls = 0, ck = null, resume = null, verb = null } = {}) {
+export function haltSummary(out, { event = null, read = false, launchCalls = 0, ck = null, resume = null, verb = null, fix = null } = {}) {
   if (!isObj(out) || !HALTED.has(out.status)) return null;
-  const stop = reviewStop(ck), decided = out.status === 'BLOCK' && !out.response &&
+  const stop = reviewStop(ck, fix), decided = out.status === 'BLOCK' && !out.response &&
     (GATE_REASONS.has(out.reason) || (stop !== null && ['GM3.writer', 'GM3.state'].includes(out.reason)));
   const kind = out.status === 'STOP' || decided ? 'review-stop' : 'runtime-block';
   const worker = { launchCalls, ...workerOf(event, read) };
   const drift = out.response && !['value', 'exit', 'no-answer'].includes(out.response.issue);
   let action = 'user-decision';
-  if (kind === 'runtime-block' && !drift && !['mismatch-stop', 'proven-not-launched'].includes(out.status) && !PERSISTENT_HOLDS.has(out.detail)) {
+  if (['backup', 'wait'].includes(out.next)) action = out.next; // the runtime settings stopped a new start (v3.8.0): nothing is left to decide
+  else if (kind === 'runtime-block' && !drift && !['mismatch-stop', 'proven-not-launched'].includes(out.status) && !PERSISTENT_HOLDS.has(out.detail)) {
     if (out.reason === 'GM3.commit-required') action = verb === 'reconcile' ? 'user-decision' : 'reconcile';
     else if (out.status !== 'BLOCK' || out.reason === 'GM3.transport') action = worker.started === 'no' ? 'check' : 'reconcile';
   }

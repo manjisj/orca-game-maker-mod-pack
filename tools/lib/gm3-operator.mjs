@@ -1,6 +1,8 @@
 import {spawnSync} from 'node:child_process';
 import {accepted, assess, historyOf, materialize, observation, disagrees, label} from './gm3-history.mjs';
 import {cellFor, validInstant} from './runtime.mjs';
+import {HOLD_TEXT, resolveRuntime} from './mode-runtime.mjs';
+import {PARALLEL_FILE} from './gm3-page.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -25,6 +27,20 @@ const noAnswerMsg='Orca 명령이 정상 응답 없이 끝나 확인하지 못�
 const cancelledMsg='보내기 직전에 다른 카드의 기록이 바뀌어 취소했습니다. 작업은 보내지 않았습니다. 새 의도 번호로 다시 요청하세요.';
 const cancelUnfinishedMsg='보내기 전에 취소했지만 체크포인트 정리가 끝나지 않았습니다. 작업은 보내지 않았습니다. 새 작업을 준비하지 말고 같은 요청으로 reconcile을 먼저 실행하세요.';
 const cancelBlockedMsg='취소를 정리하기 전에 체크포인트가 바뀌어 멈췄습니다. 작업은 보내지 않았고 바뀐 내용도 그대로 두었습니다. 취소 뒤에 바꾼 내용을 되돌린 다음 같은 요청으로 reconcile을 실행하세요.';
+// v3.8.0: what the runtime settings answer to a new start. why is the reason onQuota gives for the 1:1 backup.
+const NO_BACKUP={'RT06.no-backup':'이 역할에는 백업이 없습니다.','RT06.backup-off':'백업 제공자도 꺼져 있습니다.','RT06.backup-exhausted':'백업 제공자의 할당량도 소진됐습니다.'};
+function stopMsg({reason,next,provider,backup,why,settings},route) {
+  if(reason==='GM3.settings-hold')return HOLD_TEXT[settings];
+  if(reason==='GM3.all-providers-off')return '모든 제공자가 꺼져 있어 새 배정을 멈췄습니다. 하던 작업과 그 확인은 계속합니다. 제공자를 하나 이상 켜세요.';
+  if(reason!=='GM3.provider-off')return '보내기 직전에 실행 설정이 바뀌어 이 배정이 더는 맞지 않습니다.';
+  const off=(route==='backup'?'이 역할의 백업인 ':'')+provider+' 제공자가 꺼져 있습니다. ';
+  if(next==='backup')return off+'아직 시작하지 않은 역할이라 미리 정한 1:1 백업('+backup+')으로 시작할 수 있습니다. 칸과 route를 백업으로 바꿔 요청하세요. 할당량이 소진됐다고 적지 마세요.';
+  return off+(route==='backup' && why==='RT06.backup-off'?'':(NO_BACKUP[why]??'이미 시작한 역할은 제공자를 바꾸지 않습니다. 같은 세션으로 이어 가는 요청은 그대로 됩니다.')+' ')+
+    '세 번째 제공자로 넘기지 않으며, 이 배정은 제공자를 다시 켤 때까지 기다립니다.';
+}
+const checkedMsg=' 아직 예약 전이라 같은 의도 번호를 그대로 쓸 수 있습니다.';
+const newIntentMsg=' 작업은 보내지 않았습니다. 새 의도 번호로 다시 요청하세요.';
+const skillsMsg='담당이 쓴 스킬 수가 지금 기준을 넘어 새 배정을 보내지 않았습니다. 카드를 나누거나, 이 카드가 끝날 때까지 스킬 수 기준(skillSplitAt)을 그만큼 올려 두세요.';
 const disabled='이 배포본에서는 배정할 수 없습니다. 승인된 배포본(ACCEPTED release)에서 안내서를 다시 생성한 뒤 확인하세요.';
 const help={
   runtime:'조율자 환경 변수 ORCA_CLI_COMMAND에 신뢰할 수 있는 orca.exe의 실제 절대 경로를 설정한 뒤 다시 확인하세요.',
@@ -40,10 +56,18 @@ const help={
   reference:'같은 대화와 모델이 확인되고 현재 강도만 없으면 최초 강도를 재확인 안 됨으로 표시합니다. 최초 배정은 두 값이 모두 필요합니다.',
   recovery:pause, blocked:block,
   response:'WAIT, BLOCK and unknown answers may carry response {command, path, issue, expected, found, code}: the Orca command and field that stopped the read. It never carries a value.',
+  settings:'Runtime settings (tools/mode-runtime.mjs show) judge a new start only. check answers BLOCK with GM3.settings-hold, GM3.all-providers-off or GM3.provider-off and next backup or wait; run then sends nothing and records proven-not-launched. For a backup, quotaState only needs the backup as available: never write a provider that is switched off as exhausted. Follow-ups, resumes, reconnects and reconcile never stop for them. A start of a card with more owner skills than skillSplitAt, and more than 8, answers BLOCK with detail GM3.skill-split.',
   halt:'Every stop except GM3.runtime and GM3.live-disabled carries halt {kind, worker, next, resume, text}. kind runtime-block is a compatibility or record problem, review-stop is a design or review decision. next never sends work.',
   progress:'Optional, only when a waiting item asked for it: one note per real change (resumed, split, decision_requested, gate_passed, stopped, completed) built with progressNote and read with waitingView in tools/lib/gm3-orca.mjs. No polling, no dispatch, no ownership change.'
 };
 function need(value,reason,detail) { if(!value) throw fail('GM3.'+reason,detail); }
+// v3.8.0 The checkpoint schema allows 8 owner skills, the default. skillSplitAt goes up to 12, so a list of 9 to 12 different names is checked in two parts.
+// A new start above the number in force is still refused in operate(); a card that already has more goes on.
+function ckErrors(ck) {
+  const own=ck?.loadedSkills?.owner;
+  if(!Array.isArray(own) || own.length<=8 || own.length>12 || new Set(own).size!==own.length)return check('card-checkpoint',ck);
+  return [own.slice(0,8),own.slice(8)].flatMap(owner=>check('card-checkpoint',{...ck,loadedSkills:{...ck.loadedSkills,owner}}));
+}
 function local(base,name,dir=false) {
   need(typeof name==='string' && name && !/[\x00-\x1f]|^(?:\\\\|\/\/)|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(name),'path');
   const p=path.resolve(base,name), rel=path.relative(base,p);
@@ -70,16 +94,26 @@ function readInputs(requestFile,info) {
     page.split('\n').includes('GM3PIN '+info.pin),'binding');
   const cfgBytes=fs.readFileSync(local(mode,'config.json')), cfg=json(cfgBytes);
   need(sha256(cfgBytes)===q.configSha256 && cfg.mode.id==='gm3' && cfg.install.owner==='gmmp-v3' &&
-    cfg.packVersion==='3.7.8' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
+    cfg.packVersion==='3.8.0' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
   const tpl=fs.readFileSync(path.join(root,'payload','PLAYBOOK.md'),'utf8').replace(/\r\n/g,'\n');
   need(planPin(mode,tpl)===info.pin && renderPlaybook(tpl,cfg,null,info.pin)===page,'binding');
   const session=local(worktree,q.sessionRecordDir,true), cards=local(session,'cards',true);
   const ckBytes=fs.readFileSync(local(cards,q.cardId+'.checkpoint.json'));
   const ck=json(ckBytes), spec=fs.readFileSync(local(worktree,q.spec));
-  need((q.operation==='import'||check('card-checkpoint',ck).length===0) && sha256(canonical(ck.baseRevision))===q.inputRevision,'checkpoint');
+  need((q.operation==='import'||ckErrors(ck).length===0) && sha256(canonical(ck.baseRevision))===q.inputRevision,'checkpoint');
   need(ck.cardId===q.cardId && ck.resumer.coordinatorSession===q.coordinator && spec.length &&
     sha256(spec)===q.specSha256,'revision');
   return {q,ck,cfg,spec,file:path.join(cards,q.cardId+'.checkpoint.json'),checkpoint:sha256(ckBytes),cards,ledger:path.join(cards,q.cardId+'.dispatch.json')};
+}
+// v3.8.0 The runtime settings of this mode as they are on the disk now. Reading creates nothing, and a file that cannot be used is an answer (hold), not an
+// error. The level said in the conversation (parallel.json) only belongs to the hash.
+function settingsNow({q,cards}) {
+  let parallelText=null;
+  try {
+    const file=path.join(cards,PARALLEL_FILE), st=fs.lstatSync(file);
+    parallelText=st.isFile() && st.size<=1024?fs.readFileSync(file,'utf8'):'';
+  } catch(error) { if(error.code!=='ENOENT')parallelText=''; }
+  return resolveRuntime({orcaHome:path.dirname(path.resolve(q.modeDir)),modeId:'gm3',parallelText});
 }
 // Other cards' records in the same folder (Hotfix 2 Card B). Parsing, scope and digest rules belong to siblingIndex().
 function loadSiblings({cards,q}) {
@@ -133,7 +167,7 @@ function persist(file,events,event) {
   return next;
 }
 function project(input,ck) {
-  need(!check('card-checkpoint',ck).length,'schema');
+  need(!ckErrors(ck).length,'schema');
   if(input.checkpoint===sha256(encode(ck)))return;
   need(sha256(fs.readFileSync(input.file))===input.checkpoint,'changed');
   atomic(input.file,encode(ck));
@@ -185,12 +219,16 @@ function cancelSettled({ck,q}) {
   return ck.startIntents.find(i=>i.intentId===q.intentId)?.outcome==='proven-not-launched' &&
     (q.operation!=='start' || row?.status==='failed' && row.start?.outcome==='failed');
 }
-const cancelled=e=>({...answer(e),reason:'GM3.changed',message:cancelledMsg});
-function cancel(input,record,events) {
+// cancelledFor (v3.8.0, optional): the runtime settings were the cause. The record itself is the one of v3.7.8, so every reader knows it.
+function cancelled(e) {
+  const {reason='GM3.changed',...more}=e.cancelledFor??{};
+  return {...answer(e),reason,...more,message:e.cancelledFor?stopMsg(e.cancelledFor,e.route)+newIntentMsg:cancelledMsg};
+}
+function cancel(input,record,events,cause=null) {
   need(['start','followup'].includes(input.q.operation),'changed');
   const next=cancelledCheckpoint(input);
-  need(!check('card-checkpoint',next).length,'schema');
-  const saved=persist(input.ledger,events,{...record,status:'proven-not-launched',diagnostic:'GM3.changed',after:sha256(encode(next)),
+  need(!ckErrors(next).length,'schema');
+  const saved=persist(input.ledger,events,{...record,status:'proven-not-launched',diagnostic:'GM3.changed',...(cause?{cancelledFor:cause}:{}),after:sha256(encode(next)),
     observation:{runId:input.q.runId,noLaunch:true,outcome:'failed',residual:false}});
   project(input,next);
   return cancelled(saved);
@@ -252,7 +290,7 @@ function cleanBase(record) {
   const out={};
   for(const k of ['version','cardId','runId','coordinator','worktree','pack','config','request','checkpoint',
     'key','intentId','operation','parent','role','route','revision','gate','specSha256','at',
-    'tier','cell','judge','before','bindings','replacement','deliveryId']) {
+    'tier','cell','judge','before','bindings','replacement','deliveryId','runtimeHash']) {
     if(Object.hasOwn(record,k)) out[k]=record[k];
   }
   return out;
@@ -281,7 +319,7 @@ function prepare(input,events,base,old,verb) {
     const tier=ck.track==='art' && (ck.art.promotedToL||ck.art.reference.status==='none')?'L':ck.tier.value;
     Object.assign(base,{tier,cell:cellFor(cfg,ck.track,q.role,tier,q.route),judge:q.judge??base.judge??null});
     next.startIntents.push(intent);
-    need(!check('card-checkpoint',next).length,'schema');
+    need(!ckErrors(next).length,'schema');
     if(verb==='check')return next;
     old=persist(input.ledger,events,{...base,status:'prepared',prepared:sha256(encode(next))});
   } else if(old.status==='prepared' && input.checkpoint===old.checkpoint) next.startIntents.push(intent);
@@ -344,12 +382,13 @@ function importHistory(input,base,runner,unchanged) {
 }
 
 export function operator(verb,requestFile,info,runner) {
-  const trace={launchCalls:0,events:null,key:null,input:null,response:null};
+  const trace={launchCalls:0,events:null,key:null,input:null,response:null,settings:null};
   const out=operate(verb,requestFile,info,runner,trace);
   // These two answers keep their fixed three fields. Their message already names the only step.
   if(['GM3.runtime','GM3.live-disabled'].includes(out.reason))return out;
   const halt=answered=>haltSummary(answered,{verb,launchCalls:trace.launchCalls,read:trace.events!==null,ck:trace.input?.ck,
-    event:trace.events?.findLast(e=>e.key===trace.key && !e.audit && e.status!=='released'),resume:trace.input?recordOf(trace.input):null});
+    event:trace.events?.findLast(e=>e.key===trace.key && !e.audit && e.status!=='released'),resume:trace.input?recordOf(trace.input):null,
+    fix:trace.settings?.values.fix});
   if(!halt(out))return out;
   const stopped=trace.response?{...out,response:trace.response}:out;
   return {...stopped,halt:halt(stopped)};
@@ -500,7 +539,21 @@ function operate(verb,requestFile,info,runner,trace) {
       }
       return answer(old,'already-recorded');
     }
-    const decision=assertDispatchable(view,q.intentId,{durable:true,request:q,cfg,inventory:inv});
+    // v3.8.0 The settings are read here for the request and once more right before a start is sent. Both times the same question is asked.
+    const decideWith=now=>{
+      if(q.operation==='start' && !recovery && !now.hold)
+        need(input.ck.loadedSkills.owner.length<=Math.max(8,now.values.skillSplitAt),'checkpoint','GM3.skill-split');
+      return assertDispatchable(view,q.intentId,{durable:true,request:q,cfg,inventory:inv,settings:now});
+    };
+    const lastLook=()=>{
+      if(q.operation!=='start')return null;
+      try { return decideWith(settingsNow(input)).stop; }
+      catch(error) { return {reason:/^GM3\.[\w-]+$/.test(error.message)?error.message:'GM3.changed'}; }
+    };
+    const settings=trace.settings=settingsNow(input), decision=decideWith(settings);
+    // run goes on: a start that is forbidden now is reserved and then cancelled by the last look, so the record always says what became of the intent
+    if(verb==='check' && decision.stop)
+      return {status:'BLOCK',...decision.stop,intentId:q.intentId,message:stopMsg(decision.stop,q.route)+checkedMsg};
     if(verb==='check')return reference?answer(tip,'eligible'):{status:'eligible',intentId:q.intentId};
     if(old?.status==='prepared')prepare(input,events,base,old,'run');
     if(old?.status==='prepared' && verb==='reconcile')return {status:'WAIT',reason:'GM3.prepared',message:'예약 전입니다. 원래 요청만 실행하세요.'};
@@ -508,7 +561,8 @@ function operate(verb,requestFile,info,runner,trace) {
     base.judge=decision.judge;
     if(child&&!old)prepare(input,events,base,null,'run');
     const {tier,cell,judge,before,at}=decision;
-    const proposal={...base,tier,cell,judge,before,at,bindings:h.bindings,reads:[...inv.hashes],replacement:q.replacement??null,...(inv.format==='NEW'?{format:'NEW'}:{})};
+    const proposal={...base,tier,cell,judge,before,at,bindings:h.bindings,reads:[...inv.hashes],replacement:q.replacement??null,...(inv.format==='NEW'?{format:'NEW'}:{}),
+      ...(settings.status==='ok' && settings.hash?{runtimeHash:settings.hash}:{})};   // information only: no rule reads it
     const reserved=recovery?old:persist(ledger,events,{...proposal,status:'reserved'});
 
     // IR2: Preserve prior NEW hold/seen evidence across NEW -> LEGACY format switches (before branching on inv.format)
@@ -591,7 +645,7 @@ function operate(verb,requestFile,info,runner,trace) {
         const result={...e,...proof};
         if(q.operation==='start' && result.status==='verified') {
           const intent=input.ck.startIntents.find(i=>i.intentId===q.intentId);
-          const sr=startRecord(result,intent,{ck:input.ck,validateCk:x=>check('card-checkpoint',x)});
+          const sr=startRecord(result,intent,{ck:input.ck,validateCk:ckErrors});
           if(sr.requestIdSource==='local-intent') result.requestIdSource='local-intent';
           const saved=persist(ledger,events,result);
           if(sr.error) return {status:'BLOCK',reason:sr.error,message:block};
@@ -605,6 +659,8 @@ function operate(verb,requestFile,info,runner,trace) {
       const args=effect(q,decision,cfg,inv);
       unchanged();
       if(!siblingsSame(input,inv)) return cancel(input,{...recBase,reads:[...inv.hashes],deliveryId},events);
+      const late=lastLook();   // nothing may come between this look and the send
+      if(late) return cancel(input,{...recBase,reads:[...inv.hashes],deliveryId},events,late);
       let parsed=null;
       trace.launchCalls=1;
       try {
@@ -684,7 +740,7 @@ function operate(verb,requestFile,info,runner,trace) {
       const result={...e,...proof};
       if(q.operation==='start' && result.status==='verified') {
         const intent=input.ck.startIntents.find(i=>i.intentId===q.intentId);
-        const sr=startRecord(result,intent,{ck:input.ck,validateCk:x=>check('card-checkpoint',x)});
+        const sr=startRecord(result,intent,{ck:input.ck,validateCk:ckErrors});
         if(sr.requestIdSource==='local-intent') result.requestIdSource='local-intent';
         const saved=persist(ledger,events,result);
         if(sr.error) return {status:'BLOCK',reason:sr.error,message:block};
@@ -703,6 +759,8 @@ function operate(verb,requestFile,info,runner,trace) {
     } else {
       const args=effect(q,decision,cfg,inv);
       unchanged();
+      const late=lastLook();   // nothing may come between this look and the send
+      if(late) return cancel(input,{...reserved,reads:[...inv.hashes]},events,late);
       trace.launchCalls=1;
       try {
         const parsed=parseResult(adapter(args,{input:q.operation==='reconnect'?undefined:spec,timeout:30000,maxBuffer:2097152}),
@@ -746,7 +804,7 @@ function operate(verb,requestFile,info,runner,trace) {
       return {status:'BLOCK',reason,message:reason==='GM3.runtime'?help.runtime:disabled};
     const detail=diag(error.detail);
     const body={status:reason.startsWith('WAIT.')?'WAIT':'BLOCK',reason,
-      message:(reference?.message??'')+(reason==='GM3.no-reservation'?noReservationMsg:reason==='GM3.transport'?noAnswerMsg:reason.startsWith('WAIT.')?pause:block)};
+      message:(reference?.message??'')+(detail==='GM3.skill-split'?skillsMsg:reason==='GM3.no-reservation'?noReservationMsg:reason==='GM3.transport'?noAnswerMsg:reason.startsWith('WAIT.')?pause:block)};
     if(detail) body.detail=detail;
     return body;
   }finally{

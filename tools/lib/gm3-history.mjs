@@ -213,12 +213,28 @@ export function materialize(ck,events,q,cfg) {
   return view;
 }
 
-export function decide(ck,q,cfg,inv) {
+/** v3.8.0: why the runtime settings let this start not go out, or null. {reason, next, provider, backup, why}. next is 'backup' when the role never started
+ *  and its 1:1 backup may take it, else 'wait': a started role keeps its provider and there is no third one. why: onQuota about the backup, or what is
+ *  wrong with the settings file. pre is the checkpoint without this intent. */
+function settingsStop(pre,q,cfg,settings,{role:R,tier,cell}) {
+  const off=settings.providersOff;
+  if(settings.hold)return {reason:'GM3.settings-hold',next:'wait',settings:settings.status,why:settings.reason};
+  if(Object.keys(cfg.providers).every(p=>off.includes(p)))return {reason:'GM3.all-providers-off',next:'wait'};
+  if(!off.includes(cell.provider))return null;
+  const r=onQuota(pre,R,cfg,{track:pre.track,tier,quotaState:q.quotaState,providersOff:off});
+  const free=q.route==='primary' && r.action==='backup-may-start';
+  return {reason:'GM3.provider-off',next:free?'backup':'wait',provider:cell.provider,...(free?{backup:r.provider}:{why:r.reason})};
+}
+
+/** settings (v3.8.0, resolveRuntime of mode-runtime.mjs) judge a start that is still to be sent, and nothing else. A start that was sent before (recovering)
+ *  and every continuation of a session are judged as in v3.7.8, so running work is never stopped and no result is lost. A start they forbid comes back
+ *  with stop; whoever sends has to look at it. */
+export function decide(ck,q,cfg,inv,settings=null) {
   const h=historyOf(ck);
   need(h && inv.complete && inv.cardId===ck.cardId && inv.runId===q.runId && inv.intentId===q.intentId,'context');
   const R=role(q.role),tip=h.tips.get(R), i=h.intents.get(q.intentId), row=h.rows.get(q.intentId);
   const fresh=q.operation==='start', resume=q.operation==='resume', reconnect=q.operation==='reconnect';
-  const at=resume?q.at:i?.at;
+  const at=resume?q.at:i?.at, live=fresh && !inv.recovering?settings:null;
   need(['owner','stageReviewer','finalQa'].includes(R) && ['primary','backup'].includes(q.route) &&
     normRole(q.role,q.route).route===q.route && i && role(i.role)===R && validInstant(at) &&
     validInstant(ck.resumer.postedAt) && text(ck.resumer.userInstruction) && !after(ck.resumer.postedAt,at) &&
@@ -272,16 +288,19 @@ export function decide(ck,q,cfg,inv) {
     need(current.status==='released' && ['released','already_released'].includes(current.release?.outcome) &&
       !current.stop && !current.quota || h.paused.has(r) && r!==R && r!=='owner','unsettled');
   }
+  const pre=fresh?{...ck,roles:ck.roles.filter(x=>x!==row),startIntents:ck.startIntents.filter(x=>x!==i)}:null;
+  const stop=live?settingsStop(pre,q,cfg,live,{role:R,tier:h.tier,cell}):null;
   if(fresh) {
     need(row && row.status==='intent' && row.freshSession && !row.start && !row.stop && !row.release && !row.quota &&
       pair(row,cell) && (row.route??'primary')===q.route,'pending-role');
     if(!tip) {
       need(q.parent===null && (R!=='owner'||g===0 && !h.tips.size),'first');
-      if(q.route==='backup'){
-        const pre={...ck,roles:ck.roles.filter(x=>x!==row),startIntents:ck.startIntents.filter(x=>x!==i)};
+      if(q.route==='backup' && (!stop || stop.reason==='GM3.provider-off')){   // with no start allowed at all, that is the answer
         const result=onQuota(pre,R,cfg,{track:ck.track,tier:h.tier,quotaState:q.quotaState});
-        need(q.quotaState?.[cellFor(cfg,ck.track,R,h.tier,'primary').provider]==='exhausted' &&
-          q.quotaState[cell.provider]==='available' && result.action==='backup-may-start' && pair(result.cell,cell) &&
+        const first=cellFor(cfg,ck.track,R,h.tier,'primary').provider;
+        // the first provider is out of quota or switched off. For a start that was sent this was true then, and the switch may have moved since
+        need((q.quotaState?.[first]==='exhausted' || inv.recovering || live?.providersOff.includes(first)) &&
+          q.quotaState?.[cell.provider]==='available' && result.action==='backup-may-start' && pair(result.cell,cell) &&
           (R==='owner'||!effectiveOverlap(pre,row.developer).length||q.overlapAcknowledged===true),'backup');
       }
     } else {
@@ -295,12 +314,12 @@ export function decide(ck,q,cfg,inv) {
       if(R==='owner'){
         const hand=q.replacement.handoff;
         need(hand?.writer.intentId===tip.intentId && sha256(canonical(hand))===q.replacement.proof && eq(hand.handoff.frozenRevision,ck.baseRevision) &&
-          successorAllowed({...ck,...hand,roles:ck.roles,startIntents:ck.startIntents,state:'handoff'}),'fence');
+          successorAllowed({...ck,...hand,roles:ck.roles,startIntents:ck.startIntents,state:'handoff'},{gapSeconds:live?.values.fence.gapSeconds}),'fence');
       } else need(eq(q.replacement.judge,judge),'judge-transfer');
     }
   } else {
     need(tip && tip.dispatchId===q.parent && tip.role===q.role && tip.route===q.route && pair(cell,tip.cell) &&
       (resume || !row && after(at,h.intents.get(tip.intentId).at)) && (R!=='finalQa'||resume||reconnect),'parent');
   }
-  return {cell,role:R,tip,judge:judge??null,tier:h.tier,before:d??null,at};
+  return {cell,role:R,tip,judge:judge??null,tier:h.tier,before:d??null,at,stop};
 }

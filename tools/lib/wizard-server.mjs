@@ -16,6 +16,7 @@ import * as upd from './update-check.mjs';
 import { spawnCliSync, driveAbs, SENDER } from './winexec.mjs';
 import { convertedFinding, mergePins } from './accounts.mjs';
 import * as sf from './skill-folders.mjs';
+import * as rt from './mode-runtime.mjs';
 
 // Orca CLI launch: on Windows resolved by winexec.mjs (PATH x PATHEXT, no current directory, npm wrappers run directly, other wrappers skipped)
 const cliSpawn=(cmd,args,o)=>process.platform==='win32'?spawnCliSync(cmd,args,o):spawnSync(cmd,args,o);
@@ -207,6 +208,29 @@ export function noticeSender(env,from){
 // the caller's own address, never a target of its own notice: the inherited session, else the sender accepted above
 export function ownAddress(env,from){
   return ((env.ORCA_AGENT_SESSION_ID||env.ORCA_SESSION_ID||'').trim()||noticeSender(env,from).replace(/^orca_session_id:/i,'')).toLowerCase();
+}
+// v3.8.0 the sessions that get the notice about a mode: those the session registry proves to have it, the coordinators of running gmmp workers, and the
+// rule of v3.7.8, a title with the mode id. Never the own session, a terminal, a worker, the daily check, or a session whose record has ended or was
+// made by another AI. Only reads. Without a usable registry or a whole list nothing is proven, and the other rules decide alone.
+const GMMP_WORKER=/^gmmp \S+ \S+$/,DISPATCH_MODE='gm3'; // only the mode with this id has the dispatcher that starts such workers
+export function modeTargets({answer,takenAt,orcaHome,modeId,selfId='',now=new Date()}){
+  const mid=modeId.toLowerCase(),list=rt.readSnapshot(answer,{takenAt}),installed=rt.listInstalledModes(orcaHome)?.map(m=>m.modeId)??null;
+  const reg=rt.reconcileSessions({orcaHome,snapshot:list,installed,now,persist:false});
+  // a coordinator without a record belongs to the dispatcher's mode, unless its pane had the mode in an earlier conversation
+  const lead=rt.discoverParentCoordinatorSessions(reg).filter(s=>(s.modeId??DISPATCH_MODE)===mid&&s.reason!=='session-changed');
+  const picked=new Set([...reg.sessions.filter(s=>s.state==='on'&&s.modeId===mid),...lead].map(s=>s.orcaSessionId).filter(Boolean));
+  // an entry proves its own AI also in a list that was cut short
+  const ended=ag=>reg.rows.some(r=>r.orcaSessionId===ag.orcaSessionId&&r.state==='ended')||rt.evaluateSession({session:ag,rows:reg.rows,snapshot:{...list,complete:true},installed,now}).rule===3;
+  const targets=[],seen=new Set(),each=v=>Array.isArray(v)?v.filter(object):[];
+  for(const wt of each(answer.result?.worktrees))for(const ag of each(wt.agents)){
+    const nm=String(ag.conversationName||''),addr=String(ag.address||''),key=addr.toLowerCase();
+    if(!addr||addr.startsWith('term_')||/^Orca orchestration brief /i.test(nm)||/일일 점검|daily check/i.test(nm)||GMMP_WORKER.test(ag.taskTitle))continue;
+    if(selfId&&(key.includes(selfId)||String(ag.orcaSessionId||'').toLowerCase()===selfId))continue;
+    if(!picked.has(ag.orcaSessionId)&&!nm.toLowerCase().includes(mid)||ended(ag)||seen.has(key))continue;
+    seen.add(key);
+    targets.push({addr,name:nm||addr,agent:ag.agentType||'',wt:wt.displayName||''});
+  }
+  return targets;
 }
 const NO_SENDER=/^(?:no_active_sender_terminal|consumer_fenced|terminal_handle_stale|terminal_gone|terminal_not_found|runtime_source_\w+)$/;
 function sendCode(r){
@@ -765,19 +789,13 @@ export async function createWizardServer(opts){
       }
       return 'orca';
     })();
-    const ps=cliSpawn(orcaBin,['worktree','ps','--json'],{encoding:'utf8',shell:false,timeout:10000,windowsHide:true});
+    const takenAt=new Date(),ps=cliSpawn(orcaBin,['worktree','ps','--json'],{encoding:'utf8',shell:false,timeout:10000,maxBuffer:16777216,windowsHide:true});
     if(ps.error||ps.status!==0)return {orcaBin,sessions:[],error:ps.error?.message||(ps.stderr||'orca worktree ps failed').trim()};
-    let wts=[];
-    try{wts=JSON.parse(ps.stdout).result?.worktrees||[];}catch{return {orcaBin,sessions:[],error:'invalid worktree ps json'};}
-    const selfId=ownAddress(opts.senderEnv??process.env,opts.from),mid=modeId.toLowerCase(),targets=[];
-    for(const wt of wts)for(const ag of wt.agents||[]){
-      const nm=String(ag.conversationName||''),addr=String(ag.address||'');
-      if(!addr||addr.startsWith('term_')||/^Orca orchestration brief /i.test(nm)||/일일 점검|daily check/i.test(nm))continue;
-      if(selfId&&(addr.toLowerCase().includes(selfId)||String(ag.orcaSessionId||'').toLowerCase()===selfId))continue;
-      if(!nm.toLowerCase().includes(mid))continue;
-      targets.push({addr,name:nm,agent:ag.agentType||'',wt:wt.displayName||''});
-    }
-    return {orcaBin,sessions:targets,error:''};
+    let answer;
+    try{answer=JSON.parse(ps.stdout);}catch{}
+    if(!object(answer))return {orcaBin,sessions:[],error:'invalid worktree ps json'};
+    const selfId=ownAddress(opts.senderEnv??process.env,opts.from);
+    return {orcaBin,sessions:modeTargets({answer,takenAt,orcaHome:opts.orcaHome,modeId,selfId}),error:''};
   }
   // v3.7.8 step 5: every change of a skill folder is one request. The draft and the rows live on the page, and a refusal carries neither, so nothing there
   // can be half changed. A change that was made retires the plan sealed before it, so its approval no longer installs anything.

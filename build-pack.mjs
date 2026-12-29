@@ -20,7 +20,7 @@ import { checkOutput, isCandidateMode, TOOL_ROOT, expandHome, isAbs, fwd, cmpKey
 import { parseVersion, compareVersions } from './tools/lib/update-check.mjs';
 
 const ROOT = TOOL_ROOT;
-const TEXT = /\.(md|mjs|json|txt|html)$/;
+const TEXT = /\.(md|mjs|json|txt|html|ts|tsx)$/;
 function listFiles(dir, base = '') {
   const out = [];
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
@@ -30,12 +30,15 @@ function listFiles(dir, base = '') {
   }
   return out;
 }
+// v3.8.0: the Orca plugin ships without its tests and the scenes that only "orca plugin check" and "plugin shot" draw
+const PLUGIN_DEV = /^test\/|(?:^|\/)[^/]*\.(?:check|test)\.tsx?$/, PLUGIN_SHARED = ['canonical-json', 'fsx', 'guard', 'mode-runtime', 'paths', 'schema-lite', 'update-check'];
 /** Release file set: [packPath, sourcePath]. */
 export function releaseFiles() {
   const f = [['README.md', 'README.md'], ['SKILL.md', 'SKILL.md'], ['UPDATE.md', 'UPDATE.md'], ['build-pack.mjs', 'build-pack.mjs']];
   for (const r of listFiles('payload')) f.push(['payload/' + r, 'payload/' + r]);
   for (const r of listFiles('skills')) f.push(['skills/' + r, 'skills/' + r]);
   for (const r of listFiles('tools')) f.push(['tools/' + r, 'tools/' + r]);
+  for (const r of listFiles('orca-plugin')) if (!PLUGIN_DEV.test(r)) f.push(['orca-plugin/' + r, 'orca-plugin/' + r]);
   const sd = path.relative(ROOT, schemaDir()).split(path.sep).join('/');
   for (const r of fs.readdirSync(schemaDir()).filter((n) => n.endsWith('.json')).sort()) f.push(['schemas/' + r, sd + '/' + r]);
   return f.sort((a, b) => byUtf8(a[0], b[0]));
@@ -47,10 +50,23 @@ export function baselineFindings(buf) {
   try { bl = JSON.parse(buf.toString('utf8')); } catch (e) { return [{ code: 'E15.baseline', class: 'ERROR', message: ('recommendation-baseline.json unreadable: ' + String(e.message)).slice(0, 400) }]; }
   return [...check('recommendation-baseline', bl).map((x) => 'schema ' + x), ...baselineCheck(bl)].map((m) => ({ code: 'E15.baseline', class: 'ERROR', message: ('recommendation-baseline.json: ' + m).slice(0, 400) }));
 }
+/** v3.8.0 checks of the Orca plugin and of every shipped name. rd reads a file of the source, names are the shipped paths. */
+export function pluginFindings(rd, names) {
+  const F = [], bad = (code, message, p) => F.push({ code, class: 'ERROR', message, path: p });
+  // build-pack.mjs --adopt of every released pack refuses such a name, so a pack that holds one could never be installed as an update
+  for (const p of names) if (p.split('/').some((s) => s.startsWith('.'))) bad('E11.dot-name', 'a shipped name starts with a dot', p);
+  const own = names.filter((p) => p.startsWith('orca-plugin/'));
+  for (const p of own) if (TEXT.test(p) && rd(p).includes(13)) bad('E11.cr', 'plugin files must use LF', p);
+  for (const n of PLUGIN_SHARED) { const p = 'orca-plugin/src/' + n + '.mjs'; if (!own.includes(p) || !rd(p).equals(rd('tools/lib/' + n + '.mjs'))) bad('E11.plugin-copy', 'differs from tools/lib/' + n + '.mjs', p); }
+  let v = null; try { v = JSON.parse(rd('orca-plugin/orca-plugin.json').toString('utf8')).version; } catch { /* reported on the next line */ }
+  if (v !== TOOL.version || !rd('orca-plugin/src/protocol.ts').includes("PLUGIN_VERSION = '" + TOOL.version + "'\n")) bad('E00.plugin-version', 'the plugin is not of version ' + TOOL.version, 'orca-plugin/orca-plugin.json');
+  return F;
+}
 /** Payload checks shared by build-pack and validate (exit 2 on any ERROR). opts.baselineBuf replaces the payload baseline bytes (regression tests only). */
 export function validatePayload(opts = {}) {
   const F = [], rd = (r) => fs.readFileSync(path.join(ROOT, r));
   for (const [p, s] of releaseFiles()) if (TEXT.test(p) && hasBom(rd(s))) F.push({ code: 'E11.bom', class: 'ERROR', message: 'byte order mark', path: p });
+  F.push(...pluginFindings(rd, releaseFiles().map(([p]) => p)));
   const ui=rd('payload/wizard-ui.html');
   if(ui.length>=131072)F.push({class:'ERROR',code:'E10.wizard-ui-bytes',message:'wizard UI exceeds 131071 bytes'});
   if(ui.includes(13))F.push({class:'ERROR',code:'E10.wizard-ui-cr',message:'wizard UI must use LF'});
@@ -81,7 +97,7 @@ export function validatePayload(opts = {}) {
   F.push(...baselineFindings(opts.baselineBuf || rd('payload/recommendation-baseline.json')));
   if (tpl.schemaVersion !== 3) F.push({ code: 'E00.config-version', class: 'ERROR', message: 'config.template.json must be schemaVersion 3' });
   // v3.3: the template packVersion is a 3.3.x version equal to the tool version, and the template carries no backupPolicy
-  if (typeof tpl.packVersion !== 'string' || !/^3\.7\.\d+(-[0-9A-Za-z.-]+)?$/.test(tpl.packVersion) || tpl.packVersion !== TOOL.version) F.push({ code: 'E00.pack-version', class: 'ERROR', message: 'config.template.json packVersion ' + tpl.packVersion + ' is not the tool version ' + TOOL.version });
+  if (typeof tpl.packVersion !== 'string' || !/^3\.8\.\d+(-[0-9A-Za-z.-]+)?$/.test(tpl.packVersion) || tpl.packVersion !== TOOL.version) F.push({ code: 'E00.pack-version', class: 'ERROR', message: 'config.template.json packVersion ' + tpl.packVersion + ' is not the tool version ' + TOOL.version });
   if (tpl.backupPolicy !== undefined) F.push({ code: 'E00.config-schema', class: 'ERROR', message: 'config.template.json must not carry a backupPolicy (engine default: no cap)' });
   // RO-01 non-duplication: no 160-byte window of a pinned external SKILL.md body (read-only canonical root) appears in any shipped text file
   const nd = nonDuplication(pin, releaseFiles().filter(([p]) => TEXT.test(p)).map(([p, s]) => [p, rd(s)]));

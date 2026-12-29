@@ -15,6 +15,7 @@ import { check } from './schema-lite.mjs';
 import { UNIQUE_SKILLS } from './bytes.mjs';
 import { SYSTEM_NAMES, SYSTEM_SOURCES, ORCA_DIGEST_DIR, HEAD_BYTES, parseSkillDescription } from './skillsets.mjs';
 import { checkLoadedSkills } from './runtime.mjs';
+import { resolveRuntime } from './mode-runtime.mjs';
 import { spawnCliSync } from './winexec.mjs';
 
 export const DOC_NAME = 'project-skills.json';
@@ -223,6 +224,8 @@ export function checkProjectSkills({ owner, reviewer = null, conceptOnly = false
   const es = s.cfg.externalSkills || {}, off = es.systemOff || [], engines = (s.cfg.routing || {}).installedEngineSets;
   const on = (n) => { const by = s.owner(n); return by === 'official' ? !Array.isArray(es.selected) || es.selected.includes(n) : by === 'system' ? !off.includes(n) : by === 'mode' || (es.custom || []).includes(n); };
   const names = [...owner, ...(reviewer || [])], project = s.reason ? [] : skillsOf(s).filter((x) => x.file).map((x) => x.name);
-  const findings = checkLoadedSkills({ owner, reviewerAdded: (reviewer || []).filter((n) => !owner.includes(n)) }, { installed: names.filter(on), ...(engines ? { engines } : {}), conceptOnly, reviewer, project });
+  // v3.8.0: how many owner skills split a card is a runtime setting of the mode; a file that cannot be used means the default, because this checks running work
+  const splitAt = resolveRuntime({ orcaHome: parentOf(fwd(path.resolve(opts.modeDir))), modeId: s.cfg.mode.id }).values.skillSplitAt;
+  const findings = checkLoadedSkills({ owner, reviewerAdded: (reviewer || []).filter((n) => !owner.includes(n)) }, { installed: names.filter(on), ...(engines ? { engines } : {}), conceptOnly, reviewer, project, splitAt });
   return { project: s.project || null, ...(s.reason ? { reason: s.reason } : {}), findings };
 }

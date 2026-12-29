@@ -5,7 +5,7 @@
 // Nothing here reads planHash, the challenge or the summary when rendering payload bytes.
 // v3.7.3 (E12): approval.mjs tries renderSummary first and shows a grouped page only when this one is over SUMMARY_MAX.
 import { canonical } from './canonical-json.mjs';
-import { PLAYBOOK_MAX_BYTES, UNIQUE_SKILLS, utf8Bytes } from './bytes.mjs';
+import { PLAYBOOK_MAX_BYTES, SKILL_MAX, UNIQUE_SKILLS, utf8Bytes } from './bytes.mjs';
 import { TOOL_ROOT, cmpKey, fwd } from './paths.mjs';
 import { renderGateTable, RISK_LABEL, BUILTIN_EXTRA } from './gates.mjs';
 import { extraTracks, resolveExtra, extraTracksMap, extraTrackLines, cellsText, orderKo, FIT_LEVELS, FIT_DROPPED } from './tracks.mjs';
@@ -291,10 +291,19 @@ export function renderPlaybook(tpl, cfg, skills = null, pin = null) { return pla
  *  v3.7.8: PACK_DIR is the folder of the pack that installs. Nothing about project-only skills is a value here: the text is the same for every project. */
 export function renderModeSkill(tpl, cfg, modeDir, skills = null) {
   const line = skillLines(skills)[0] || '- No personal or system skills are switched on for this mode.';
-  return fill(tpl, { MODE_ID: cfg.mode.id, MODE_DIR: modeDir, PACK_DIR: fwd(TOOL_ROOT), VENDOR_TOOLS: cfg.routing.vendorTools, SKILL_LINE: line });
+  return fill(tpl, { MODE_ID: cfg.mode.id, MODE_DIR: modeDir, ...PACK, VENDOR_TOOLS: cfg.routing.vendorTools, SKILL_LINE: line });
 }
+/** The folder of the pack that installs, for every text that names it. */
+const PACK = { PACK_DIR: fwd(TOOL_ROOT) };
+/** v3.8.0: asks the coordinating session to record itself with the program of the pack that installs. It is written here and not in the template, because
+ *  programs of older packs also read the template and stop at a longer text or at a name they do not know. */
+const RECORD = 'Record this session once after reading the PLAYBOOK, if it coordinates the mode (not a worker with a card, not an explanation request): `node "{{PACK_DIR}}/tools/mode-runtime.mjs" session register --mode-dir "{{MODE_DIR}}" --source skill`. This only lets update notices find the session. If it fails, go on: it never blocks starting or using the mode.';
+/** The entry text of v3.7.8 and the RECORD paragraph. The paragraph is left out when the entry would pass its limit: a long pack path, name or trigger list
+ *  never blocks an install that v3.7.8 accepts. */
 export function renderEntry(tpl, cfg, modeDir) {
-  return fill(tpl, { MODE_ID: cfg.mode.id, DISPLAY_NAME: cfg.mode.displayName, TRIGGERS: cfg.mode.triggers.join(', '), PLAYBOOK_PATH: modeDir + '/PLAYBOOK.md', CONFIG_PATH: modeDir + '/config.json', MODE_DIR: modeDir });
+  const vars = { MODE_ID: cfg.mode.id, DISPLAY_NAME: cfg.mode.displayName, TRIGGERS: cfg.mode.triggers.join(', '), PLAYBOOK_PATH: modeDir + '/PLAYBOOK.md', CONFIG_PATH: modeDir + '/config.json', MODE_DIR: modeDir, ...PACK };
+  const entry = fill(tpl, vars), full = entry + '\n' + fill(RECORD, vars) + '\n';
+  return utf8Bytes(full) <= SKILL_MAX.entry ? full : entry;
 }
 export function renderQuick(tpl, cfg) { return fill(tpl, { MODE_ID: cfg.mode.id, DISPLAY_NAME: cfg.mode.displayName, TRIGGER: cfg.mode.triggers[0] }); }
 /** Dispatch spec line for a worker (RO-01, RO-04): never an external skill body. */

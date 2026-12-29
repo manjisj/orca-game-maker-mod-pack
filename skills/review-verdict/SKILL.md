@@ -29,8 +29,8 @@ Store the verdict with its revision and `verdictSha256`.
 - Count FIX(core) once per verdict, however many core defects it lists.
 - Art uses the 4-step ladder instead (`art-style-ladder`).
 
-## Escalation checklist
+## Escalation (defaults; live numbers: `tools/mode-runtime.mjs show`)
 - Two FIX(core) at one tier: recommend escalation S to M or M to L.
 - Two FIX(core) at L: STOP; propose a split or ask the user.
-- Before a new writer starts, the coordinator must prove settlement (dispatch settled, no live process, two equal fingerprints at least 5 s apart). Name any missing proof in line 5.
-- Final QA runs in a fresh session and judges the same revision as the last stage PASS.
+- Before a new writer the coordinator proves settlement (dispatch settled, no live process, two equal fingerprints 5+ s apart). Name missing proof in line 5.
+- Final QA: fresh session, same revision as the last stage PASS.

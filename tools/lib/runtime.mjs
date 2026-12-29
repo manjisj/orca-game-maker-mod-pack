@@ -1,9 +1,10 @@
 import { decide, historyOf, binding } from './gm3-history.mjs';
 // Runtime contracts (RT-01..RT-10, K1-K3, F1-F3): pure functions over card checkpoints and Orca receipts. No I/O.
 import { canonical, eq } from './canonical-json.mjs';
-import { gateSeq, extraTrack, USER_GATES, TRACKS } from './gates.mjs';
+import { gateSeq, extraTrack, USER_GATES, TRACKS, fixLimit } from './gates.mjs';
 import { step2Ready } from './art-metrics.mjs';
 import { approvedCorrection, extraCell, extraRole } from './tracks.mjs';
+export { fixLimit }; // gm3-orca.mjs reads it here: that layer imports nothing but this file and canonical-json.mjs
 
 // ---------------- strict UTC instants (K1, review r5 #7) ----------------
 const ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?Z$/;
@@ -103,14 +104,16 @@ export function checkAcceptance(ck, cfg = null) {
 }
 
 // ---------------- fence (RT-04/RT-05, F1-F3) ----------------
-export function checkFence(ck) {
+/** v3.8.0: seconds between the two fingerprints, fence.gapSeconds of the runtime settings. It can only be made longer: anything else counts as 5. */
+const gapOf = (n) => (Number.isInteger(n) && n > 5 ? n : 5);
+export function checkFence(ck, { gapSeconds } = {}) {
   if (ck.state !== 'handoff') return [];
   const f = ck.fence, e = [];
   if (!f || !f.stability) return ['F0.no-fence'];
   const s = f.stability;
   if (!s.first || !s.second || !eq(s.first, s.second)) e.push('F2.unstable');
   const a = instantKey(s.firstAt), b = instantKey(s.secondAt);
-  if (a === null || b === null || !atLeastApart(a, b, 5)) e.push('F3.interval');
+  if (a === null || b === null || !atLeastApart(a, b, gapOf(gapSeconds))) e.push('F3.interval');
   if (!ck.handoff || !s.second || !eq(ck.handoff.frozenRevision, s.second)) e.push('F1.frozen-mismatch');
   // review r2 #8: distinct evidence kinds, receipts that back them, terminal eligibility and a fenced lease
   const d = f.dispatch, p = f.process, r = outgoingRole(ck);
@@ -132,14 +135,14 @@ export const PROCESS_EVIDENCE = ['terminal-gone', 'user-confirmed'];
 const outgoingRole = (ck) => { const o = ck.fence && ck.fence.outgoing; return o ? (ck.roles || []).find((x) => x.intentId === o.intentId && x.role === o.role) || null : null; };
 /** RT-04/RT-05 admission of a successor writer: the card is actually in state handoff, all three proofs proven with evidence of
  *  their own kind, a valid 5-line handoff, and every checkFence check (equal fingerprints, frozen revision, valid instants at least
- *  5 s apart, F4-F6 evidence, receipts, terminal eligibility and a fenced lease). Status labels alone never admit. */
-export function successorAllowed(ck) {
+ *  5 s apart, F4-F6 evidence, receipts, terminal eligibility and a fenced lease). Status labels alone never admit. opts: {gapSeconds}. */
+export function successorAllowed(ck, opts = {}) {
   if (!ck || ck.state !== 'handoff') return false;
   const f = ck.fence;
   if (!f || !['dispatch', 'process', 'stability'].every((k) => f[k] && f[k].status === 'proven')) return false;
   const h = ck.handoff;
   if (!h || !Array.isArray(h.fiveLine) || h.fiveLine.length !== 5 || h.fiveLine.some((l) => typeof l !== 'string' || !l.trim()) || !['owner', 'coordinator'].includes(h.writtenBy) || !h.frozenRevision) return false;
-  return checkFence(ck).length === 0;
+  return checkFence(ck, opts).length === 0;
 }
 /** Terminal absence is process evidence only for a terminal worker that was not retained or left unknown. */
 export function processProof(role) {
@@ -162,15 +165,16 @@ export function startVerified(start, rung) {
 }
 
 // ---------------- dispatch protocol (RT-01, RT-02, RT-08, K3) ----------------
-/** RT-01/RT-08: refuse a dispatch unless a durable pending intent, an intent role and the posted resume line exist. */
-export function assertDispatchable(ck, intentId, { durable, request, cfg, inventory } = {}) {
+/** RT-01/RT-08: refuse a dispatch unless a durable pending intent, an intent role and the posted resume line exist. v3.8.0: settings is what
+ *  resolveRuntime answers. The decision then carries stop when they forbid this start; the caller must not send it (gm3-history.mjs decide). */
+export function assertDispatchable(ck, intentId, { durable, request, cfg, inventory, settings = null } = {}) {
   if (!ck.resumer || !ck.resumer.postedAt) throw new Error('RT08.no-resumer: post the Korean resume line before the first dispatch');
   if (!durable) throw new Error('RT01.not-durable: write the checkpoint (temp, fsync, rename) before worker-start');
   const si = ck.startIntents.find((x) => x.intentId === intentId);
   if (!si || (si.outcome !== 'pending' && request?.operation!=='resume' && !inventory?.recovering)) throw new Error('RT01.no-intent: no pending start intent ' + intentId);
   if (!ck.started) throw new Error('RT01.not-started: started must be true before worker-start');
   if (!request || request.intentId !== intentId || !cfg || !inventory) throw Error('GM3.context');
-  return decide(ck,request,cfg,inventory);
+  return decide(ck,request,cfg,inventory,settings);
 }
 export const taskTitle = (cardId, intentId) => 'gmmp ' + cardId + ' ' + intentId;
 /** RT-02: decide from a start outcome. Never switches model or account. */
@@ -234,8 +238,9 @@ export function cellFor(cfg, track, role, tier, route) {
   const p = cfg.tracks[track][eff], c = p.cells[tier];
   return { provider: p.provider, model: c.model, effort: c.effort, freshSession: fresh };
 }
-/** onQuota rules 1-4. The v3.0 call form onQuota(ck, role) (no cfg) keeps the v3.0 result shapes exactly (T-RT-11), with the role normalised first. */
-export function onQuota(ck, role, cfg, { track, tier, quotaState = {}, ownerModel, caps } = {}) {
+/** onQuota rules 1-4. The v3.0 call form onQuota(ck, role) (no cfg) keeps the v3.0 result shapes exactly (T-RT-11), with the role normalised first.
+ *  v3.8.0: the same answer for a provider that is switched off; a backup in providersOff cannot start either. */
+export function onQuota(ck, role, cfg, { track, tier, quotaState = {}, ownerModel, caps, providersOff = [] } = {}) {
   const R = normRole(role).role, judge = R === 'stageReviewer' || R === 'finalQa';
   const wait = (reason) => (judge ? { action: 'waiting-quota', release: false, keepJudgeRecord: true, ...(reason ? { reason } : {}) } : { action: 'wait', ...(reason ? { reason } : {}) });
   if (!cfg) { if (judge) return wait(); return R === 'owner' && ck.started === false ? { action: 'backup-may-own', judges: 'unchanged' } : wait(); }
@@ -244,6 +249,7 @@ export function onQuota(ck, role, cfg, { track, tier, quotaState = {}, ownerMode
   if (hasActiveOrUnknownIntent(ck, R)) return wait(unknownTok ? 'RT06.unknown-role' : (ck.roles || []).some((r) => normRole(r.role, r.route).role === R) ? 'RT06.role-started' : 'RT06.intent-unsettled');
   const o = R === 'artCorrection' ? (track === 'art' && approvedCorrection(cfg) ? cfg.artCorrection : null) : effRoleOf(cfg, track, R);
   if (!o || !o.backup) return wait('RT06.no-backup');
+  if (providersOff.includes(o.backup)) return wait('RT06.backup-off');
   if (quotaState[o.backup] === 'exhausted') return wait('RT06.backup-exhausted');
   const cell = cellFor(cfg, track, R, tier, 'backup');
   if (!cell || cell.provider !== o.backup) return wait('RT06.no-backup');
@@ -253,21 +259,22 @@ export function onQuota(ck, role, cfg, { track, tier, quotaState = {}, ownerMode
   }
   return { action:'backup-may-start', route:'backup', provider:o.backup, cell };
 }
-/** RT-04 stability: two equal fingerprints at least 5 s apart. */
-export function stable(a, aAt, b, bAt) {
+/** RT-04 stability: two equal fingerprints at least 5 s apart, or gapSeconds when that is more (v3.8.0). */
+export function stable(a, aAt, b, bAt, { gapSeconds } = {}) {
   const x = instantKey(aAt), y = instantKey(bAt);
   if (!a || !b || x === null || y === null) return false;
-  return canonical(a) === canonical(b) && atLeastApart(x, y, 5);
+  return canonical(a) === canonical(b) && atLeastApart(x, y, gapOf(gapSeconds));
 }
 
 // ---------------- router disclosure (RO-02, RO-05, RO-06, RO-07) ----------------
 const ENGINE_PREFIX = /^(unity|godot|unreal|bevy|phaser|pixijs|threejs|roblox|defold|love|pygame|ebitengine)-/;
 /** Check a card's loadedSkills against the routing contract. installed: pinned names plus the system and personal skills that are on (the
  *  generated PLAYBOOK section 9 line); engines: installed engine sets; project: names the project skills tool hands out here (v3.7.8). A name
- *  written project:<name> is checked against that list only (RO10); without the option every such name is refused. */
-export function checkLoadedSkills(ls, { installed, engines = ['unity'], conceptOnly = false, reviewer = null, project = [] } = {}) {
-  const e = [];
-  if (ls.owner.length > 8) e.push('RO02.owner-over-8');
+ *  written project:<name> is checked against that list only (RO10); without the option every such name is refused. splitAt (v3.8.0): skillSplitAt of the
+ *  runtime settings, 4 to 12 owner skills, otherwise 8. The 4 a reviewer may add are fixed. */
+export function checkLoadedSkills(ls, { installed, engines = ['unity'], conceptOnly = false, reviewer = null, project = [], splitAt = 8 } = {}) {
+  const e = [], most = Number.isInteger(splitAt) && splitAt >= 4 && splitAt <= 12 ? splitAt : 8;
+  if (ls.owner.length > most) e.push('RO02.owner-over-' + most);
   if ((ls.reviewerAdded || []).length > 4) e.push('RO07.reviewer-over-4');
   for (const n of [...ls.owner, ...(ls.reviewerAdded || [])]) {
     const own = /^project:([^]*)$/.exec(n);

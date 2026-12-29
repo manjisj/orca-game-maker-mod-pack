@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mode-runtime (gmmp v3.8.0)",
+  "description": "Runtime settings of one installed GMMP mode. Every item under overrides and providers is optional; a missing item means the default.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "owner",
+    "modeId",
+    "revision",
+    "updatedAt"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "owner": {
+      "const": "gmmp-v3"
+    },
+    "modeId": {
+      "$ref": "#/$defs/modeId"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "updatedAt": {
+      "$ref": "#/$defs/iso"
+    },
+    "overrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "parallel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "levels": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "1",
+                "2",
+                "3"
+              ],
+              "properties": {
+                "1": {
+                  "$ref": "#/$defs/percent"
+                },
+                "2": {
+                  "$ref": "#/$defs/percent"
+                },
+                "3": {
+                  "$ref": "#/$defs/percent"
+                }
+              }
+            },
+            "activeLevel": {
+              "type": "integer",
+              "enum": [
+                1,
+                2,
+                3
+              ]
+            },
+            "activeLevelAt": {
+              "$ref": "#/$defs/iso"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "activeLevel"
+                ]
+              },
+              "then": {
+                "required": [
+                  "activeLevelAt"
+                ]
+              }
+            },
+            {
+              "if": {
+                "required": [
+                  "activeLevelAt"
+                ]
+              },
+              "then": {
+                "required": [
+                  "activeLevel"
+                ]
+              }
+            }
+          ]
+        },
+        "skillSplitAt": {
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 12
+        },
+        "fix": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "escalateAt": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "stopAt": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            }
+          }
+        },
+        "fence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gapSeconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 60
+            }
+          }
+        }
+      }
+    },
+    "providers": {
+      "type": "object",
+      "maxProperties": 12,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(?!(?:constructor|prototype)$)[a-z][a-z0-9-]{0,31}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/providerSwitch"
+      }
+    }
+  },
+  "$defs": {
+    "iso": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$"
+    },
+    "modeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}[a-z0-9]$"
+    },
+    "providerSwitch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "changedAt"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "changedAt": {
+          "$ref": "#/$defs/iso"
+        }
+      }
+    },
+    "percent": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    }
+  }
+}

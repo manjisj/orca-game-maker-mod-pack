@@ -1,0 +1,49 @@
+{
+  "manifestVersion": 2,
+  "id": "gmmp-manager",
+  "name": "GMMP 관리",
+  "version": "3.8.0",
+  "description": "열린 세션의 GMMP 모드를 보고 바꾸며, 숫자 기준과 제공자를 다시 설치하지 않고 조절합니다.",
+  "engines": {
+    "orca": ">=1.4.323"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "modes",
+        "title": "GMMP",
+        "icon": "layers",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.changed"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}

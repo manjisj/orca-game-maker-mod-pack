@@ -86,9 +86,11 @@ export function parseGateTable(md) {
   return out;
 }
 
+/** v3.8.0: how many FIX(core) end the work at a tier. fix holds the runtime settings {escalateAt (S, M), stopAt (L)}, each 1 to 4; anything else counts as 2. */
+export const fixLimit = (tier, fix) => { const n = fix?.[tier === 'L' ? 'stopAt' : 'escalateAt']; return Number.isInteger(n) && n >= 1 && n <= 4 ? n : 2; };
 /** GT-03: one FIX(core) per verdict and tier; two at a tier escalate (after RT-04), two at L stop. The same minor item twice in a row is core.
- *  Art FIX routes to the 4-step ladder and leaves the generic counter unchanged (GT-04). */
-export function applyVerdict(state, v) {
+ *  Art FIX routes to the 4-step ladder and leaves the generic counter unchanged (GT-04). v3.8.0: fix replaces the two counts (fixLimit). */
+export function applyVerdict(state, v, fix = null) {
   const s = { tier: state.tier, fixCore: { S: 0, M: 0, L: 0, ...state.fixCore }, lastMinor: state.lastMinor || [] };
   if (v.verdict === 'PASS') return { state: { ...s, lastMinor: [] }, action: 'next-gate' };
   if (v.verdict === 'STOP') return { state: s, action: 'stop' };
@@ -99,7 +101,7 @@ export function applyVerdict(state, v) {
   s.lastMinor = core ? [] : minor;
   if (!core) return { state: s, action: 'fix-same-tier', effective: 'FIX(minor)' };
   s.fixCore[s.tier] += 1;
-  if (s.fixCore[s.tier] < 2) return { state: s, action: 'fix-same-tier', effective: 'FIX(core)' };
+  if (s.fixCore[s.tier] < fixLimit(s.tier, fix)) return { state: s, action: 'fix-same-tier', effective: 'FIX(core)' };
   if (s.tier === 'L') return { state: s, action: 'stop', effective: 'FIX(core)' };
   const next = s.tier === 'S' ? 'M' : 'L';
   return { state: { ...s, tier: next }, action: 'escalate', to: next, requires: 'RT-04 proven settlement', effective: 'FIX(core)' };

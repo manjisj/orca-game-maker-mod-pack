@@ -1,6 +1,6 @@
-# GMMP v3.7 (ACCEPTED release)
+# GMMP v3.8 (ACCEPTED release)
 
-Game Maker Mod Pack `3.7.8` on top of v3.7.7: project-only skill folders in wizard step 5, faster install, recovery and planning.
+Game Maker Mod Pack `3.8.0` on top of v3.7.8: runtime settings without a reinstall, session records and an optional Orca plugin.
 
 ## 처음 설치 / First setup
 1. Node 20 이상(시험: Windows x64 22.18.0, 24.21.0)과 Orca를 설치하고 쓸 AI 도구에 로그인합니다. / Install Node 20+ and Orca; sign in to your AI tools.
@@ -9,6 +9,11 @@ Game Maker Mod Pack `3.7.8` on top of v3.7.7: project-only skill folders in wiza
 4. `node tools/cli.mjs wizard --orca-home "<abs home>" --observations "<abs folder>/obs.json"`
 
 업그레이드는 `UPDATE.md`만 따릅니다. / To upgrade, follow `UPDATE.md`.
+
+## Orca 플러그인 (선택) / Orca plugin (optional)
+`orca plugin install "<pack>/orca-plugin"`
+
+Orca 오른쪽 패널에서 세션별 모드, 숫자, 제공자, 업데이트를 다룹니다. Orca가 이 컴퓨터 접근 승인을 묻는 이유는 세션 목록을 읽고 `.orca/.gmmp-runtime`에 저장하기 때문입니다. 새 버전은 새 팩에서 같은 명령으로 다시 설치하고 승인하며 설정은 남습니다. `orca plugin update`는 옛 폴더를 다시 복사하고 `uninstall`은 저장값을 지웁니다.
 
 ## What it is
 A lean Orca coordinator mode: one `PLAYBOOK.md` (target 10,240 UTF-8 bytes), five unique skills, a mode entry stub and a dependency-free CLI with allowed pools, 22 cells, sealed 1:1 backups and an offline recommender. External skill bodies are never copied.
@@ -34,11 +39,8 @@ A lean Orca coordinator mode: one `PLAYBOOK.md` (target 10,240 UTF-8 bytes), fiv
 Exit codes: 0 success, 2 BLOCK, 3 CONFLICT, 4 LOCKED, 5 STALE, 6 RECOVERY_REQUIRED, 64 USAGE, 70 ERROR.
 
 ## Boundaries
-- Candidate scope: every Orca home and skills dir under `qa/tmp/`; outputs only under `out/` or `qa/`. Draft outputs never overwrite an input, the payload or a link; in place needs `--allow-in-place --base-sha256`.
-- A v3.1 sealed plan is `B5.plan-version` (plan again). v3.1 configs stay valid; a v3.1 CLI refuses a v3.2 config. v3.0 configs are `E00.config-version`.
-
-## Tests
-`node --test "test/*.test.mjs"` (no packages). `node design/tools-check/validate-fixtures.cjs` runs the reference checker; `test/schema.test.mjs` asserts zero drift with `tools/lib`.
+- Draft outputs never overwrite an input, the payload or a link; in place needs `--allow-in-place --base-sha256`.
+- A plan sealed by another version is `B5.plan-version` (plan again).
 
 ## Known Limitations
 A non-cooperating process that changes a target between the final identity check and the rename is not excluded (no kernel no-replace primitive in Node.js `fs`); cooperating runs are serialized by locks.
@@ -46,8 +48,4 @@ If a provider lacks a preset's model (e.g. Antigravity without `gemini-4-neon`),
 
 ## 로컬 설치 마법사
 
-1단계가 준비 상태를 읽기만 하며 확인합니다. 기존 초안은 `--config`로 지정합니다. 주소에 세션 토큰이 있으므로 stdout 리디렉션은 피하세요. 설치 결과에 롤백 명령이 표시됩니다.
-
-## 업데이트
-
-`--no-update-check`로 GMMP와 스킬 팩의 새 버전 조회를 끕니다. 스킬 팩 설치·갱신·복구는 직접 선택할 때만 실행되며 npm으로 전역 파일을 덮어쓸 수 있습니다.
+기존 초안은 `--config`로 지정합니다. 주소에 세션 토큰이 있으므로 stdout 리디렉션은 피하세요. `--no-update-check`로 GMMP와 스킬 팩의 새 버전 조회를 끕니다. 스킬 팩 설치·갱신·복구는 직접 선택할 때만 실행되며 npm으로 전역 파일을 덮어쓸 수 있습니다.

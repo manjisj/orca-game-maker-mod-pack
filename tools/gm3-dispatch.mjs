@@ -19,7 +19,7 @@ function verify(root, expected) {
   }
   walk(root,'');
   const raw = fs.readFileSync(files.get('manifest.json'),'utf8'), m = JSON.parse(raw);
-  must(JSON.stringify(m,null,2)+'\n' === raw && m.tool === 'gmmp-v3' && m.version === '3.7.8' &&
+  must(JSON.stringify(m,null,2)+'\n' === raw && m.tool === 'gmmp-v3' && m.version === '3.8.0' &&
     ['ACCEPTED release','UNACCEPTED candidate'].includes(m.status) && Array.isArray(m.files) &&
     m.fileCount === m.files.length && files.size === m.fileCount + 1);
   files.delete('manifest.json');
@@ -37,11 +37,25 @@ function verify(root, expected) {
   return { pin: [Buffer.from(root).toString('base64url'),m.treeSha256,boot].join(' '), status:m.status };
 }
 
+const load = (root, file) => import(require('node:url').pathToFileURL(path.join(root,file)).href);
+// What the trusted Orca program prints, without a shell. Throws when the program is not an absolute local file or the command fails.
+function orca(argv, options) {
+  const exe = process.env.ORCA_CLI_COMMAND;
+  if (!(exe && path.isAbsolute(exe) && !/^(\\\\|\/\/)/.test(exe) && fs.realpathSync.native(exe)===exe &&
+    (process.platform!=='win32' || /\.exe$/i.test(exe)) && fs.statSync(exe).isFile())) throw Error('orca');
+  const out = require('node:child_process').spawnSync(exe,argv,{timeout:60000,maxBuffer:8388608,...options,encoding:'utf8',windowsHide:true,shell:false});
+  if (out.error || out.signal || out.status!==0) throw Error('orca');
+  return out.stdout;
+}
+
 // parallel DIR [1-3]: DIR is the checkpoint folder. Saves the level when given, then reports which providers may take another card.
+// v3.8.0: a level is saved with its time (setAt), and the later choice counts, the one said here or the one from the panel. The numbers and the providers
+// that are switched off come from the runtime settings in the user's own .orca folder. Without a settings file the answer is the one of v3.7.8.
 async function parallel(root, name, level) {
-  const {PARALLEL_FILE,parallelLevel,parallelQuota} = await import(require('node:url').pathToFileURL(path.join(root,'tools/lib/gm3-page.mjs')).href);
+  const {PARALLEL_FILE,parallelQuota} = await load(root,'tools/lib/gm3-page.mjs');
+  const {resolveRuntime} = await load(root,'tools/lib/mode-runtime.mjs');
   const block = reason => ({status:'BLOCK',reason,message:'병렬 단계를 확인하지 못했습니다. 새 병렬 작업만 보류하고 진행 중인 작업은 그대로 두세요. / Parallel level not confirmed. Hold new parallel cards only and leave running work alone.'});
-  let dir, now;
+  let dir, now, settings;
   try { // nothing on disk is touched before the name is known to stay inside the project
     if (typeof name!=='string' || !name || /[\x00-\x1f]|^(?:\\\\|\/\/)/.test(name)) throw 0;
     const base = fs.realpathSync.native(process.cwd());
@@ -56,22 +70,38 @@ async function parallel(root, name, level) {
     if (state && !(state.isFile() && state.nlink===1)) throw 0;
     if (level) {
       try {
-        fs.writeFileSync(tmp,JSON.stringify({level:Number(level)})+'\n',{flag:'wx',flush:true});
+        fs.writeFileSync(tmp,JSON.stringify({level:Number(level),setAt:new Date().toISOString()})+'\n',{flag:'wx',flush:true});
         fs.renameSync(tmp,file);
       } catch (e) { try { fs.unlinkSync(tmp); } catch { /* not written */ } throw e; }
     } else if (state && state.size>1024) throw 0;
-    now = parallelLevel(level || state ? fs.readFileSync(file,'utf8') : null);
+    settings = resolveRuntime({orcaHome:path.join(require('node:os').homedir(),'.orca'),modeId:'gm3',parallelText:level || state ? fs.readFileSync(file,'utf8') : null});
+    now = settings.values.parallel.activeLevel;
+    if (now===null) throw 0;
   } catch { return block('GM3.parallel-level'); }
+  if (settings.hold) return {status:'BLOCK',reason:'GM3.settings-hold',settings:settings.status,why:settings.reason,message:settings.message,level:now};
   try {
-    const exe = process.env.ORCA_CLI_COMMAND;
-    if (!(exe && path.isAbsolute(exe) && !/^(\\\\|\/\/)/.test(exe) && fs.realpathSync.native(exe)===exe &&
-      (process.platform!=='win32' || /\.exe$/i.test(exe)) && fs.statSync(exe).isFile())) throw 0;
-    const out = require('node:child_process').spawnSync(exe,['account','list','--json'],{encoding:'utf8',windowsHide:true,shell:false,timeout:60000,maxBuffer:8388608});
-    if (out.error || out.signal || out.status!==0) throw 0;
-    const limits = JSON.parse(out.stdout).result.rateLimits;
+    const limits = JSON.parse(orca(['account','list','--json'])).result.rateLimits;
     if (!limits || typeof limits!=='object' || Array.isArray(limits)) throw 0;
-    return {status:'parallel',level:now,providers:parallelQuota(limits,now)};
+    const {levels} = settings.values.parallel;
+    return {status:'parallel',level:now,providers:parallelQuota(limits,now,{levels,off:settings.providersOff}),
+      ...(settings.status==='ok' ? {source:settings.parallelSource,levels} : {})};
   } catch { return {...block('GM3.parallel-read'),level:now}; }
+}
+// v3.8.0: after a dispatch is verified, writes down that this session has the mode, when the pack has the module for it (tools/lib/session-register.mjs).
+// It runs after everything is sent and recorded. Whatever happens here is at most a warning beside the answer: the status, the exit code and the
+// dispatch record stay as they are.
+async function sessionWarning(root, request, answer) {
+  const file = path.join(root,'tools/lib/session-register.mjs');
+  if (!['verified','continued-reference'].includes(answer.status) || !fs.existsSync(file)) return null;
+  let note = null;
+  try {
+    const modeDir = path.resolve(JSON.parse(fs.readFileSync(request,'utf8')).modeDir);
+    note = await (await load(root,'tools/lib/session-register.mjs')).registerModeSession({orcaHome:path.dirname(modeDir),modeId:'gm3',modeDir,source:'dispatch',runOrca:orca});
+    if (note.ok===true) return null;
+  } catch { /* the same as a refusal */ }
+  const {reason,message} = note?.warning ?? {};
+  return typeof reason==='string' && typeof message==='string' ? {reason,message} :
+    {reason:'internal',message:'이 세션의 모드 기록을 남기지 못했습니다. 배정은 그대로 진행됩니다. / This session was not recorded. The dispatch goes on.'};
 }
 async function main() {
   const [encoded,tree,verb,request,...extra] = process.argv.slice(2);
@@ -80,9 +110,9 @@ async function main() {
   const root = Buffer.from(encoded,'base64url').toString();
   if (Buffer.from(root).toString('base64url') !== encoded) throw Error('encoding');
   const info = verify(root,tree);
-  const url = require('node:url').pathToFileURL(path.join(root,'tools/lib/gm3-operator.mjs'));
-  const answer = verb==='parallel' ? await parallel(root,request,extra[0]) : (await import(url.href)).operator(verb,request,info);
-  console.log(JSON.stringify(answer));
+  const answer = verb==='parallel' ? await parallel(root,request,extra[0]) : (await load(root,'tools/lib/gm3-operator.mjs')).operator(verb,request,info);
+  const warning = await sessionWarning(root,request,answer);
+  console.log(JSON.stringify(warning ? {...answer,sessionWarning:warning} : answer));
   if (!['HELP','verified','eligible','continued-reference','imported','parallel'].includes(answer.status)) process.exitCode=2;
 }
 main().catch(()=>{

@@ -12,6 +12,7 @@ const sections = [
 ];
 
 // Parallel level: runtime state beside the checkpoints, never in PLAYBOOK.md or config.json. Remaining quota a provider needs to take another card.
+// These are the defaults. The runtime settings (mode-runtime.mjs, v3.8.0) can hold other numbers, and a later choice of the level made in the panel.
 export const PARALLEL_LEVELS = { 1: 75, 2: 50, 3: 25 }, PARALLEL_FILE = 'parallel.json';
 /** Saved level from the file text, 2 when there is no file (null). A damaged file throws: the user picks the level again. */
 export function parallelLevel(text) {
@@ -22,13 +23,14 @@ export function parallelLevel(text) {
   return level;
 }
 /** rateLimits of `orca account list --json` -> per provider the remaining percent (null = no numbers, allowed until a quota error) and whether
- *  another card may start there. Nothing else of the account list is passed on. */
-export function parallelQuota(rateLimits, level) {
+ *  another card may start there. Nothing else of the account list is passed on. v3.8.0: levels are the numbers in force, off the providers that are
+ *  switched off: they never take another card, whatever is left, and say so with off: true. */
+export function parallelQuota(rateLimits, level, { levels = PARALLEL_LEVELS, off = [] } = {}) {
   const out = {};
   for (const p of ['claude', 'codex', 'antigravity']) {
     const used = [rateLimits?.[p]?.session?.usedPercent, rateLimits?.[p]?.weekly?.usedPercent].filter(Number.isFinite);
     const remaining = used.length ? 100 - Math.max(...used) : null;
-    out[p] = { remaining, another: remaining === null || remaining >= PARALLEL_LEVELS[level] };
+    out[p] = off.includes(p) ? { remaining, another: false, off: true } : { remaining, another: remaining === null || remaining >= levels[level] };
   }
   return out;
 }
