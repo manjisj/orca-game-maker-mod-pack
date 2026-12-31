@@ -2,6 +2,7 @@
 import { canonical, sha256, eq } from './canonical-json.mjs';
 import { normRole, workerKey, validInstant, cellFor, instantKey, cmpInstant, successorAllowed, onQuota, effectiveOverlap, nextReviewer } from './runtime.mjs';
 import { gateSeq, USER_GATES } from './gates.mjs';
+import { parallelCardDecision } from './gm3-page.mjs';
 
 const joined=new WeakMap();
 export const historyOf=ck=>joined.get(ck);
@@ -216,10 +217,17 @@ export function materialize(ck,events,q,cfg) {
 /** v3.8.0: why the runtime settings let this start not go out, or null. {reason, next, provider, backup, why}. next is 'backup' when the role never started
  *  and its 1:1 backup may take it, else 'wait': a started role keeps its provider and there is no third one. why: onQuota about the backup, or what is
  *  wrong with the settings file. pre is the checkpoint without this intent. */
-function settingsStop(pre,q,cfg,settings,{role:R,tier,cell}) {
+function settingsStop(pre,q,cfg,settings,{role:R,tier,cell,newCard,others}) {
   const off=settings.providersOff;
   if(settings.hold)return {reason:'GM3.settings-hold',next:'wait',settings:settings.status,why:settings.reason};
   if(Object.keys(cfg.providers).every(p=>off.includes(p)))return {reason:'GM3.all-providers-off',next:'wait'};
+  // v3.8.1: only the very first start of a card waits for a free place. This comes before the provider, or a full house would advise a backup
+  if(newCard) {
+    const {activeLevel:level,activeMaxConcurrent:cap}=settings.values.parallel;
+    if(level===null && others.length)return {reason:'GM3.parallel-level',next:'wait',activeCards:others.length};
+    if(level!==null && !parallelCardDecision({activeCards:others.length,maxConcurrent:cap}).cardCapAllowed)
+      return {reason:'GM3.parallel-cap',next:'wait',activeCards:others.length,maxConcurrent:cap,level};
+  }
   if(!off.includes(cell.provider))return null;
   const r=onQuota(pre,R,cfg,{track:pre.track,tier,quotaState:q.quotaState,providersOff:off});
   const free=q.route==='primary' && r.action==='backup-may-start';
@@ -289,7 +297,7 @@ export function decide(ck,q,cfg,inv,settings=null) {
       !current.stop && !current.quota || h.paused.has(r) && r!==R && r!=='owner','unsettled');
   }
   const pre=fresh?{...ck,roles:ck.roles.filter(x=>x!==row),startIntents:ck.startIntents.filter(x=>x!==i)}:null;
-  const stop=live?settingsStop(pre,q,cfg,live,{role:R,tier:h.tier,cell}):null;
+  const stop=live?settingsStop(pre,q,cfg,live,{role:R,tier:h.tier,cell,newCard:h.tips.size===0,others:inv.activeOtherCards??[]}):null;
   if(fresh) {
     need(row && row.status==='intent' && row.freshSession && !row.start && !row.stop && !row.release && !row.quota &&
       pair(row,cell) && (row.route??'primary')===q.route,'pending-role');

@@ -163,6 +163,45 @@ function releasedOk(row) {
     row.resource?.releaseState==='released' && row.projection?.liveness?.verdict==='exited' && !liveContradiction(row);
 }
 
+// ---------- v3.8.1: which cards run at the same time ----------
+/** Does this worker still work? A worker that is done and only keeps its session (retained, waiting for its release) does not take the place of a card. */
+const working=(state,row)=>state==='active' || liveContradiction(row) || row.dispatchStatus!==undefined && !['completed','failed'].includes(row.dispatchStatus);
+/** The cards that have a working worker, each one once however many workers it has, sorted. rows: [{state,row}] over the filters of Orca. A working worker
+ *  whose task names no card makes the number uncertain, and then nothing is answered. */
+function cardsAtWork(rows,tasks) {
+  const cards=new Set();
+  for(const {state,row} of rows) if(working(state,row)) {
+    const title=tasks.get(row.taskId)?.title??'';
+    need(MARKER.test(title),'unassigned-task');
+    cards.add(title.split(' ')[1]);
+  }
+  return [...cards].sort();
+}
+/** The same for a run without a request (parallel --run). read(args) gives one answer of Orca. Throws unless every list is whole and nothing moved while it
+ *  was read. */
+export function activeCardsOf(run,read) {
+  need(id(run) && run.startsWith('run_'),'run');
+  const scope=['--environment','local','--run',run];
+  const get=args=>{ const e=json(Buffer.from(read(['orchestration',...args]))); need(!envelopeIssue(e),'incomplete'); return e.result; };
+  const list=()=>briefTaskRows(get(['task-list',...scope,'--json']),run);
+  const tasks=list(), rows=[], seen=new Map();
+  for(const state of FILTERS) {
+    const cursors=new Set();
+    for(let i=0,cursor=null,total,count=0;;i++) {
+      need(i<4,'truncated');
+      const r=canon('worker-list',get(['worker-list',...scope,'--terminal-state',state,'--limit','100','--json','--full',...(cursor?['--cursor',cursor]:[])]));
+      const st=workerPage(r,{run,state,pageIndex:i,prevTotal:total,prevCount:count,cursors,beforeTasks:tasks,seenDispatches:seen});
+      for(const row of r.workers) { seen.set(row.dispatchId,row); rows.push({state,row}); }
+      if(st.done) break;
+      ({total,count,cursor}=st);
+      cursors.add(cursor);
+    }
+  }
+  for(const t of tasks.values()) need(t.status!=='dispatched' || rows.some(x=>x.state==='active' && x.row.taskId===t.id),'missing-worker');
+  need(canonical([...tasks])===canonical([...list()]),'drift');
+  return cardsAtWork(rows,tasks);
+}
+
 export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}={}) {
   // P0 (Card A): the sibling provider is absent, null or a function; anything else stops before the first read.
   need(siblings===undefined || siblings===null || typeof siblings==='function','history-source');
@@ -634,7 +673,10 @@ export function collect(ck,q,read,{recovery=false,clock=Date.now,siblings=null}=
   }:null;
 
 
-  return {show,taskStatus:tasksMap.get(activeTask)?.status,recovering:recovery,complete:true,runId:run,
+  // v3.8.1: from the lists read above, without a further question to Orca. relevant holds every task of this card (one without a record stopped the read
+  // above), so they are left out by their number: an imported one can have any title
+  const activeOtherCards=cardsAtWork(workerRows.filter(x=>!relevant.has(x.row.taskId)),tasksMap);
+  return {activeOtherCards,show,taskStatus:tasksMap.get(activeTask)?.status,recovering:recovery,complete:true,runId:run,
     cardId:q.cardId,intentId:q.intentId,hashes,shows,showMetas,format,evidence,
     recovered:match?shows.get(matchDispatchId):null,
     recoveredMeta:match?showMetas.get(matchDispatchId)??null:null,

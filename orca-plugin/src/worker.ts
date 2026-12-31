@@ -3,22 +3,23 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { resetCorruptSessions } from './runtime.ts'
 import { io } from './io.ts'
-import { askOrca, hasOpenRows, viewOf } from './sessions.ts'
-import { deliver, record } from './deliver.ts'
+import { askOrca, hasOpenRows, selectTarget, viewOf, wizardTargets } from './sessions.ts'
+import { deliver, quietSync, record } from './deliver.ts'
 import { readSettings, resetSettings, saveNumbers, switchProvider } from './settings.ts'
-import { prepareUpdate } from './update.ts'
+import { dropPreview, prepareUpdate, sweepLeftovers } from './update.ts'
 import { checkLatest } from './update-check.mjs'
-import { checkVersion, hooks, openVersion, prepareVersion, saveFolder } from './update-seam.ts'
+import { apply, cancel, checkVersion, hooks, listModes, openVersion, page, prepareVersion, preview, saveFolder, wizard } from './update-seam.ts'
 import { isNews, type Delivery, type DeliveryCode, type SessionsView } from './protocol.ts'
 
-export { io, hooks }
+export { io, hooks, preview, sweepLeftovers }
 const latestRelease = checkLatest as unknown as (ask: { current: string; transport: typeof io.fetch }) => Promise<{ state: string; latest?: string }>
 /** Status events are collected for this long and then answered with one new list. */
 export const COLLECT_MS = 500
 
 export default function activate(orca: OrcaWorkerApi): void {
   hooks.checkUpdate = ({ current }) => latestRelease({ current, transport: io.fetch })
-  hooks.prepareUpdate = ({ latest }, { folder, signal }) => prepareUpdate({ latest, folder, host: orca.host, signal })
+  hooks.prepareUpdate = ({ latest }, { folder, signal }) => prepareUpdate({ latest, folder, host: orca.host, store: orca.storage, signal })
+  sweepLeftovers()
   let asked = 0
   let newest: { n: number; view: SessionsView } | null = null
   let collecting: Promise<SessionsView> | null = null
@@ -64,6 +65,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('sessions.read', (input) => (input?.event === true ? collect() : refresh()))
   orca.panels.handle('sessions.choose', (input) => once(input, () => deliver(orca.host, input)))
   orca.panels.handle('sessions.record', (input) => once(input, () => record(input)))
+  orca.panels.handle('sessions.quietSync', (input) => once(input, () => quietSync(input)))
   orca.panels.handle('sessions.reset', async () => {
     const done = resetCorruptSessions({ orcaHome: io.orcaHome(), now: io.now() })
     return { code: done.ok ? ('recorded' as const) : ('registry' as const), view: await refresh() }
@@ -78,4 +80,15 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('version.check', () => checkVersion(orca.storage))
   orca.panels.handle('version.prepare', (_, context) => prepareVersion(orca.storage, context?.signal))
   orca.panels.handle('version.folder', (input) => saveFolder(orca.storage, input))
+
+  orca.panels.handle('modes.list', () => listModes(orca.storage))
+  orca.panels.handle('wizard.targets', async () => (await wizardTargets(orca.host, orca.storage)).view)
+  orca.panels.handle('wizard.selectTarget', (input) => selectTarget(orca.host, orca.storage, input))
+  orca.panels.handle('wizard.open', (input) => wizard(orca.storage, orca.host, input))
+  orca.panels.handle('update.directPreview', (input, context) => preview(orca.storage, input, context?.signal))
+  orca.panels.handle('update.directPage', (input) => page(input))
+  orca.panels.handle('update.directApply', (input) => apply(input))
+  orca.panels.handle('update.directCancel', (input) => cancel(input))
 }
+/** Orca stops the worker: a plan that nobody approved goes with it. An installation that runs keeps its files; the next start looks after them. */
+export const deactivate = (): void => dropPreview()

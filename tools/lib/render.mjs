@@ -183,10 +183,19 @@ function projectSkillView(pre, folders) {
   });
   return { rows, cut };
 }
+/** v3.8.1: how many links to switched-off pack skills this install removes that this mode did not make, by folder. Counted from the sealed operations, so a blocked plan shows none. Called
+ *  from renderSkillFolders, because the grouped page (approval.mjs) shows those lines too. The names are in the link section. */
+function renderReclaim(pre, L) {
+  const off = new Set(pre.findings.filter((f) => f.code === 'I22.external-reclaim').map((f) => f.path)), per = new Map();
+  for (const o of pre.operations) if (o.op === 'unlink' && off.has(o.dest)) per.set(parentOf(o.dest), (per.get(parentOf(o.dest)) || 0) + 1);
+  const all = [...per.values()].reduce((a, b) => a + b, 0);
+  if (all) L.push('## 이 모드가 만들지 않은 꺼 둔 외부 스킬 바로가기 회수 / links to switched-off pack skills, not made by this mode, that this install removes ' + all, '- ' + [...per].map(([h, n]) => h + ': ' + n).join(', ') + ' · 스킬 원본은 그대로 둠 / the skills themselves stay');
+}
 /** Every registered skill folder with its scope, then the links this install removes and the links that stay. Read from the sealed preimage only. A plan
  *  without a folder, or of a version before project-skills.json, adds nothing. */
 export function renderSkillFolders(pre, L) {
   const es = (pre.decisions && pre.decisions.externalSkills) || {}, shared = Array.isArray(es.extraRoots) ? es.extraRoots : [], rows = pre.projectSkills;
+  renderReclaim(pre, L);
   if (!Array.isArray(rows) || rows.length + shared.length === 0) return;
   const list = (a) => a.length + ': ' + (a.length ? a.join(', ') : '없음 / none'), at = (code) => pre.findings.filter((f) => f.code === code && f.path).map((f) => f.path);
   L.push('## 스킬 폴더 / skill folders ' + (rows.length + shared.length));

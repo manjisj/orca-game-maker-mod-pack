@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import cp from 'node:child_process';
 import { treeFiles, sortRel } from './fsx.mjs';
 import { sha256Buf } from './canonical-json.mjs';
 import { expandHome } from './paths.mjs';
-import { scanSkills } from './skillsets.mjs';
+import { scanSkills, SKILL_NAME } from './skillsets.mjs';
 
 export const PIN_SOURCE = 'gamedev-skills/awesome-gamedev-agent-skills';
 const blob = (b) => crypto.createHash('sha1').update('blob ' + b.length + '\0').update(b).digest();
@@ -100,6 +101,12 @@ export function drift(pin, root, names) {
   return res;
 }
 export const pinNames = (pin) => pin.skills.map((s) => s.name);
+/** v3.8.1 (Windows only): the names in a folder that are directory junctions, in small letters. Read-only: cmd.exe lists the links of the folder and gives each its
+ *  kind. No text of a user is on the command line, no AutoRun (/d) and no DIRCMD; <JUNCTION> is the same word in every language of Windows. An error gives no name. */
+export function junctionNames(dir) {
+  const root = process.env.SystemRoot || 'C:\\Windows', r = cp.spawnSync(root + '\\System32\\cmd.exe', ['/d', '/c', 'dir', '/al'], { cwd: dir.replaceAll('/', '\\'), env: { SystemRoot: root }, encoding: 'latin1', windowsHide: true, timeout: 20000, maxBuffer: 1 << 26 });
+  return new Set(r.status === 0 ? [...r.stdout.matchAll(/<JUNCTION> +(\S+) \[/g)].map((m) => m[1].toLowerCase()) : []);
+}
 /** Catalog fields of one skill scan: customCandidates keeps its v3.7.1 name and now holds the personal skills only. */
 /** v3.7.3: a candidate whose folder leads into an account folder has no target on the page. */
 const pageSkill = ({ hiddenTarget, target, ...x }) => (hiddenTarget ? x : { ...x, target });
@@ -132,7 +139,7 @@ export function readLiveSkillCatalog(pin, opts = {}) {
     const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
     if (lock && lock.skills && typeof lock.skills === 'object') {
       for (const [name, entry] of Object.entries(lock.skills)) {
-        if (!entry || entry.source !== src) continue;
+        if (!entry || entry.source !== src || !SKILL_NAME.test(name)) continue; // v3.8.1: one plain folder name, checked before it becomes part of a path
         if (!root || !fs.existsSync(path.join(root, name, 'SKILL.md'))) continue;
         if (!liveCommit && typeof entry.commit === 'string') liveCommit = entry.commit;
         liveEntries.push({

@@ -16,14 +16,16 @@ import { isAbs, hasDotSegment, checkWrite, joinP, fwd } from './paths.mjs';
 import { hashCanonical } from './canonical-json.mjs';
 
 export const RUNTIME_DIR = '.gmmp-runtime', SESSIONS_FILE = 'sessions.json', RETENTION_DAYS = 30;
-const OWNER = 'gmmp-v3', VERSION = 1, DAY = 86400000, LIMIT = { runtime: 65536, sessions: 4194304 };
+// version 2 of the runtime settings (v3.8.1) is version 1 with card caps. It is written only for a file that holds caps, so v3.8.0 reads every other file
+// and answers "newer" to that one: it then asks for an update and never for a reset
+const OWNER = 'gmmp-v3', VERSION = 1, NEWEST = { runtime: 2, sessions: 1 }, DAY = 86400000, LIMIT = { runtime: 65536, sessions: 4194304 };
 /** The same content as schemas/mode-runtime.schema.json and schemas/mode-sessions.schema.json (test V380-01). */
 export const SCHEMAS = {
-  runtime: {"$schema":"https://json-schema.org/draft/2020-12/schema","title":"mode-runtime (gmmp v3.8.0)","description":"Runtime settings of one installed GMMP mode. Every item under overrides and providers is optional; a missing item means the default.","type":"object","additionalProperties":false,"required":["schemaVersion","owner","modeId","revision","updatedAt"],"properties":{"schemaVersion":{"const":1},"owner":{"const":"gmmp-v3"},"modeId":{"$ref":"#/$defs/modeId"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740991},"updatedAt":{"$ref":"#/$defs/iso"},"overrides":{"type":"object","additionalProperties":false,"properties":{"parallel":{"type":"object","additionalProperties":false,"properties":{"levels":{"type":"object","additionalProperties":false,"required":["1","2","3"],"properties":{"1":{"$ref":"#/$defs/percent"},"2":{"$ref":"#/$defs/percent"},"3":{"$ref":"#/$defs/percent"}}},"activeLevel":{"type":"integer","enum":[1,2,3]},"activeLevelAt":{"$ref":"#/$defs/iso"}},"allOf":[{"if":{"required":["activeLevel"]},"then":{"required":["activeLevelAt"]}},{"if":{"required":["activeLevelAt"]},"then":{"required":["activeLevel"]}}]},"skillSplitAt":{"type":"integer","minimum":4,"maximum":12},"fix":{"type":"object","additionalProperties":false,"properties":{"escalateAt":{"type":"integer","minimum":1,"maximum":4},"stopAt":{"type":"integer","minimum":1,"maximum":4}}},"fence":{"type":"object","additionalProperties":false,"properties":{"gapSeconds":{"type":"integer","minimum":5,"maximum":60}}}}},"providers":{"type":"object","maxProperties":12,"propertyNames":{"type":"string","pattern":"^(?!(?:constructor|prototype)$)[a-z][a-z0-9-]{0,31}$"},"additionalProperties":{"$ref":"#/$defs/providerSwitch"}}},"$defs":{"iso":{"type":"string","pattern":"^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$"},"modeId":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,30}[a-z0-9]$"},"providerSwitch":{"type":"object","additionalProperties":false,"required":["enabled","changedAt"],"properties":{"enabled":{"type":"boolean"},"changedAt":{"$ref":"#/$defs/iso"}}},"percent":{"type":"integer","minimum":0,"maximum":100}}},
+  runtime: {"$schema":"https://json-schema.org/draft/2020-12/schema","title":"mode-runtime (gmmp v3.8.0)","description":"Runtime settings of one installed GMMP mode. Every item under overrides and providers is optional; a missing item means the default.","type":"object","additionalProperties":false,"required":["schemaVersion","owner","modeId","revision","updatedAt"],"properties":{"schemaVersion":{"enum":[1,2]},"owner":{"const":"gmmp-v3"},"modeId":{"$ref":"#/$defs/modeId"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740991},"updatedAt":{"$ref":"#/$defs/iso"},"overrides":{"type":"object","additionalProperties":false,"properties":{"parallel":{"type":"object","additionalProperties":false,"properties":{"levels":{"type":"object","additionalProperties":false,"required":["1","2","3"],"properties":{"1":{"$ref":"#/$defs/percent"},"2":{"$ref":"#/$defs/percent"},"3":{"$ref":"#/$defs/percent"}}},"maxConcurrent":{"type":"object","additionalProperties":false,"required":["1","2","3"],"properties":{"1":{"$ref":"#/$defs/cardCap"},"2":{"$ref":"#/$defs/cardCap"},"3":{"$ref":"#/$defs/cardCap"}}},"activeLevel":{"type":"integer","enum":[1,2,3]},"activeLevelAt":{"$ref":"#/$defs/iso"}},"allOf":[{"if":{"required":["activeLevel"]},"then":{"required":["activeLevelAt"]}},{"if":{"required":["activeLevelAt"]},"then":{"required":["activeLevel"]}}]},"skillSplitAt":{"type":"integer","minimum":4,"maximum":12},"fix":{"type":"object","additionalProperties":false,"properties":{"escalateAt":{"type":"integer","minimum":1,"maximum":4},"stopAt":{"type":"integer","minimum":1,"maximum":4}}},"fence":{"type":"object","additionalProperties":false,"properties":{"gapSeconds":{"type":"integer","minimum":5,"maximum":60}}}}},"providers":{"type":"object","maxProperties":12,"propertyNames":{"type":"string","pattern":"^(?!(?:constructor|prototype)$)[a-z][a-z0-9-]{0,31}$"},"additionalProperties":{"$ref":"#/$defs/providerSwitch"}}},"allOf":[{"if":{"properties":{"schemaVersion":{"const":1}}},"then":{"properties":{"overrides":{"properties":{"parallel":{"properties":{"maxConcurrent":false}}}}}}}],"$defs":{"iso":{"type":"string","pattern":"^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$"},"modeId":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,30}[a-z0-9]$"},"providerSwitch":{"type":"object","additionalProperties":false,"required":["enabled","changedAt"],"properties":{"enabled":{"type":"boolean"},"changedAt":{"$ref":"#/$defs/iso"}}},"percent":{"type":"integer","minimum":0,"maximum":100},"cardCap":{"type":["integer","null"],"minimum":1,"maximum":20}}},
   sessions: {"$schema":"https://json-schema.org/draft/2020-12/schema","title":"mode-sessions (gmmp v3.8.0)","description":"Which Orca session has which GMMP mode. The file stays on this computer: worktreeId contains a local path.","type":"object","additionalProperties":false,"required":["schemaVersion","owner","revision","sessions"],"properties":{"schemaVersion":{"const":1},"owner":{"const":"gmmp-v3"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740991},"sessions":{"type":"array","items":{"$ref":"#/$defs/session"}}},"$defs":{"iso":{"type":"string","pattern":"^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$"},"modeId":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,30}[a-z0-9]$"},"session":{"type":"object","additionalProperties":false,"required":["orcaSessionId","paneKey","agentType","worktreeId","modeId","registeredAt","updatedAt","state","source","endedReason"],"properties":{"orcaSessionId":{"type":"string","pattern":"^[0-9A-Za-z][0-9A-Za-z._-]{0,127}$"},"paneKey":{"type":"string","pattern":"^[0-9A-Za-z][0-9A-Za-z._:-]{0,255}$"},"agentType":{"type":"string","pattern":"^[a-z][a-z0-9-]{0,31}$"},"worktreeId":{"type":"string","minLength":1,"maxLength":1024,"pattern":"^[^\\u0000-\\u001f\\u007f]+$"},"modeId":{"$ref":"#/$defs/modeId"},"registeredAt":{"$ref":"#/$defs/iso"},"updatedAt":{"$ref":"#/$defs/iso"},"state":{"enum":["requested","active","ended"]},"source":{"enum":["plugin","skill","dispatch"]},"endedReason":{"enum":["user-off","provider-changed","session-changed","mode-missing",null]}},"allOf":[{"if":{"properties":{"state":{"const":"ended"}}},"then":{"properties":{"endedReason":{"enum":["user-off","provider-changed","session-changed","mode-missing"]}}}},{"if":{"properties":{"state":{"enum":["requested","active"]}}},"then":{"properties":{"endedReason":{"type":"null"}}}}]}}},
 };
-/** What every GMMP mode uses when nothing is saved. */
-export const DEFAULTS = Object.freeze({ parallel: Object.freeze({ levels: Object.freeze({ 1: 75, 2: 50, 3: 25 }), activeLevel: 2 }), skillSplitAt: 8, fix: Object.freeze({ escalateAt: 2, stopAt: 2 }), fence: Object.freeze({ gapSeconds: 5 }) });
+/** What every GMMP mode uses when nothing is saved. maxConcurrent: how many independent cards may run at once per level; null is no cap. */
+export const DEFAULTS = Object.freeze({ parallel: Object.freeze({ levels: Object.freeze({ 1: 75, 2: 50, 3: 25 }), maxConcurrent: Object.freeze({ 1: 2, 2: 3, 3: null }), activeLevel: 2 }), skillSplitAt: 8, fix: Object.freeze({ escalateAt: 2, stopAt: 2 }), fence: Object.freeze({ gapSeconds: 5 }) });
 export const HOLD_TEXT = Object.freeze({
   corrupt: '설정 파일을 읽을 수 없어 새 배정을 멈췄습니다. 하던 작업의 확인은 계속합니다. 기본값으로 되돌리면 다시 배정할 수 있습니다.',
   'newer-schema': '더 새로운 GMMP가 저장한 설정이라 새 배정을 멈췄습니다. 하던 작업의 확인은 계속합니다. GMMP를 업데이트하세요.',
@@ -96,7 +98,7 @@ function load(orcaHome, kind, modeId) {
   let doc;
   try { doc = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw)); } catch { return out('corrupt', 'not-json', { raw }); }
   // before the schema: a file of a later GMMP is not damaged, and its owner is told to update instead of to reset
-  if (isObj(doc) && doc.owner === OWNER && Number.isSafeInteger(doc.schemaVersion) && doc.schemaVersion > VERSION) return out('newer-schema', 'newer-schema', { raw });
+  if (isObj(doc) && doc.owner === OWNER && Number.isSafeInteger(doc.schemaVersion) && doc.schemaVersion > NEWEST[kind]) return out('newer-schema', 'newer-schema', { raw });
   const bad = problemOf(kind, doc, modeId);
   return bad ? out('corrupt', bad, { raw }) : out('ok', null, { revision: doc.revision, doc, raw });
 }
@@ -249,19 +251,23 @@ export function effectiveParallelLevel({ parallelText = null, overrides = null }
   }
   return panel === undefined ? { level: DEFAULTS.parallel.activeLevel, source: 'default', reason: null } : { level: panel, source: 'panel', reason: null };
 }
+const LEVELS = [1, 2, 3], sameCaps = (caps) => LEVELS.every((n) => caps[n] === DEFAULTS.parallel.maxConcurrent[n]);
+/** The same overrides without card caps; a parallel block that is then empty goes as well. */
+const withoutCaps = ({ parallel: { maxConcurrent, ...parallel }, ...rest }) => (Object.keys(parallel).length ? { ...rest, parallel } : rest);
 /** The settings to work with. hold: true means no new assignment (message says why); checks of running work go on with values, which are then the
  *  plain defaults and never single entries of the refused file. hash names the settings in force for the record of an assignment; it is null
- *  while there is nothing to assign with. */
+ *  while there is nothing to assign with. values.parallel.activeMaxConcurrent is the card cap of the level in force (null: no cap); it is missing
+ *  while the level itself is not known (activeLevel null), so that a damaged level never reads as "no cap". */
 export function resolveRuntime({ orcaHome, modeId, parallelText = null }) {
   const cur = loadRuntime({ orcaHome, modeId }), hold = cur.status === 'corrupt' || cur.status === 'newer-schema';
-  const o = cur.doc?.overrides ?? {}, lv = o.parallel?.levels ?? DEFAULTS.parallel.levels, pick = effectiveParallelLevel({ parallelText, overrides: o });
+  const o = cur.doc?.overrides ?? {}, lv = o.parallel?.levels ?? DEFAULTS.parallel.levels, caps = o.parallel?.maxConcurrent ?? DEFAULTS.parallel.maxConcurrent, pick = effectiveParallelLevel({ parallelText, overrides: o });
   const values = {
-    parallel: { levels: { 1: lv[1], 2: lv[2], 3: lv[3] }, activeLevel: pick.level },
+    parallel: { levels: { 1: lv[1], 2: lv[2], 3: lv[3] }, maxConcurrent: { 1: caps[1], 2: caps[2], 3: caps[3] }, activeLevel: pick.level, ...(pick.level === null ? {} : { activeMaxConcurrent: caps[pick.level] }) },
     skillSplitAt: o.skillSplitAt ?? DEFAULTS.skillSplitAt,
     fix: { escalateAt: o.fix?.escalateAt ?? DEFAULTS.fix.escalateAt, stopAt: o.fix?.stopAt ?? DEFAULTS.fix.stopAt },
     fence: { gapSeconds: o.fence?.gapSeconds ?? DEFAULTS.fence.gapSeconds },
   };
-  const overridden = [['parallel.levels', o.parallel?.levels], ['parallel.activeLevel', o.parallel?.activeLevel], ['skillSplitAt', o.skillSplitAt], ['fix.escalateAt', o.fix?.escalateAt], ['fix.stopAt', o.fix?.stopAt],
+  const overridden = [['parallel.levels', o.parallel?.levels], ['parallel.maxConcurrent', sameCaps(caps) ? undefined : caps], ['parallel.activeLevel', o.parallel?.activeLevel], ['skillSplitAt', o.skillSplitAt], ['fix.escalateAt', o.fix?.escalateAt], ['fix.stopAt', o.fix?.stopAt],
     ['fence.gapSeconds', o.fence?.gapSeconds]].filter(([, v]) => v !== undefined).map(([k]) => k);
   const providersOff = Object.entries(cur.doc?.providers ?? {}).filter(([, p]) => !p.enabled).map(([k]) => k).sort();
   return { modeId: nameProblem(modeId) === 'mode-id' ? null : modeId, status: cur.status, reason: cur.reason, hold, message: hold ? HOLD_TEXT[cur.status] : null, revision: cur.revision,
@@ -269,12 +275,18 @@ export function resolveRuntime({ orcaHome, modeId, parallelText = null }) {
 }
 /** Replaces the settings of a mode as a whole. overrides and providers have the form of the schema and hold only what differs from the defaults;
  *  leaving an entry out sets it back. revision is the one the caller has shown (0: no file). {ok: true, revision, doc} or {ok: false, code}:
- *  conflict (with latest), corrupt, newer-schema, invalid, busy, lock-stale, write-refused, write-failed or the reason a path or name is refused. */
+ *  conflict (with latest), corrupt, newer-schema, invalid, busy, lock-stale, write-refused, write-failed or the reason a path or name is refused.
+ *  v3.8.1: card caps that equal the defaults are not written, so the file stays one that v3.8.0 reads. The caller does not offer other caps for a mode
+ *  that is older than v3.8.1 (packVersion of listInstalledModes). */
 export function saveRuntime({ orcaHome, modeId, revision, overrides = {}, providers = {}, now = new Date(), timeoutMs = 3000 }) {
   const bad = nameProblem(modeId);
   if (bad) return no(bad);
+  const caps = overrides?.parallel?.maxConcurrent;
+  // checked as given: JSON writes NaN and Infinity as null, and null means no cap here
+  if (isObj(caps) && validate({ ...SCHEMAS.runtime.properties.overrides.properties.parallel.properties.maxConcurrent, $defs: SCHEMAS.runtime.$defs }, caps).length) return no('invalid', { reason: 'schema' });
+  const kept = isObj(caps) && sameCaps(caps) ? withoutCaps(overrides) : overrides, schemaVersion = kept?.parallel?.maxConcurrent === undefined ? VERSION : NEWEST.runtime;
   const some = (k, v) => (isObj(v) && !Object.keys(v).length ? {} : { [k]: v });
-  return save(orcaHome, 'runtime', modeId, revision, (n) => ({ schemaVersion: VERSION, owner: OWNER, modeId, revision: n, updatedAt: now.toISOString(), ...some('overrides', overrides), ...some('providers', providers) }), timeoutMs);
+  return save(orcaHome, 'runtime', modeId, revision, (n) => ({ schemaVersion, owner: OWNER, modeId, revision: n, updatedAt: now.toISOString(), ...some('overrides', kept), ...some('providers', providers) }), timeoutMs);
 }
 /** Back to the defaults, only for a damaged file, which is kept under the name in kept. A file of a later GMMP is never touched. */
 export function resetCorruptRuntime({ orcaHome, modeId, now = new Date(), timeoutMs = 3000 }) {
@@ -316,15 +328,19 @@ export function discoverParentCoordinatorSessions(snapshot) {
   }
   return [...found].map(([s, workers]) => ({ ...s, workers }));
 }
-/** The GMMP modes below an Orca home, [{modeId, displayName}], or null when the home cannot be read. Links and names with a dot are passed over. */
+const SEMVER = /^(?=.{5,64}$)(?:0|[1-9]\d{0,15})(?:\.(?:0|[1-9]\d{0,15})){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+/** The GMMP modes below an Orca home, [{modeId, displayName, packVersion}], or null when the home cannot be read. Links and names with a dot are passed
+ *  over. packVersion is null when it is no version or when config.json is a link: the mode is still listed, but nobody may offer to update it. */
 export function listInstalledModes(orcaHome) {
   if (typeof orcaHome !== 'string' || !isAbs(orcaHome)) return null;
   let names;
   try { names = fs.readdirSync(orcaHome, { withFileTypes: true }).filter((e) => e.isDirectory() && MODE_ID.test(e.name)).map((e) => e.name).sort(); } catch { return null; }
   return names.flatMap((modeId) => {
     try {
-      const c = JSON.parse(fs.readFileSync(path.join(orcaHome, modeId, 'config.json'), 'utf8'));
-      return c.install.owner === OWNER && c.mode.id === modeId ? [{ modeId, displayName: typeof c.mode.displayName === 'string' ? c.mode.displayName : modeId }] : [];
+      const file = path.join(orcaHome, modeId, 'config.json'), c = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (c.install.owner !== OWNER || c.mode.id !== modeId) return [];
+      const packVersion = typeof c.packVersion === 'string' && SEMVER.test(c.packVersion) && fs.lstatSync(file).isFile() ? c.packVersion : null;
+      return [{ modeId, displayName: typeof c.mode.displayName === 'string' ? c.mode.displayName : modeId, packVersion }];
     } catch { return []; }
   });
 }

@@ -97,6 +97,8 @@ const KO=new Map(Object.entries({
   'E61.display-mismatch':'화면에 표시된 내용이 이 계획과 맞지 않아 설치를 막았습니다. 미리보기를 새로고침해 주세요.',
   'E61.install-busy':'설치가 진행 중입니다. 끝난 뒤 다시 시도해 주세요.',
   'E61.plan-consumed':'이미 사용한 계획입니다. 미리보기를 새로고침해 주세요.',
+  'E61.cards-active':'진행 중인 gm3 카드가 있어 멈췄습니다. 카드를 마치고 그 작업자 세션을 닫은 뒤 다시 눌러 주세요. 바꾼 설정은 그대로 있습니다.',
+  'E61.cards-unknown':'진행 중인 gm3 카드가 있는지 Orca에서 확인하지 못해 멈췄습니다. 잠시 뒤 다시 눌러 주세요. 바꾼 설정은 그대로 있습니다.',
   'E61.plan-not-ready':'해결할 오류가 남아 있어 설치할 수 없습니다. 빨간 항목을 먼저 해결해 주세요.',
   'E61.plan-superseded':'더 새로운 미리보기가 있습니다. 미리보기를 새로고침해 주세요.',
   'E61.plan-tampered':'임시 계획 파일이 바뀌어 설치하지 않았습니다. 미리보기를 새로고침해 주세요.',
@@ -118,7 +120,10 @@ const KO=new Map(Object.entries({
   'I11':'백업 설정(상한·직접 지정)이 적용되었습니다.',
   'I20':'다른 파일이 들어 있는 폴더는 지우지 않고 남겨 두었습니다.',
   'I21':'다른 모드가 함께 쓰는 링크는 남겨 두었습니다.',
+  'I21.shared-link-kept':'다른 모드가 쓰거나 다른 모드의 기록을 읽을 수 없어 바로가기를 남겨 두었습니다.',
+  'I21.reclaim-unsupported-link':'꺼 둔 외부 스킬의 바로가기 중 안전하게 지울 수 있는지 확인하지 못한 것은 남겨 두었습니다.',
   'I22':'선택한 개인·시스템 스킬의 적용 상태입니다. 자세한 내용은 설치 상세 내역에 있습니다.',
+  'I22.external-reclaim':'꺼 둔 외부 스킬의 바로가기를 지웁니다. 스킬 원본은 그대로 두며, 되돌리면 바로가기도 다시 생깁니다.',
   'I22.skill-limited':'이 Claude 세션 폴더에만 있는 스킬이 있습니다. 이름만 안내하고 연결하지 않습니다.',
   'I22.skill-system':'선택한 스킬은 시스템 스킬이라 시스템 스킬 스위치를 따릅니다.',
   'I23':x=>x.m,
@@ -150,12 +155,13 @@ const KO=new Map(Object.entries({
   'W5.playbook-shortened':'진행 지침이 길어 추가 트랙 설명을 줄였습니다. 개인 스킬이나 추가 트랙을 줄이면 모두 표시됩니다.',
   'W5.skill-bytes':'작업자용 스킬이 권장 크기보다 큽니다. 설치는 진행됩니다. 필요 없는 개인·시스템 스킬을 꺼 주세요.'
 }));
-const BILINGUAL=new Set(['B1.account','B3.router','B4.mode-skill-foreign','B4.mode-skill-link','E22.journal-unreadable','W4.skill-lock','W5.playbook-bytes','W5.skill-bytes']);
+const BILINGUAL=new Set(['B1.account','B3.router','B4.mode-skill-foreign','B4.mode-skill-link','E22.journal-unreadable','I21.shared-link-kept','I21.reclaim-unsupported-link','I22.external-reclaim','W4.skill-lock','W5.playbook-bytes','W5.skill-bytes']);
 // v3.7.8: texts about project-only skill folders
 for(const [code,text] of Object.entries(sf.FINDINGS_KO))KO.set(code,text);
 for(const code of sf.FINDINGS_BILINGUAL)BILINGUAL.add(code);
 const EN_ONLY=new Map([['E01.backup-self','The primary and backup providers are the same. Choose a different backup provider.'],
   ['E17','A backup set by hand does not fit the current settings. Check the backups in step 4.'],['B4.gm3-pack','Release verification failed. Check the location and integrity of the approved release.'],
+  ['E61.cards-active','A gm3 card is still open. Finish it and close its worker session, then try again. Your settings are kept.'],['E61.cards-unknown','Orca did not say whether a gm3 card is open. Try again in a moment. Your settings are kept.'],
   ['I23.claude-account-converted','The fixed Claude account was removed. Workers run with the account Orca selects. Links in the previous account folder are left as they are.']]);
 export function findingKo(f){
   const code=String(f.code),m=String(f.message??'').split(/[\r\n]/)[0].slice(0,300);
@@ -213,9 +219,13 @@ export function ownAddress(env,from){
 // rule of v3.7.8, a title with the mode id. Never the own session, a terminal, a worker, the daily check, or a session whose record has ended or was
 // made by another AI. Only reads. Without a usable registry or a whole list nothing is proven, and the other rules decide alone.
 const GMMP_WORKER=/^gmmp \S+ \S+$/,DISPATCH_MODE='gm3'; // only the mode with this id has the dispatcher that starts such workers
-export function modeTargets({answer,takenAt,orcaHome,modeId,selfId='',now=new Date()}){
+/** One look at an answer of Orca beside the registry, for the two functions below. */
+function survey({answer,takenAt,orcaHome,modeId,now=new Date()}){
   const mid=modeId.toLowerCase(),list=rt.readSnapshot(answer,{takenAt}),installed=rt.listInstalledModes(orcaHome)?.map(m=>m.modeId)??null;
-  const reg=rt.reconcileSessions({orcaHome,snapshot:list,installed,now,persist:false});
+  return {mid,list,installed,reg:rt.reconcileSessions({orcaHome,snapshot:list,installed,now,persist:false})};
+}
+export function modeTargets({answer,takenAt,orcaHome,modeId,selfId='',now=new Date()}){
+  const {mid,list,installed,reg}=survey({answer,takenAt,orcaHome,modeId,now});
   // a coordinator without a record belongs to the dispatcher's mode, unless its pane had the mode in an earlier conversation
   const lead=rt.discoverParentCoordinatorSessions(reg).filter(s=>(s.modeId??DISPATCH_MODE)===mid&&s.reason!=='session-changed');
   const picked=new Set([...reg.sessions.filter(s=>s.state==='on'&&s.modeId===mid),...lead].map(s=>s.orcaSessionId).filter(Boolean));
@@ -232,6 +242,41 @@ export function modeTargets({answer,takenAt,orcaHome,modeId,selfId='',now=new Da
   }
   return targets;
 }
+// v3.8.1: every open session that is no worker, for the list after an install. registered: only what the registry proves to have the mode. hints: the notice above
+// goes there as well, for its title or its workers, which prove nothing. unregistered: all others that can be registered; nonRegistrable: the rest, with the reason.
+// The page ticks only the first group. A worker is known by the
+// title of its task (Orca gives one to every dispatched worker) or by the first words of its conversation, both read before the registry drops them. A row
+// carries no prompt, reply or address; e-mail addresses and local paths in a name are cut out.
+const WORKER_TALK=/^(?:Orca orchestration brief |You are a worker started by Orca\b)|일일 점검|daily check/i,CHAT=/^orca_session_id:/;
+const shown=(v,n)=>{const s=[...String(v??'').slice(0,400).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu,' ').replace(/[^\s@<>]+@[^\s@<>]+/g,'…').replace(/(?:[A-Za-z]:[\\/]|\\\\|\/(?:home|Users|root|mnt)\/)\S*/g,'…').replace(/\s+/g,' ').trim()];return s.length>n?s.slice(0,n-1).join('')+'…':s.join('');};
+const WHY={'ambiguous-session':['같은 세션이나 창이 두 번 보여 등록할 수 없음','listed twice, cannot be registered'],'missing-session-id':['세션 번호가 없어 등록할 수 없음','no session number, cannot be registered'],'missing-pane-key':['창 정보가 없어 등록할 수 없음','no pane, cannot be registered'],
+  'missing-agent-type':['어떤 AI인지 알 수 없어 등록할 수 없음','unknown AI, cannot be registered'],'missing-worktree-id':['작업 폴더를 알 수 없어 등록할 수 없음','unknown workspace, cannot be registered'],'registry-unusable':['등록 기록 파일을 쓸 수 없음','the session record cannot be used']};
+function sessionRow({key,name,agentType,worktreeLabel,kind='chat',status=null,state='off',otherModeId=null,reason=null,canNotify=true}){
+  const base=[nm(agentType??''),worktreeLabel].filter(Boolean).join(' · '),add=[otherModeId&&say('다른 모드 '+otherModeId+' 사용 중','in mode '+otherModeId+' now'),reason?say(...WHY[reason]):!canNotify&&say('알림을 받을 수 없음','cannot get a notice')].filter(Boolean);
+  return {key,name:name||base||key,agentType,worktreeLabel,kind,status,state,otherModeId,reason,canRegister:!reason,canNotify,note:say([base,...add.map(x=>x.ko)].filter(Boolean).join(' · '),[base,...add.map(x=>x.en)].filter(Boolean).join(' · '))};
+}
+/** {list, rows: [{on, hint, row, session, addr}]}: row is for the page, the rest stays in this process. rows is null without a whole list. */
+function openRows(at){
+  const {mid,list,reg}=survey(at),self=at.selfId??'';
+  if(!list.complete)return {list,rows:null};
+  const told=new Set(modeTargets(at).map(t=>t.addr.toLowerCase())),closed=['corrupt','newer-schema'].includes(reg.status),rows=[],seen=new Set();let i=0;
+  const twice=k=>v=>!!v&&reg.sessions.filter(s=>s[k]===v).length>1,id2=twice('orcaSessionId'),pane2=twice('paneKey');
+  for(const wt of at.answer.result.worktrees)for(const ag of wt.agents??[]){
+    const s=reg.sessions[i++],key=s.orcaSessionId??s.paneKey,raw=String(ag.address||''),name=String(ag.conversationName||'');
+    if(!key||seen.has(key)||s.worker||ag.taskTitle||WORKER_TALK.test(name))continue;
+    if(self&&(raw.toLowerCase().includes(self)||key.toLowerCase()===self))continue;
+    seen.add(key);
+    const on=s.state==='on'&&s.modeId===mid,reason=!s.orcaSessionId?'missing-session-id':!s.paneKey?'missing-pane-key':id2(s.orcaSessionId)||pane2(s.paneKey)?'ambiguous-session':!s.agentType?'missing-agent-type':!s.worktreeId?'missing-worktree-id':closed?'registry-unusable':null;
+    rows.push({on,hint:!on&&told.has(raw.toLowerCase()),session:s,addr:raw,row:sessionRow({key,name:shown(name,60),agentType:s.agentType,worktreeLabel:shown(wt.displayName,40),kind:CHAT.test(raw)?'chat':'terminal',status:s.status,state:s.state,
+      otherModeId:['on','pending'].includes(s.state)&&s.modeId!==mid?s.modeId:null,reason:on?null:reason,canNotify:CHAT.test(s.address??'')})});
+  }
+  return {list,rows};
+}
+const scanOf=(rows,error='orca_unavailable')=>{const of=f=>(rows??[]).filter(f).map(r=>r.row);return {available:!!rows,error:rows?null:error,registered:of(r=>r.on),hints:of(r=>r.row.canRegister&&r.hint),unregistered:of(r=>r.row.canRegister&&!r.on&&!r.hint),nonRegistrable:of(r=>!r.row.canRegister)};};
+/** {available, error, registered, hints, unregistered, nonRegistrable}. Never throws: without a usable answer of Orca available is false and the lists are empty. */
+export function classifyOpenSessions(at){
+  try{return scanOf(openRows(at).rows,'snapshot_incomplete');}catch{return scanOf(null);}
+}
 const NO_SENDER=/^(?:no_active_sender_terminal|consumer_fenced|terminal_handle_stale|terminal_gone|terminal_not_found|runtime_source_\w+)$/;
 function sendCode(r){
   let c;
@@ -239,10 +284,10 @@ function sendCode(r){
   c??=/^error: (\w+):/m.exec(r.stderr||'')?.[1]??r.error?.code;
   return /^\w{1,60}$/.test(c??'')?String(c).toLowerCase():'unknown';
 }
-function noticeText({modeId,sent,failed,external,subject,body}){
+function noticeText({modeId,sent,failed,external,subject,body,lead=[]}){
   const names=sent.map(x=>x.name+(x.messageId?' ('+x.messageId+')':'')).join(', '),n=failed.length,code=failed[0]?.error;
   const to=failed.map(x=>x.addr).filter(v=>/^[\w:.-]{1,200}$/.test(v));
-  const ko=[],en=[];
+  const ko=lead.map(x=>x.ko),en=lead.map(x=>x.en);
   if(sent.length){ko.push(sent.length+'개 세션에 발송 완료: '+names);en.push('Sent to '+sent.length+' session(s): '+names);}
   if(external){
     ko.push('이 마법사에는 보내는 쪽으로 쓸 Orca 세션이 없어 알림을 직접 보낼 수 없습니다. 설치는 정상적으로 끝났습니다. 아래 문구를 복사해 Orca 대화창에 붙여 넣으면 그 세션이 대신 보냅니다.');
@@ -259,7 +304,16 @@ function noticeText({modeId,sent,failed,external,subject,body}){
 }
 // v3.7.7 (BL-3) texts of the cell window; the page file is close to its size limit
 const TEXTS={unsaved:{ko:'아직 저장되지 않았습니다. 이 모델에서 쓸 강도를 누르면 저장됩니다.',en:'Not saved yet. Pick an effort for this model to save it.'},
-  discard:{ko:'저장하지 않고 닫기',en:'Close without saving'}};
+  discard:{ko:'저장하지 않고 닫기',en:'Close without saving'},
+  // v3.8.1: efforts a model does not have (steps 1 to 4), and the open sessions of step 6
+  bad:{ko:' · 미지원',en:' · unsupported'},badTip:{ko:'이 모델이 지원하지 않는 강도라 배정에 쓰이지 않습니다. 누르면 빠지고 다시 고를 수 없습니다.',en:'This model does not have this effort, so no assignment uses it. Click to remove it; it cannot be picked again.'},
+  clean:{ko:'미지원 강도 정리',en:'Remove unsupported efforts'},top:{ko:'최대 ',en:'up to '},most:{ko:'추론 강도 최대 ',en:'Efforts up to '},unknown:{ko:'이 PC에서 확인되지 않음',en:'not seen on this PC'},
+  open:{title:{ko:'열려 있는 세션',en:'Open sessions'},on:{ko:'이미 등록된 세션',en:'Already registered'},hint:{ko:'추정 후보: 이 모드를 쓰는 듯하지만 등록 기록 없음',en:'Likely: seems to use this mode, no record'},no:{ko:'등록할 수 없는 세션',en:'Cannot be registered'},off:{ko:'미등록 열린 세션',en:'Open, not registered'},
+    intro:{ko:'체크한 세션에만 알림을 보내며 진행 중인 작업은 멈추지 않습니다. 등록 기록이 없는 세션은 체크하면 이 모드에 등록됩니다.',en:'Only ticked sessions get the notice, and running work is not interrupted. Ticking a session without a record registers it for this mode.'},
+    none:{ko:'열려 있는 다른 세션이 없습니다. 새로 여는 세션에는 자동으로 적용됩니다.',en:'No other open sessions. New sessions use the new version by themselves.'},
+    lost:{ko:'Orca에서 열린 세션 목록을 가져오지 못했습니다. 설치는 정상적으로 끝났습니다. Orca가 켜져 있는지 확인한 뒤 다시 스캔해 주세요.',en:'Could not read the open sessions from Orca. The installation is complete. Check that Orca is running and scan again.'},
+    all:{ko:'전체 선택',en:'Select all'},clear:{ko:'선택 해제',en:'Clear'},scan:{ko:'다시 스캔',en:'Scan again'},busy:{ko:'처리 중...',en:'Working...'},
+    both:{ko:'선택한 세션 등록 및 알림 보내기',en:'Register and notify selected sessions'},send:{ko:'선택한 세션에 알림 보내기',en:'Notify selected sessions'}}};
 const domain=(code,message)=>failure(code==='E61.staging-scope'?{usage:message,code}:{packError:{code,class:'ERROR',message}});
 const refuse=(httpCode,code,allow)=>{throw Object.assign(Error(code),{httpCode,code,allow});};
 const requireShape=v=>{if(!v)refuse(400,'E60.request');};
@@ -422,6 +476,8 @@ function evaluated(x,converted=false,liveSkills=officialNames(x.pin)){
   if(choices.length)evaluation.choices=choices;
   const clash=artClash(draft,eligible);
   if(clash)evaluation.artClash=clash;
+  const repair=poolRepair(draft,x.O,x.bl);
+  if(repair)evaluation.repair=repair;
   return {draft,evaluation};
 }
 /** v3.7.7 (BL-6): compares a picked backup cell with the one the recommendation fills in when the cell has no override. own: it has one now. */
@@ -539,6 +595,36 @@ function snapshot(opts,scanRoots){
     orcaHome:opts.orcaHome,renumberedTracks,converted,pins,scanRoots,rows},base);
   return {base,configPath,data,findings,converted,pins};
 }
+/** v3.8.1 the one source for the efforts the page offers: {provider: {model: [efforts]}}, asked from elig() itself with every model of this PC allowed (recommend.mjs obsOK):
+ *  only what this PC has seen or the tool declares. A model that is missing, unconfirmed, without an effort or only another name has []; nobody makes up an effort for it. */
+export const supportedEfforts=(O,bl)=>Object.fromEntries(Object.entries(O.providers).map(([p,o])=>{const can=engine.elig({providers:{[p]:{}}},O,bl,p);return [p,Object.fromEntries([...new Set([...(bl.ladders[p]??[]).map(r=>r.model),...o.models.map(m=>m.id)])].map(m=>[m,can.filter(x=>x.model===m).map(x=>x.effort)]))];}));
+/** What the button of the page does about efforts that a known model does not have, said before it is pressed: {text, pools}, or null. Nothing else changes: cells that
+ *  use such an effort are named. When no effort of a model is left, the next lower one it has takes the place, or its lowest. */
+export function poolRepair(C,O,bl){
+  const sup=supportedEfforts(O,bl),pools={},ko=[],en=[],lost=[];
+  for(const [p,P] of Object.entries(C.providers)){
+    const pool=(P.allowedPool??[]).map(r=>{
+      const s=sup[p]?.[r.model]??[],keep=r.efforts.filter(e=>s.includes(e));
+      if(!s.length||keep.length===r.efforts.length)return r; // a model that was not seen may only have been missed: its row is the user's to take out
+      const bad=RANK.filter(e=>r.efforts.includes(e)&&!s.includes(e)),near=s.filter(e=>RANK.indexOf(e)<RANK.indexOf(bad[0])).pop()??s[0],who=nm(p)+' '+r.model+': '+bad.join(', ');
+      for(const e of bad)lost.push([p,r.model,e].join());
+      ko.push(who+(keep.length?' 빼기, '+keep.join('·')+' 유지':' 대신 '+near+' 켜기 (지원하는 강도가 남지 않음)'));
+      en.push(who+(keep.length?' removed, '+keep.join(', ')+' kept':' replaced by '+near+' (no supported effort is left)'));
+      return {...r,efforts:keep.length?keep:[near]};
+    });
+    if(pool.some((r,i)=>r!==P.allowedPool[i]))pools[p]=pool;
+  }
+  if(!lost.length)return null;
+  const at=[],hit=(p,c,name)=>{if(c?.model&&lost.includes([p,c.model,c.effort].join()))at.push(name);};
+  for(const [t,roles] of Object.entries(C.tracks??{}))for(const [role,r] of Object.entries(roles??{}))for(const [tier,c] of Object.entries(r?.cells??{}))hit(r.provider,c,[t,role,tier]);
+  for(const o of C.backupPolicy?.overrides??[])hit(o.provider,o,[o.track,o.role,o.tier,'backup']);
+  for(const [k,x] of [['artCorrection',C.artCorrection],['art3d',C.art3d],['audioProduction',C.audioProduction],...(C.customTracks??[]).map(t=>[t.id,t])])
+    for(const c of [x&&{provider:x.provider,model:x.model,effort:x.effort},x?.reviewerCell,x?.backupCell,...Object.values(x?.cells??{}).map(c=>({provider:x.provider,...c}))])if(c)hit(c.provider,c,[k]);
+  const list=f=>[...new Set(at.map(n=>n.map(f).join(' ')))].join(', ');
+  ko.push(at.length?'이 강도를 쓰는 칸은 바꾸지 않으니 직접 다시 골라 주세요: '+list(nm):'배정 칸은 바뀌지 않습니다.');
+  en.push(at.length?'Cells that use such an effort stay as they are. Pick a new effort for: '+list(String):'No assignment changes.');
+  return {pools,text:say('모델이 지원하지 않는 추론 강도가 켜져 있습니다. 배정에는 쓰이지 않습니다. 정리하면 이렇게 됩니다.\n'+ko.join('\n'),'Some efforts that are on are not supported by their model. No assignment uses them. The cleanup does this.\n'+en.join('\n'))};
+}
 // v3.7.8: rows = the project-only folders of the opened mode (null: damaged); shownRows = the ones on the page, when it has changed them
 function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins,scanRoots,rows,shownRows=rows},base){
   const {pl}=base,meta=io.payloadMeta(pl);
@@ -562,6 +648,9 @@ function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins
     }
     return [p,list];
   }));
+  const efforts=supportedEfforts(base.O,pl.bl);
+  for(const [p,list] of Object.entries(catalogModels))for(const m of list)m.efforts=efforts[p][m.model]??[];
+  const maxSupportedEffort=Object.fromEntries(Object.entries(efforts).map(([p,x])=>[p,Object.fromEntries(Object.entries(x).map(([m,l])=>[m,l.at(-1)??null]))]));
   // v3.7.7 (BL-4): the order of automatic picks on the page: the ladder with the placements of the config, then the other models by tier
   const pickOrders=Object.fromEntries(Object.entries(catalogModels).map(([p,list])=>{
     const ids=list.map(m=>m.model),ranked=(pl.bl.ladders[p]??[]).map(r=>r.model);
@@ -578,7 +667,7 @@ function projection({draft,mode,upgrade,orcaHome,renumberedTracks,converted,pins
   const cat=withIntros(readLiveSkillCatalog(pl.pin,{orcaHome,extraRoots:scanRoots??draft?.externalSkills?.extraRoots,pins}),pl.pin,{orcaHome,pins});
   const liveSkillMeta={fromLock:cat.fromLock,liveCommit:cat.liveCommit,pinCommit:cat.pinCommit,addedSkills:cat.addedSkills,removedSkills:cat.removedSkills,isUpdated:cat.isUpdated};
   const data={draft,existingConfig:draft,renumberedTracks,mode,upgrade,
-    observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,modelOrder,pickOrder:pickOrders,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
+    observations:{...base.oMeta,providers:Object.keys(base.O.providers)},catalogModels,supportedEfforts:efforts,maxSupportedEffort,modelOrder,pickOrder:pickOrders,baseline:{version:meta.baselineVersion,sha256:meta.baselineSha256},payload:meta,
     pinSkills:cat.skills.map(s=>s.name),skillCatalog:cat.skills,skillGroups:cat.skillGroups,installedSkills:cat.installedSkills,customSkillCandidates:cat.customCandidates||[],systemSkillCandidates:cat.systemCandidates||[],skillRoots:cat.skillRoots||[],liveSkillMeta,skillPackSource:pl.pin.source||'gamedev-skills/awesome-gamedev-agent-skills',
     presets:Object.entries(presets).map(([id,nameKo])=>({id,nameKo})),evaluation:draft?evaluated(context(base,{C:draft}),converted).evaluation:null};
   return {...sf.unlisted(data,shownRows),projectSkills:rows};
@@ -780,8 +869,8 @@ export async function createWizardServer(opts){
     });
     return f.done;
   }
-  function discoverModeSessions(modeId){
-    if(opts.sessionReader)return opts.sessionReader(modeId);
+  /** One question to Orca for its worktrees: {orcaBin, takenAt, answer, error}. off: no Orca is running here, so there is nobody to ask. */
+  function askOrca(){
     const orcaBin=(()=>{
       if(process.platform==='win32'){
         const p=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local'),'Programs','orca','resources','bin','orca.exe');
@@ -790,12 +879,54 @@ export async function createWizardServer(opts){
       return 'orca';
     })();
     const takenAt=new Date(),ps=cliSpawn(orcaBin,['worktree','ps','--json'],{encoding:'utf8',shell:false,timeout:10000,maxBuffer:16777216,windowsHide:true});
-    if(ps.error||ps.status!==0)return {orcaBin,sessions:[],error:ps.error?.message||(ps.stderr||'orca worktree ps failed').trim()};
     let answer;
     try{answer=JSON.parse(ps.stdout);}catch{}
-    if(!object(answer))return {orcaBin,sessions:[],error:'invalid worktree ps json'};
+    if(ps.error||ps.status!==0)return {orcaBin,takenAt,off:ps.error?['ENOENT','EWRAPPER'].includes(ps.error.code):!object(answer)||answer.error?.code==='runtime_unavailable',error:ps.error?.message||(ps.stderr||'orca worktree ps failed').trim()};
+    return object(answer)?{orcaBin,takenAt,answer,error:''}:{orcaBin,takenAt,error:'invalid worktree ps json'};
+  }
+  // v3.8.1: gm3 stops working on a card whose pack was replaced, so nothing is planned or installed for an installed gm3 while a card is open, also when the
+  // wizard was opened for another mode. The rule is the one of the plugin (update.ts noOpenCards): every worker in the list counts, and a list that is not whole
+  // counts as "maybe". Without a running Orca no card can go on, so an offline install is not stopped.
+  function cardStop(modeId){
+    if(modeId!==DISPATCH_MODE||opts.sessionReader||!fs.existsSync(path.join(opts.orcaHome,modeId)))return '';
+    const {off,error,answer,takenAt}=askOrca();
+    if(off)return '';
+    const list=error?{complete:false}:rt.readSnapshot(answer,{takenAt});
+    return !list.complete?'E61.cards-unknown':list.sessions.some(s=>s.worker)?'E61.cards-active':'';
+  }
+  // sessions: the targets of the notice; rows: every open session, null when Orca gave no whole list
+  function discoverModeSessions(modeId){
+    if(opts.sessionReader){const r=opts.sessionReader(modeId);return {rows:r.error?null:r.sessions.map(t=>({on:true,session:null,addr:t.addr,row:sessionRow({key:t.addr,name:t.name,agentType:t.agent,worktreeLabel:t.wt,state:'on'})})),...r};}
+    const {orcaBin,takenAt,answer,error}=askOrca();
+    if(error)return {orcaBin,sessions:[],error};
     const selfId=ownAddress(opts.senderEnv??process.env,opts.from);
-    return {orcaBin,sessions:modeTargets({answer,takenAt,orcaHome:opts.orcaHome,modeId,selfId}),error:''};
+    const at={answer,takenAt,orcaHome:opts.orcaHome,modeId,selfId};
+    let open={rows:null};
+    try{open=openRows(at);}catch{} // the list is an extra: the notice goes on without it
+    return {orcaBin,sessions:modeTargets(at),error:'',...open};
+  }
+  const MODE=/^[a-z0-9][a-z0-9_-]{0,31}$/i;
+  const keyList=v=>Array.isArray(v)&&v.length<=100&&v.every(k=>typeof k==='string'&&/^[0-9A-Za-z][0-9A-Za-z._:-]{0,255}$/.test(k));
+  // what the page was shown last: a ticked session counts only while its AI, pane and workspace are still the ones of the list
+  let shownSessions=new Map();
+  const facts=({session:s})=>JSON.stringify([s?.agentType,s?.paneKey,s?.worktreeId]);
+  function scanSessions(modeId){
+    let look={sessions:[],rows:null};
+    try{look=discoverModeSessions(modeId);}catch{} // after an install nothing Orca answers may turn into an error
+    shownSessions=new Map((look.rows??[]).map(r=>[r.row.key,facts(r)]));
+    return {sessions:look.sessions,scan:scanOf(look.rows)};
+  }
+  const liveRow=(look,key)=>{const r=(look.rows??[]).find(x=>x.row.key===key);return !r?{code:'not_open'}:shownSessions.get(key)!==facts(r)?{code:'session_changed'}:{r};};
+  const refusal=(look,key,here)=>{const {r,code}=liveRow(look,key);return code??(r.on?'':r.row.reason?'not_registrable':here?'':'mode_missing');};
+  /** Writes the ticked sessions into the registry as if each had registered itself, a form every v3.8.x reads. look is an answer of Orca from this very request. */
+  function registerOpen(modeId,wanted,look){
+    const mid=modeId.toLowerCase(),here=rt.listInstalledModes(opts.orcaHome)?.some(m=>m.modeId===mid),registered=[],registerFailed=[];
+    for(const key of wanted){
+      const r=(look.rows??[]).find(x=>x.row.key===key);let code=refusal(look,key,here);
+      if(!code&&!r.on)try{const w=rt.registerSession({orcaHome:opts.orcaHome,session:r.session,modeId:mid,source:'skill',state:'active',snapshot:look.list,now:new Date()});code=w.ok?'':w.code;}catch{code='write_failed';}
+      if(code)registerFailed.push({key,name:r?.row.name??key,error:code});else registered.push(sessionRow({...r.row,state:'on',otherModeId:null}));
+    }
+    return {registered,registerFailed};
   }
   // v3.7.8 step 5: every change of a skill folder is one request. The draft and the rows live on the page, and a refusal carries neither, so nothing there
   // can be half changed. A change that was made retires the plan sealed before it, so its approval no longer installs anything.
@@ -844,13 +975,35 @@ export async function createWizardServer(opts){
       return ok('SCANNED',data);
     }
     if(name==='skill-folders')return skillFolders(b);
+    if(name==='open-sessions'){
+      requireShape(keys(b,['modeId'])&&typeof b.modeId==='string'&&MODE.test(b.modeId));
+      return ok('OPEN_SESSIONS',scanSessions(b.modeId).scan);
+    }
     if(name==='notify-sessions'){
-      requireShape(keys(b,['modeId','txId','dryRun'])&&typeof b.modeId==='string'&&/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(b.modeId)&&(!('txId'in b)||typeof b.txId==='string')&&(!('dryRun'in b)||typeof b.dryRun==='boolean'));
-      const {orcaBin,sessions:targets,error}=discoverModeSessions(b.modeId);
-      if(error)return ok('NOTIFIED',{sessions:[],sent:[],failed:[{addr:'orca',error:'orca_unavailable'}],dryRun:!!b.dryRun,copy:null,note:{
+      requireShape(keys(b,['modeId','txId','dryRun','registerKeys','notifyKeys'])&&typeof b.modeId==='string'&&MODE.test(b.modeId)&&(!('txId'in b)||typeof b.txId==='string')&&(!('dryRun'in b)||typeof b.dryRun==='boolean')
+        &&['registerKeys','notifyKeys'].every(k=>!(k in b)||keyList(b[k])));
+      // v3.8.1: with keys only the ticked sessions count, looked up again in a new answer of Orca; without keys everything is as in v3.8.0
+      const picked='registerKeys'in b||'notifyKeys'in b,look=discoverModeSessions(b.modeId),{orcaBin,rows}=look,none=picked?{registered:[],registerFailed:[],skipped:[]}:{};
+      if(look.error||picked&&!rows)return ok('NOTIFIED',{...none,sessions:[],sent:[],failed:[{addr:'orca',error:'orca_unavailable'}],dryRun:!!b.dryRun,copy:null,note:{
         ko:'Orca에서 열린 세션 목록을 가져오지 못했습니다. Orca가 켜져 있는지 확인한 뒤 다시 눌러 주세요. 설치는 정상적으로 끝났습니다.',
         en:'Could not read the open sessions from Orca. Check that Orca is running and try again. The installation is complete.'}});
-      if(b.dryRun)return ok('NOTIFIED',{sessions:targets,sent:[],failed:[],dryRun:true});
+      let targets=look.sessions,done={};
+      const lead=[];
+      if(picked){
+        const reg=[...new Set(b.registerKeys??[])],pick=[...new Set(b.notifyKeys??[])],may=(l,extra)=>pick.map(key=>({key,...liveRow(l,key)})).filter(x=>x.r?.row.canNotify&&(x.r.on||extra(x)));
+        const asTarget=({key,r})=>({key,addr:r.addr,name:r.row.name,agent:r.row.agentType??'',wt:r.row.worktreeLabel});
+        if(b.dryRun){
+          const here=rt.listInstalledModes(opts.orcaHome)?.some(m=>m.modeId===b.modeId.toLowerCase()),wouldRegister=reg.filter(k=>!refusal(look,k,here));
+          targets=may(look,x=>wouldRegister.includes(x.key)).map(asTarget);
+          done={wouldRegister,wouldNotify:targets.map(t=>t.key),registerFailed:reg.filter(k=>!wouldRegister.includes(k)).map(key=>({key,error:refusal(look,key,here)})),skipped:pick.filter(k=>!targets.some(t=>t.key===k))};
+        }else{
+          done=registerOpen(b.modeId,reg,look);
+          // after a change Orca is asked again: a notice goes only to a session that the registry now proves to have the mode
+          targets=(pick.length?may(done.registered.length?discoverModeSessions(b.modeId):look,()=>false):[]).map(asTarget);
+          done.skipped=pick.filter(k=>!targets.some(t=>t.key===k)&&!done.registerFailed.some(x=>x.key===k));
+        }
+      }
+      if(b.dryRun)return ok('NOTIFIED',{...none,...done,sessions:targets,sent:[],failed:[],dryRun:true});
       const modeDir=path.join(opts.orcaHome,b.modeId).replace(/\\/g,'/');
       const bkDir=b.txId?path.join(opts.orcaHome,'.backups',b.modeId,b.txId,b.modeId).replace(/\\/g,'/'):'';
       const subject=b.modeId+' mode updated to GMMP v'+io.TOOL.version,from=noticeSender(opts.senderEnv??process.env,opts.from);
@@ -866,13 +1019,19 @@ export async function createWizardServer(opts){
       const send=opts.noticeRunner??((...a)=>cliSpawn(orcaBin,['orchestration','send',...a],{encoding:'utf8',shell:false,timeout:12000,windowsHide:true}));
       for(const t of targets){
         if(external){failed.push({...t,error:'no_sender'});continue;}
-        const r=send('--to',t.addr,`--from`,from,'--type','status','--subject',subject,'--body',body,'--json');
+        const own=done.registered?.some(x=>x.key===t.key)?body+'\nThe user registered this session for '+b.modeId+' in the setup wizard.':body;
+        const r=send('--to',t.addr,`--from`,from,'--type','status','--subject',subject,'--body',own,'--json');
         let midOut='';
         try{midOut=JSON.parse(r.stdout).result?.messageId||'';}catch{}
         if(!r.error&&r.status===0)sent.push({...t,messageId:midOut});
         else{const error=sendCode(r);external=NO_SENDER.test(error);failed.push({...t,error});}
       }
-      return ok('NOTIFIED',{sessions:targets,sent,failed,dryRun:false,...noticeText({modeId:b.modeId,sent,failed,external:external&&failed.length>0,subject,body})});
+      if(picked){
+        lead.push(say('등록 '+done.registered.length+'곳 · 알림 발송 '+sent.length+'곳.','Registered '+done.registered.length+' · notified '+sent.length+'.'));
+        if(done.registerFailed.length){const who=done.registerFailed.map(x=>x.name+' ('+x.error+')').join(', ');lead.push(say(done.registerFailed.length+'곳은 등록하지 못했습니다: '+who+'. 다시 스캔한 뒤 시도해 주세요.','Could not register '+done.registerFailed.length+' session(s): '+who+'. Scan again and retry.'));}
+        if(done.skipped.length)lead.push(say(done.skipped.length+'곳은 지금 알림을 받을 수 없어 건너뛰었습니다.','Skipped '+done.skipped.length+' session(s) that cannot get a notice now.'));
+      }
+      return ok('NOTIFIED',{sessions:targets,...done,sent,failed,dryRun:false,...noticeText({modeId:b.modeId,sent,failed,external:external&&failed.length>0,subject,body,lead})});
     }
     if(name==='install'){
       if(installBusy)refuse(409,'E61.install-busy');
@@ -883,6 +1042,8 @@ export async function createWizardServer(opts){
       if(!/^APPROVE-[a-f0-9]{12}$/.test(b.approve)||!equal(b.approve,active.challenge))refuse(403,'E61.approve');
       const sh=active.shown;
       if(sh?!(keys(b.shown,['summarySha256','detailSha256'])&&b.shown.summarySha256===sh.summarySha256&&b.shown.detailSha256===sh.detailSha256):'shown' in b)refuse(409,'E61.display-mismatch');
+      const stop=cardStop(active.modeId);
+      if(stop)refuse(409,stop); // the plan stays, so the same approval works once the card is closed
       if(!io.stagingIntact(staging,active)||(obsEntry&&!io.observationsIntact(staging,obsEntry))){retire('consumed');refuse(409,'E61.plan-tampered');}
       const entry=detach('consumed');
       installBusy=true;
@@ -893,8 +1054,8 @@ export async function createWizardServer(opts){
           const rollbackCommand='node "'+path.join(io.TOOL_ROOT,'tools','cli.mjs')+'" rollback --orca-home "'+opts.orcaHome+'" --mode-id '+entry.modeId+' --tx '+txId;
           const modeDir=path.join(opts.orcaHome,entry.modeId).replace(/\\/g,'/');
           const backupDir=path.join(opts.orcaHome,'.backups',entry.modeId,txId,entry.modeId).replace(/\\/g,'/');
-          const openSessions=discoverModeSessions(entry.modeId).sessions;
-          result.data={txId,installId,operations,rollbackCommand,modeDir,backupDir,openSessions};
+          const {sessions:openSessions,scan:openSessionScan}=scanSessions(entry.modeId);
+          result.data={txId,installId,operations,rollbackCommand,modeDir,backupDir,openSessions,openSessionScan};
         }
         return result;
       }finally{try{io.removeChild(staging,entry.seq);}finally{installBusy=false;}}
@@ -927,6 +1088,8 @@ export async function createWizardServer(opts){
     if(name==='backup-rule')return backup(snap.base,x,b,converted);
     const projectSkills=planRows(b,x.C.mode.id);
     if(projectSkills===null)return refused('other-mode');
+    const stop=cardStop(x.C.mode.id);
+    if(stop)return {status:'BLOCK',exitCode:2,findings:[{code:stop,class:'BLOCK',message:EN_ONLY.get(stop)}],data:null};
     try{
       if(obsEntry&&!io.observationsIntact(staging,obsEntry))refuse(409,'E61.plan-tampered');
       staging??=io.openStaging(sel);
@@ -970,7 +1133,7 @@ export async function createWizardServer(opts){
       if(!/^[a-f0-9]{48}$/.test(got)||!equal(got,token))refuse(403,'E60.token');
       touch();
       const name=target.slice(5);
-      if(!['state','ping','setup-check','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','skill-folders','notify-sessions','update-check','update-request','skill-pack-check','skill-pack-inspect','shutdown'].includes(name))refuse(404,'E60.not-found');
+      if(!['state','ping','setup-check','probe','preset','recommend','backup-rule','plan','install','install-skill-pack','scan-skills','skill-folders','open-sessions','notify-sessions','update-check','update-request','skill-pack-check','skill-pack-inspect','shutdown'].includes(name))refuse(404,'E60.not-found');
       const allowed=name==='state'?'GET':'POST';
       if(method!==allowed)refuse(405,'E60.method',allowed);
       let b;
@@ -988,7 +1151,7 @@ export async function createWizardServer(opts){
         await pack.initial();
         if(closing||res.destroyed)return;
       }
-      if(flight&&['probe','plan','install','scan-skills','skill-folders','install-skill-pack','update-request','notify-sessions'].includes(name))refuse(409,'E61.refresh-busy');
+      if(flight&&['probe','plan','install','scan-skills','skill-folders','install-skill-pack','update-request','open-sessions','notify-sessions'].includes(name))refuse(409,'E61.refresh-busy');
       if(!['state','ping','shutdown','update-check'].includes(name)&&(installBusy||pack.fenced))refuse(409,'E61.install-busy');
       if(name==='skill-pack-check'||name==='skill-pack-inspect'){
         if(flight)refuse(409,'E61.refresh-busy');

@@ -13,7 +13,10 @@
   ],
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "enum": [
+        1,
+        2
+      ]
     },
     "owner": {
       "const": "gmmp-v3"
@@ -54,6 +57,26 @@
                 },
                 "3": {
                   "$ref": "#/$defs/percent"
+                }
+              }
+            },
+            "maxConcurrent": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "1",
+                "2",
+                "3"
+              ],
+              "properties": {
+                "1": {
+                  "$ref": "#/$defs/cardCap"
+                },
+                "2": {
+                  "$ref": "#/$defs/cardCap"
+                },
+                "3": {
+                  "$ref": "#/$defs/cardCap"
                 }
               }
             },
@@ -142,6 +165,30 @@
       }
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "overrides": {
+            "properties": {
+              "parallel": {
+                "properties": {
+                  "maxConcurrent": false
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "iso": {
       "type": "string",
@@ -171,6 +218,14 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 100
+    },
+    "cardCap": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 20
     }
   }
 }

@@ -20,7 +20,7 @@ import { checkOutput, isCandidateMode, TOOL_ROOT, expandHome, isAbs, fwd, cmpKey
 import { parseVersion, compareVersions } from './tools/lib/update-check.mjs';
 
 const ROOT = TOOL_ROOT;
-const TEXT = /\.(md|mjs|json|txt|html|ts|tsx)$/;
+const TEXT = /\.(md|mjs|js|json|txt|html|css|svg|ts|tsx)$/;
 function listFiles(dir, base = '') {
   const out = [];
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
@@ -31,7 +31,7 @@ function listFiles(dir, base = '') {
   return out;
 }
 // v3.8.0: the Orca plugin ships without its tests and the scenes that only "orca plugin check" and "plugin shot" draw
-const PLUGIN_DEV = /^test\/|(?:^|\/)[^/]*\.(?:check|test)\.tsx?$/, PLUGIN_SHARED = ['canonical-json', 'fsx', 'guard', 'mode-runtime', 'paths', 'schema-lite', 'update-check'];
+const PLUGIN_DEV = /^test\/|(?:^|\/)[^/]*\.(?:check|test)\.(?:[cm]?[jt]sx?)$/, PLUGIN_SHARED = ['canonical-json', 'fsx', 'guard', 'mode-runtime', 'paths', 'schema-lite', 'update-check'];
 /** Release file set: [packPath, sourcePath]. */
 export function releaseFiles() {
   const f = [['README.md', 'README.md'], ['SKILL.md', 'SKILL.md'], ['UPDATE.md', 'UPDATE.md'], ['build-pack.mjs', 'build-pack.mjs']];

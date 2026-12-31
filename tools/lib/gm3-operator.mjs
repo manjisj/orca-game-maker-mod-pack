@@ -29,9 +29,11 @@ const cancelUnfinishedMsg='보내기 전에 취소했지만 체크포인트 정�
 const cancelBlockedMsg='취소를 정리하기 전에 체크포인트가 바뀌어 멈췄습니다. 작업은 보내지 않았고 바뀐 내용도 그대로 두었습니다. 취소 뒤에 바꾼 내용을 되돌린 다음 같은 요청으로 reconcile을 실행하세요.';
 // v3.8.0: what the runtime settings answer to a new start. why is the reason onQuota gives for the 1:1 backup.
 const NO_BACKUP={'RT06.no-backup':'이 역할에는 백업이 없습니다.','RT06.backup-off':'백업 제공자도 꺼져 있습니다.','RT06.backup-exhausted':'백업 제공자의 할당량도 소진됐습니다.'};
-function stopMsg({reason,next,provider,backup,why,settings},route) {
+function stopMsg({reason,next,provider,backup,why,settings,level,maxConcurrent,activeCards},route) {
   if(reason==='GM3.settings-hold')return HOLD_TEXT[settings];
   if(reason==='GM3.all-providers-off')return '모든 제공자가 꺼져 있어 새 배정을 멈췄습니다. 하던 작업과 그 확인은 계속합니다. 제공자를 하나 이상 켜세요.';
+  if(reason==='GM3.parallel-cap')return '함께 진행할 수 있는 카드 수가 찼습니다('+level+'단계, 최대 '+maxConcurrent+'개, 지금 다른 카드 '+activeCards+'개 진행 중). 하던 작업은 그대로 계속합니다. 카드 하나가 끝나거나 병렬 단계를 바꾸면 새 카드를 시작할 수 있습니다.';
+  if(reason==='GM3.parallel-level')return '병렬 단계를 확인하지 못했습니다. 다른 카드가 진행 중이라 새 카드를 시작하지 않습니다. 하던 작업은 그대로 계속합니다. 병렬 단계를 다시 고르세요.';
   if(reason!=='GM3.provider-off')return '보내기 직전에 실행 설정이 바뀌어 이 배정이 더는 맞지 않습니다.';
   const off=(route==='backup'?'이 역할의 백업인 ':'')+provider+' 제공자가 꺼져 있습니다. ';
   if(next==='backup')return off+'아직 시작하지 않은 역할이라 미리 정한 1:1 백업('+backup+')으로 시작할 수 있습니다. 칸과 route를 백업으로 바꿔 요청하세요. 할당량이 소진됐다고 적지 마세요.';
@@ -56,7 +58,7 @@ const help={
   reference:'같은 대화와 모델이 확인되고 현재 강도만 없으면 최초 강도를 재확인 안 됨으로 표시합니다. 최초 배정은 두 값이 모두 필요합니다.',
   recovery:pause, blocked:block,
   response:'WAIT, BLOCK and unknown answers may carry response {command, path, issue, expected, found, code}: the Orca command and field that stopped the read. It never carries a value.',
-  settings:'Runtime settings (tools/mode-runtime.mjs show) judge a new start only. check answers BLOCK with GM3.settings-hold, GM3.all-providers-off or GM3.provider-off and next backup or wait; run then sends nothing and records proven-not-launched. For a backup, quotaState only needs the backup as available: never write a provider that is switched off as exhausted. Follow-ups, resumes, reconnects and reconcile never stop for them. A start of a card with more owner skills than skillSplitAt, and more than 8, answers BLOCK with detail GM3.skill-split.',
+  settings:'Runtime settings (tools/mode-runtime.mjs show) judge a new start only. check answers BLOCK with GM3.settings-hold, GM3.all-providers-off, GM3.parallel-cap, GM3.parallel-level or GM3.provider-off and next backup or wait; run then sends nothing and records proven-not-launched. For a backup, quotaState only needs the backup as available: never write a provider that is switched off as exhausted. Follow-ups, resumes, reconnects and reconcile never stop for them. GM3.parallel-cap counts the other cards of the run that have a working worker, each once, and stops the first start of a new card only; parallel DIR --run RUN tells the count beforehand. A start of a card with more owner skills than skillSplitAt, and more than 8, answers BLOCK with detail GM3.skill-split.',
   halt:'Every stop except GM3.runtime and GM3.live-disabled carries halt {kind, worker, next, resume, text}. kind runtime-block is a compatibility or record problem, review-stop is a design or review decision. next never sends work.',
   progress:'Optional, only when a waiting item asked for it: one note per real change (resumed, split, decision_requested, gate_passed, stopped, completed) built with progressNote and read with waitingView in tools/lib/gm3-orca.mjs. No polling, no dispatch, no ownership change.'
 };
@@ -94,7 +96,7 @@ function readInputs(requestFile,info) {
     page.split('\n').includes('GM3PIN '+info.pin),'binding');
   const cfgBytes=fs.readFileSync(local(mode,'config.json')), cfg=json(cfgBytes);
   need(sha256(cfgBytes)===q.configSha256 && cfg.mode.id==='gm3' && cfg.install.owner==='gmmp-v3' &&
-    cfg.packVersion==='3.8.0' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
+    cfg.packVersion==='3.8.1' && cfg.runtime.checkpointDirTemplate==='{sessionRecordDir}/cards','config');
   const tpl=fs.readFileSync(path.join(root,'payload','PLAYBOOK.md'),'utf8').replace(/\r\n/g,'\n');
   need(planPin(mode,tpl)===info.pin && renderPlaybook(tpl,cfg,null,info.pin)===page,'binding');
   const session=local(worktree,q.sessionRecordDir,true), cards=local(session,'cards',true);
@@ -106,7 +108,7 @@ function readInputs(requestFile,info) {
   return {q,ck,cfg,spec,file:path.join(cards,q.cardId+'.checkpoint.json'),checkpoint:sha256(ckBytes),cards,ledger:path.join(cards,q.cardId+'.dispatch.json')};
 }
 // v3.8.0 The runtime settings of this mode as they are on the disk now. Reading creates nothing, and a file that cannot be used is an answer (hold), not an
-// error. The level said in the conversation (parallel.json) only belongs to the hash.
+// error. The level said in the conversation (parallel.json) belongs to the hash and, since v3.8.1, to the number of cards that may run at once.
 function settingsNow({q,cards}) {
   let parallelText=null;
   try {

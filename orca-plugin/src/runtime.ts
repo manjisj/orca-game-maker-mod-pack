@@ -13,7 +13,7 @@ export type Live = {
 export type Snapshot = { complete: boolean; reason: string | null; takenAt: string; sessions: Live[] }
 export type Verdict = { rule: number; state: SessionState; reason: string | null; modeId: string | null }
 export type Overrides = {
-  parallel?: { levels?: Record<string, number>; activeLevel?: number; activeLevelAt?: string }
+  parallel?: { levels?: Record<string, number>; maxConcurrent?: Record<'1' | '2' | '3', number | null>; activeLevel?: number; activeLevelAt?: string }
   skillSplitAt?: number
   fix?: { escalateAt?: number; stopAt?: number }
   fence?: { gapSeconds?: number }
@@ -25,7 +25,7 @@ type Home = { orcaHome: string }
 type Runtime = {
   HOLD_TEXT: Record<'corrupt' | 'newer-schema', string>
   readSnapshot(answer: unknown, more: { takenAt: Date }): Snapshot
-  listInstalledModes(orcaHome: string): { modeId: string; displayName: string }[] | null
+  listInstalledModes(orcaHome: string): { modeId: string; displayName: string; packVersion: string | null }[] | null
   discoverParentCoordinatorSessions(snapshot: Snapshot): (Live & { workers: number })[]
   loadSessions(at: Home): { status: FileStatus; reason: string | null; revision: number; sessions: SessionRow[] }
   saveSessions(at: Home & { revision: number; sessions: SessionRow[] }): Saved
@@ -36,7 +36,8 @@ type Runtime = {
   loadRuntime(at: Home & { modeId: string }): { status: FileStatus; revision: number; doc: { overrides?: Overrides; providers?: Providers } | null }
   resolveRuntime(at: Home & { modeId: string }): {
     status: FileStatus; message: string | null; revision: number; overridden: string[]; providersOff: string[]
-    values: { parallel: { levels: Record<1 | 2 | 3, number>; activeLevel: number }; skillSplitAt: number; fix: { escalateAt: number; stopAt: number }; fence: { gapSeconds: number } }
+    /** activeMaxConcurrent: the cap of the level in force, null for no cap, and missing while the level itself is unknown. */
+    values: { parallel: { levels: Record<1 | 2 | 3, number>; maxConcurrent: Record<1 | 2 | 3, number | null>; activeLevel: number; activeMaxConcurrent?: number | null }; skillSplitAt: number; fix: { escalateAt: number; stopAt: number }; fence: { gapSeconds: number } }
   }
   saveRuntime(at: Home & { modeId: string; revision: number; overrides: Overrides; providers: Providers; now: Date }): Saved
   resetCorruptRuntime(at: Home & { modeId: string; now: Date }): Saved

@@ -1,34 +1,34 @@
 {
   "tool": "gmmp-v3",
-  "version": "3.8.0",
+  "version": "3.8.1",
   "status": "ACCEPTED release",
-  "fileCount": 100,
-  "treeSha256": "befa41bb7674365111d4121e4c4e579a4bbbb424fff980b6db6b3e0af1b10172",
+  "fileCount": 104,
+  "treeSha256": "731f1003aba970f5ef3f07862d4b6dada5fba518770a84f17635e48ed283e0c6",
   "files": [
     {
       "path": "README.md",
-      "sha256": "8c21814b1ce39b1c8040c8470c15e2a35f9a0334ae273413c8b686065695f4a7",
-      "bytes": 4096
+      "sha256": "c9ae022b3dc2e191d7fd72a34b49649976797ce12cd74347b539d0f1a47dcb9c",
+      "bytes": 4095
     },
     {
       "path": "SKILL.md",
-      "sha256": "b317bf410c819089a93441521115c7d543c58166c81e0c4c12259c779730b2b2",
-      "bytes": 6126
+      "sha256": "e421785b45e65eee3f944378fc9e93bb4ee68555d5e21bc25c385dbe05e54177",
+      "bytes": 6139
     },
     {
       "path": "UPDATE.md",
-      "sha256": "0677056d6f66a33aa84c4d182917d2a93a13f74ae98b03310b14bc73ce95e74f",
-      "bytes": 3299
+      "sha256": "b8d4b10deb48f834ba86d5ae4072c7349c4cd3e9909b3cdc00bd50cc7611c4f8",
+      "bytes": 3297
     },
     {
       "path": "build-pack.mjs",
-      "sha256": "4d64c0678f1e6a862097ef50066f43a304460407fadcab854554baad5f867c92",
-      "bytes": 28398
+      "sha256": "deef202174fe37d12b0e780ecb55cae11dd3422c861f19460fa02c9ad3219785",
+      "bytes": 28421
     },
     {
       "path": "orca-plugin/orca-plugin.json",
-      "sha256": "c1e66f2e15e612c53a3a75a89345a24ad597c986f8102d7b94de9fe26646b234",
-      "bytes": 925
+      "sha256": "ac046f777f82f9fb77867754ae36c46bc37fabec70b50046217a5d8258e3d08b",
+      "bytes": 950
     },
     {
       "path": "orca-plugin/src/canonical-json.mjs",
@@ -37,8 +37,8 @@
     },
     {
       "path": "orca-plugin/src/deliver.ts",
-      "sha256": "e54fc220ee9ce60a61f3a981dbb6bfa563bf165bdf72985acf96d27db178f89c",
-      "bytes": 7964
+      "sha256": "56b4ee478f2a11878a07294c5028bb5ce75a01eea6d2f1b03611b9eb69151473",
+      "bytes": 11351
     },
     {
       "path": "orca-plugin/src/fsx.mjs",
@@ -51,29 +51,44 @@
       "bytes": 3438
     },
     {
-      "path": "orca-plugin/src/icons.ts",
-      "sha256": "467ea75f14dc0122020bcf02b1e92083a2f222ec6776288e6e22403b3915b78a",
-      "bytes": 995
-    },
-    {
       "path": "orca-plugin/src/io.ts",
-      "sha256": "c110c1a0dee68f69bca156ea8bd74eaa998c23104e46cfbcd62301942501cc54",
-      "bytes": 4111
+      "sha256": "944d0dfca70393d3f5e290c74b2382b18664cfb8b003531be564c60fafa3fcc5",
+      "bytes": 4281
     },
     {
       "path": "orca-plugin/src/mode-runtime.mjs",
-      "sha256": "7be7cee4377650efb6e0875079da609b87cc381eee86118a5887f6d280b14cda",
-      "bytes": 38153
+      "sha256": "976429a76865572d380ba35a7bcaffceece5ac1df7c2c482e49efe467690f933",
+      "bytes": 41010
     },
     {
       "path": "orca-plugin/src/modes.ts",
-      "sha256": "ddaac437b5e827a672814ddb910c2b99206b82d695cbabd0ac2d78036c4e090b",
-      "bytes": 1587
+      "sha256": "239f1ca1785cb202836f0b9e8d5fdfff3a0f33a455ca2fe3fdbcbb10fa0fcdcd",
+      "bytes": 2977
     },
     {
-      "path": "orca-plugin/src/panel.tsx",
-      "sha256": "7d36f6f98971eb6e7ba6cd99f3f317cfc51203b33c3f16a6830ebee7d4a13e9e",
-      "bytes": 24433
+      "path": "orca-plugin/src/panel-app.mjs",
+      "sha256": "c32868c33f3645fba46608b4233c9abd612e08a8deb44594ea863e582f8ab887",
+      "bytes": 34933
+    },
+    {
+      "path": "orca-plugin/src/panel-icons.mjs",
+      "sha256": "4d9bec42a7d7f168b8092b6fe39cadf360479797e16658bcfdcb20652720ac0a",
+      "bytes": 2624
+    },
+    {
+      "path": "orca-plugin/src/panel-state.mjs",
+      "sha256": "f58782f897fab019ac03853ed03c7c7603d9c86ee18cfe028290448368bf350b",
+      "bytes": 25062
+    },
+    {
+      "path": "orca-plugin/src/panel.css",
+      "sha256": "f6b3694e92bce35e0d5c64de6afcb81d07da25c0e52759c46586ee3e430e512b",
+      "bytes": 8506
+    },
+    {
+      "path": "orca-plugin/src/panel.html",
+      "sha256": "ae1faf5ef4455cec927352de57fa6d69c6baa76994ab352db6fd7b97d885ffb8",
+      "bytes": 357
     },
     {
       "path": "orca-plugin/src/paths.mjs",
@@ -82,8 +97,8 @@
     },
     {
       "path": "orca-plugin/src/protocol.ts",
-      "sha256": "3176e03a24ef0453543ce73d0bf9deea9d60e5992b03005fbcabffd3046120a6",
-      "bytes": 5063
+      "sha256": "665bd23b98f4b36db20e828fa6f92a7859afe40389ee70b06e07ad7d47db0015",
+      "bytes": 9544
     },
     {
       "path": "orca-plugin/src/release.ts",
@@ -92,8 +107,8 @@
     },
     {
       "path": "orca-plugin/src/runtime.ts",
-      "sha256": "eda127726d9c0f7c8c42b2442acec008986277843c4a175887ddf593033c2a85",
-      "bytes": 3492
+      "sha256": "cdbc6cf0d4d3f35970937992319e3db02d61f2708d260c591e8f75ea33816091",
+      "bytes": 3789
     },
     {
       "path": "orca-plugin/src/schema-lite.mjs",
@@ -102,23 +117,23 @@
     },
     {
       "path": "orca-plugin/src/sessions.ts",
-      "sha256": "db08f79f4adf18725e012007c63fa945f8dbab2edd6500892a38ea5d94839e3b",
-      "bytes": 8109
+      "sha256": "b4b7ef9b791d806c19ae104e7d7fd5bf626d710a01e09c79a67a61f6ba754326",
+      "bytes": 13698
     },
     {
       "path": "orca-plugin/src/settings.ts",
-      "sha256": "a973e4838f419dda59414e76be1ef7689d750a06be49e11e0c693b9d17881231",
-      "bytes": 5798
+      "sha256": "e3d77d0939dbbfc37ba8b014ebfbe6dec298ecb86d05822b3808cb7a65063e04",
+      "bytes": 7171
     },
     {
       "path": "orca-plugin/src/start-wizard.mjs",
-      "sha256": "10cfb31923ffc2e6283e6741351393e9abffbc5772fe2f362e22fedbb8a95165",
-      "bytes": 2068
+      "sha256": "ad1cef171d9cbe13835c84a3235fc2ca0489ddeb09f3ac92a6cef1032a66be6b",
+      "bytes": 2441
     },
     {
       "path": "orca-plugin/src/texts.ts",
-      "sha256": "64ba1456efc9edb22938c32777539578b704c48e4ac5accb6cfb43414c9472f9",
-      "bytes": 10097
+      "sha256": "e72c39dfcb587d1e1a2259de59fdd688b7282e7ff11f229007d7c29ea05d8f13",
+      "bytes": 1775
     },
     {
       "path": "orca-plugin/src/update-check.mjs",
@@ -127,27 +142,27 @@
     },
     {
       "path": "orca-plugin/src/update-seam.ts",
-      "sha256": "85f40039af291d095939ecd45ef7529194e21cf1036901924096b1da54811bad",
-      "bytes": 5715
+      "sha256": "fa3cc9d5c8fa5ea9f0e2ea71acb279faf51a1a031a34a9f0a6d0923e4ddf7d66",
+      "bytes": 8226
     },
     {
       "path": "orca-plugin/src/update.ts",
-      "sha256": "efca3b31fb6bd6c29402e2a4b7e41b4ac9e2b566f79b09f56b9f0784c29f77ef",
-      "bytes": 9152
+      "sha256": "9337d81df764e87f26c2ae67ca99d801a4f18d6e507f991a165ea1eba09c81ee",
+      "bytes": 38675
     },
     {
       "path": "orca-plugin/src/worker.ts",
-      "sha256": "f3c47a92a898821b20933884245143eca3aed1b832f892c4129dfa86d92f6ff5",
-      "bytes": 4409
+      "sha256": "4a3b8c45b8ed4eac8872a01ef7d0b048b625699738edd02ab5380a2561fd4035",
+      "bytes": 5558
     },
     {
       "path": "payload/PLAYBOOK.md",
-      "sha256": "e79e09da0c5c2302bdf0780db6f3cbf7676cc5169766f732fc730978b2689620",
+      "sha256": "d9b0607b85a99506e5fb8931c92d391c17fe58e9eedf38a6621833c466e913bf",
       "bytes": 8238
     },
     {
       "path": "payload/config.template.json",
-      "sha256": "a1f539d43a504e9dee0991458d244903baeab28a1d24941c362c399d632998ce",
+      "sha256": "d8464acbc65412f916c0526ba675368d1bb1bd28003f36ab4958a62b3ac6ad5a",
       "bytes": 7079
     },
     {
@@ -172,8 +187,8 @@
     },
     {
       "path": "payload/wizard-ui.html",
-      "sha256": "222a3a0fd412b8fb5021a4a8a982ada2af1d341303155885b483181395995fb8",
-      "bytes": 128182
+      "sha256": "528507f245530c4ea7d357bb694c7bc511a6e9e2bf4655bca33a03bad4579d76",
+      "bytes": 129342
     },
     {
       "path": "schemas/card-checkpoint.schema.json",
@@ -202,8 +217,8 @@
     },
     {
       "path": "schemas/mode-runtime.schema.json",
-      "sha256": "de0afaaed759e8d855b953a7707f9ce7a7d0b639dde665d752a6f6d93d56dbb4",
-      "bytes": 4090
+      "sha256": "e59f1f73e604fa8b340f67c744f01669df2115f181b69988a00b20fe9ba8da96",
+      "bytes": 5197
     },
     {
       "path": "schemas/mode-sessions.schema.json",
@@ -237,8 +252,8 @@
     },
     {
       "path": "skills/mode-settings/SKILL.md",
-      "sha256": "ad91af70983959d29f6f968b518d84402ba3148da25f379672aa6659b9fadcea",
-      "bytes": 1534
+      "sha256": "78ff1a30320583a0f7554a52095810d98f968e714df9233dac74705afb247f99",
+      "bytes": 1512
     },
     {
       "path": "skills/planning-content-ko/SKILL.md",
@@ -257,13 +272,13 @@
     },
     {
       "path": "tools/cli.mjs",
-      "sha256": "5d7722218bb59f44294315568ceb56157f4a867670028a8f8f85969c6dea09b1",
-      "bytes": 26975
+      "sha256": "96050f710ec2054263f1f150b1c7ab85d8e9472a624b9b45f4bb04116880bebb",
+      "bytes": 28398
     },
     {
       "path": "tools/gm3-dispatch.mjs",
-      "sha256": "af16b810f847e5c39addc5cd766922efcd9e038353e87174df9165b21da64fef",
-      "bytes": 8146
+      "sha256": "7a931bd9209424b509c3442958d0d52f040ddd6fa344162393fe5b6810da1eec",
+      "bytes": 9006
     },
     {
       "path": "tools/lib/accounts.mjs",
@@ -332,18 +347,18 @@
     },
     {
       "path": "tools/lib/gm3-collect.mjs",
-      "sha256": "0ef10909705f8daf2eca78097204088fc6cf0edd8c86790a50d8cfc7ea30ddd0",
-      "bytes": 31069
+      "sha256": "0cb1d516a406a8f2584cd5f4e727250ece9ed87a48cccb6aaece27e697749a97",
+      "bytes": 33776
     },
     {
       "path": "tools/lib/gm3-history.mjs",
-      "sha256": "6dd44234ddb1b5118ad922ed4d5173cfbe627b71bbe58bb8b2ee1b2d9a6d0114",
-      "bytes": 22656
+      "sha256": "5435c28381aa1c4bb6cee7330158be912798d37541d298a9af9b329252711231",
+      "bytes": 23350
     },
     {
       "path": "tools/lib/gm3-operator.mjs",
-      "sha256": "e4b15f48cdd94816a4180ff00993742f0596cfafc40c2f52277f07c2005bc7f0",
-      "bytes": 51894
+      "sha256": "e8f5ad68d285a1adbbdd6285c7d0098cd5dbaedb1a5cf6ea0746962664bfd5e9",
+      "bytes": 52798
     },
     {
       "path": "tools/lib/gm3-orca.mjs",
@@ -352,12 +367,12 @@
     },
     {
       "path": "tools/lib/gm3-page.mjs",
-      "sha256": "ebe8c93c5cd422cfbd7c016c0d7db03b2d5d5f17add2a5a67153ab9f6b39c36d",
-      "bytes": 6023
+      "sha256": "b08dda442b23ad23e7eb17d7ff5c53d284dc688a646778a9894d187655d6570f",
+      "bytes": 6884
     },
     {
       "path": "tools/lib/gm3-pin.mjs",
-      "sha256": "9e6cf86241a916b0bf8ae35bbb25d3898178aae78b25357eb505a5ae6dee9fe5",
+      "sha256": "9ecb115338f94789ef315a929f58725b1e8635eca39573e463e69544deca48c9",
       "bytes": 3729
     },
     {
@@ -377,8 +392,8 @@
     },
     {
       "path": "tools/lib/mode-runtime.mjs",
-      "sha256": "7be7cee4377650efb6e0875079da609b87cc381eee86118a5887f6d280b14cda",
-      "bytes": 38153
+      "sha256": "976429a76865572d380ba35a7bcaffceece5ac1df7c2c482e49efe467690f933",
+      "bytes": 41010
     },
     {
       "path": "tools/lib/paths.mjs",
@@ -387,13 +402,13 @@
     },
     {
       "path": "tools/lib/pin.mjs",
-      "sha256": "4ae1138ab93bfef941d38ba5ce606d68beec34865246c8d669ec6344291d3c4f",
-      "bytes": 11740
+      "sha256": "1614bba11c1f54f139eab4d9fd5588c3156038360e1dacd02999d3161fe23c9e",
+      "bytes": 12652
     },
     {
       "path": "tools/lib/plan.mjs",
-      "sha256": "6b98c3bd547e642459fe41b15dd0b906485bc2688634b9876d9860423dd87687",
-      "bytes": 62250
+      "sha256": "806ec013b348ac73746c83570fe0d7cd34480cd0a13f8e3b49b4ab816082bf1a",
+      "bytes": 70011
     },
     {
       "path": "tools/lib/preset.mjs",
@@ -427,8 +442,8 @@
     },
     {
       "path": "tools/lib/render.mjs",
-      "sha256": "2f44ad1f3debf0d1414ff53c96a9157c0da0e901bc8ae5976560694a4502f75d",
-      "bytes": 33028
+      "sha256": "033b14a2286685ab3f466db1f60d5e3c13271dcd7bfa076c41815637103008e8",
+      "bytes": 34047
     },
     {
       "path": "tools/lib/rules.mjs",
@@ -452,13 +467,13 @@
     },
     {
       "path": "tools/lib/skill-folders.mjs",
-      "sha256": "502d0a1d73cf7958f516004bf67d6baf153949ec8c138c1ee1cc95b1c8cc6848",
-      "bytes": 35000
+      "sha256": "6475b01a7e77914e41cc222d9c2c69ccc6c8cc594a902bbb526573441153ec18",
+      "bytes": 36935
     },
     {
       "path": "tools/lib/skill-intro.mjs",
-      "sha256": "539714ae62e6410c04f98a3eddfd987bc2bd6c5ec09ac245d1697a2e0900ae17",
-      "bytes": 34561
+      "sha256": "db416f84d0131f11d6972e8f71d70c6543fcd5208934b13074a761bc5a5abf0b",
+      "bytes": 37694
     },
     {
       "path": "tools/lib/skill-pack-check.mjs",
@@ -467,8 +482,8 @@
     },
     {
       "path": "tools/lib/skillsets.mjs",
-      "sha256": "b776397c79c7ff40137001333cb0af5b53d8504440d94beb2a0b80a7ebab1a12",
-      "bytes": 22285
+      "sha256": "d044b7c0b948517246fc206ec5424b1883949484de3a01cf07df2427ec735a86",
+      "bytes": 23581
     },
     {
       "path": "tools/lib/tracks.mjs",
@@ -486,19 +501,24 @@
       "bytes": 5796
     },
     {
+      "path": "tools/lib/upgrade-config.mjs",
+      "sha256": "b944e9ce666e5178428557f97dfdd3b0bd0549ad3ace98fa24c1a763c6705604",
+      "bytes": 5736
+    },
+    {
       "path": "tools/lib/winexec.mjs",
       "sha256": "07db21fea65f0cc8e4cd83436e413321f05adf23e1cd9b8386c40f713ea44389",
       "bytes": 10027
     },
     {
       "path": "tools/lib/wizard-server.mjs",
-      "sha256": "69c595ae1c2f6e1f09e4871430905054ce2647edcc4d016928e17c9c4397b723",
-      "bytes": 88286
+      "sha256": "f2b1ce486acb8fc45483ce11bef7c9046c17a3cd7390cba6386dab0bf8472fbf",
+      "bytes": 107259
     },
     {
       "path": "tools/mode-runtime.mjs",
-      "sha256": "be5daff278e8c5e06718226d042ccdcd6fdb4aa99d79823ae4e11ab6f6b97973",
-      "bytes": 8331
+      "sha256": "651eef954a674d35abf6ede181f11f593869e2b158bbe7515f8fd39562656a61",
+      "bytes": 8818
     },
     {
       "path": "tools/project-skills.mjs",

@@ -79,9 +79,15 @@ function list(f, io) {
     return { orcaSessionId: row.orcaSessionId, modeId: row.modeId, agentType: row.agentType, recorded: row.state, state: v.state, reason: v.reason, registeredAt: row.registeredAt, updatedAt: row.updatedAt };
   }) }];
 }
+/** One line for the quota and the number of cards that may run at once, for each level and for the one in force. */
+function parallelText({ levels, maxConcurrent, activeLevel, activeMaxConcurrent }) {
+  const cap = (n) => (n === null ? '무제한' : '최대 ' + n + '개');
+  return '병렬 기준: ' + ['최소', '표준', '적극'].map((name, i) => name + ' ' + levels[i + 1] + '%(' + cap(maxConcurrent[i + 1]) + ')').join(' / ') +
+    ' · 현재 ' + (activeLevel === null ? '단계를 다시 골라야 함' : activeLevel + '단계 (' + levels[activeLevel] + '%, ' + cap(activeMaxConcurrent) + ')');
+}
 const STATE = { on: '켜짐', off: '꺼짐', pending: '확인 대기', unverifiable: '확인 불가', closed: '닫힘' };
 function text(cmd, r) {
-  if (cmd === 'show') return [r.message ?? '새 배정: 가능', '상태: ' + r.status + (r.reason ? ' (' + r.reason + ')' : ''), '병렬: ' + (r.values.parallel.activeLevel ?? '다시 골라야 함') + '단계, 기준 ' + Object.values(r.values.parallel.levels).join(' / ') + '%',
+  if (cmd === 'show') return [r.message ?? '새 배정: 가능', '상태: ' + r.status + (r.reason ? ' (' + r.reason + ')' : ''), parallelText(r.values.parallel),
     '카드 분할 스킬 수: ' + r.values.skillSplitAt, '수정 횟수: 등급 상승 ' + r.values.fix.escalateAt + ', 중단 ' + r.values.fix.stopAt, '확인 간격: ' + r.values.fence.gapSeconds + '초', '꺼진 제공자: ' + (r.providersOff.join(', ') || '없음'),
     '바꾼 항목: ' + (r.overridden.join(', ') || '없음'), '설정 해시: ' + (r.hash ?? '없음')];
   if (cmd === 'register') return [r.registered ? '등록함: ' + r.modeId + ' (' + r.state + ')' : '등록하지 않음: ' + r.reason + '. 모드는 그대로 진행합니다.'];

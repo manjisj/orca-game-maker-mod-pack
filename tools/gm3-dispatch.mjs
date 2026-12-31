@@ -19,7 +19,7 @@ function verify(root, expected) {
   }
   walk(root,'');
   const raw = fs.readFileSync(files.get('manifest.json'),'utf8'), m = JSON.parse(raw);
-  must(JSON.stringify(m,null,2)+'\n' === raw && m.tool === 'gmmp-v3' && m.version === '3.8.0' &&
+  must(JSON.stringify(m,null,2)+'\n' === raw && m.tool === 'gmmp-v3' && m.version === '3.8.1' &&
     ['ACCEPTED release','UNACCEPTED candidate'].includes(m.status) && Array.isArray(m.files) &&
     m.fileCount === m.files.length && files.size === m.fileCount + 1);
   files.delete('manifest.json');
@@ -48,11 +48,13 @@ function orca(argv, options) {
   return out.stdout;
 }
 
-// parallel DIR [1-3]: DIR is the checkpoint folder. Saves the level when given, then reports which providers may take another card.
+// parallel DIR [1-3] [--run RUN]: DIR is the checkpoint folder. Saves the level when given, then reports which providers may take another card.
 // v3.8.0: a level is saved with its time (setAt), and the later choice counts, the one said here or the one from the panel. The numbers and the providers
-// that are switched off come from the runtime settings in the user's own .orca folder. Without a settings file the answer is the one of v3.7.8.
-async function parallel(root, name, level) {
-  const {PARALLEL_FILE,parallelQuota} = await load(root,'tools/lib/gm3-page.mjs');
+// that are switched off come from the runtime settings in the user's own .orca folder.
+// v3.8.1: maxConcurrent is the number of cards that may run at once at this level (null: no cap). With --run the cards of that run are counted as well, and
+// a count that is not certain allows no new card. "run" of the operator checks the same again right before a new card is sent. Nothing here stops work.
+async function parallel(root, name, level, run) {
+  const {PARALLEL_FILE,parallelQuota,parallelCardDecision} = await load(root,'tools/lib/gm3-page.mjs');
   const {resolveRuntime} = await load(root,'tools/lib/mode-runtime.mjs');
   const block = reason => ({status:'BLOCK',reason,message:'병렬 단계를 확인하지 못했습니다. 새 병렬 작업만 보류하고 진행 중인 작업은 그대로 두세요. / Parallel level not confirmed. Hold new parallel cards only and leave running work alone.'});
   let dir, now, settings;
@@ -82,9 +84,15 @@ async function parallel(root, name, level) {
   try {
     const limits = JSON.parse(orca(['account','list','--json'])).result.rateLimits;
     if (!limits || typeof limits!=='object' || Array.isArray(limits)) throw 0;
-    const {levels} = settings.values.parallel;
-    return {status:'parallel',level:now,providers:parallelQuota(limits,now,{levels,off:settings.providersOff}),
-      ...(settings.status==='ok' ? {source:settings.parallelSource,levels} : {})};
+    const {levels,maxConcurrent} = settings.values.parallel;
+    let count = {};
+    if (run) {
+      let activeCards = null;
+      try { activeCards = (await load(root,'tools/lib/gm3-collect.mjs')).activeCardsOf(run,args => orca(args,{timeout:10000})).length; } catch { /* not certain */ }
+      count = {activeCards,...parallelCardDecision({activeCards,maxConcurrent:maxConcurrent[now]})};
+    }
+    return {status:'parallel',level:now,maxConcurrent:maxConcurrent[now],...count,providers:parallelQuota(limits,now,{levels,off:settings.providersOff}),
+      ...(settings.status==='ok' ? {source:settings.parallelSource,levels,maxConcurrents:maxConcurrent} : {})};
   } catch { return {...block('GM3.parallel-read'),level:now}; }
 }
 // v3.8.0: after a dispatch is verified, writes down that this session has the mode, when the pack has the module for it (tools/lib/session-register.mjs).
@@ -105,12 +113,13 @@ async function sessionWarning(root, request, answer) {
 }
 async function main() {
   const [encoded,tree,verb,request,...extra] = process.argv.slice(2);
-  if (process.argv[1] !== '-' || (verb==='parallel' ? extra.length>1 || extra.some(x=>!/^[1-3]$/.test(x)) : extra.length) || !['check','help','run','reconcile','parallel'].includes(verb) ||
+  const wants = verb==='parallel' ? /^(?:([1-3])(?: |$))?(?:--run (run_[A-Za-z0-9_-]{1,120}))?$/.exec(extra.join(' ')) : null;
+  if (process.argv[1] !== '-' || (verb==='parallel' ? !wants || extra.length!==(wants[1] ? 1 : 0)+(wants[2] ? 2 : 0) : extra.length) || !['check','help','run','reconcile','parallel'].includes(verb) ||
       (verb==='help' ? request!==undefined : !request) || !/^[a-f0-9]{64}$/.test(tree)) throw Error('argv');
   const root = Buffer.from(encoded,'base64url').toString();
   if (Buffer.from(root).toString('base64url') !== encoded) throw Error('encoding');
   const info = verify(root,tree);
-  const answer = verb==='parallel' ? await parallel(root,request,extra[0]) : (await load(root,'tools/lib/gm3-operator.mjs')).operator(verb,request,info);
+  const answer = verb==='parallel' ? await parallel(root,request,wants[1],wants[2]) : (await load(root,'tools/lib/gm3-operator.mjs')).operator(verb,request,info);
   const warning = await sessionWarning(root,request,answer);
   console.log(JSON.stringify(warning ? {...answer,sessionWarning:warning} : answer));
   if (!['HELP','verified','eligible','continued-reference','imported','parallel'].includes(answer.status)) process.exitCode=2;

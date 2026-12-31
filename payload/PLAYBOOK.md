@@ -54,7 +54,7 @@
 - Workers follow `skills/worker-routing`. The coordinator never reads router or external skill bodies.
 - A worker reporting more than 8 owner skills: split the card. Live numbers: `tools/mode-runtime.mjs show`.
 - New project engine: {{NEW_PROJECT_ENGINE}} (ask = one question through the coordinator).
-- Parallel cards: only approved and independent (prerequisites, writes, measured resources); no count cap. Second card on a provider: check quota first (`skills/mode-settings`, default level 2 = 50% left). Never stop running work.
+- Parallel cards: only approved and independent (prerequisites, writes, measured resources); cap by level (`skills/mode-settings`, default L2 50% left, max 3). Second card on a provider: check quota first. Never stop running work.
 
 ## 10. Partial edit and reporting
 - Settings change only via `partial-edit` and a new 1-page approval; never hand-edit installed files. Read `skills/mode-settings` before any settings change and right after a mode update.

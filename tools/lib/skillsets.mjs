@@ -56,16 +56,17 @@ function flowValue(lines) {
   if (all[0] === '"' || all[0] === "'") { const q = QUOTED.exec(all); return unquote(q ? q[0] : all); }
   return rest.map((l) => l.replace(COMMENT, '')).join(' ');
 }
-/** The description of a SKILL.md front matter as one line of text ('' when there is none). Handles a plain or quoted value (a trailing comment is
+/** One text field of a SKILL.md front matter as one line of text ('' when there is none). Handles a plain or quoted value (a trailing comment is
  *  left out), a value continued on indented lines,
  *  and the block scalars `>`, `>-`, `>+`, `|`, `|-`, `|+` (with an optional indentation digit), whose indented lines are joined. */
-export function parseSkillDescription(text) {
+export function parseSkillFrontmatterField(text, fieldName) {
+  const key = new RegExp('^' + fieldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:');
   const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
   if (lines[0].trim() !== '---') return '';
   const end = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)\s*$/.test(l)), fm = lines.slice(1, end < 0 ? lines.length : end);
-  const at = fm.findIndex((l) => /^description\s*:/.test(l));
+  const at = fm.findIndex((l) => key.test(l));
   if (at < 0) return '';
-  const first = fm[at].replace(/^description\s*:/, '').trim(), more = [];
+  const first = fm[at].replace(key, '').trim(), more = [];
   for (let i = at + 1; i < fm.length; i++) {
     if (fm[i].trim() === '') { more.push(''); continue; }
     if (!/^[ \t]/.test(fm[i])) break; // the next top-level key ends the value
@@ -75,6 +76,11 @@ export function parseSkillDescription(text) {
   const raw = block ? more.join(' ') : flowValue([first, ...more]);
   return raw.replace(/\s+/g, ' ').trim();
 }
+export const parseSkillDescription = (text) => parseSkillFrontmatterField(text, 'description');
+/** Text from a skill or a translation file for the page: control and direction signs become spaces. */
+export const plainText = (s) => s.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ').replace(/\s+/g, ' ').trim();
+/** v3.8.1: the Korean text a skill brings along, description-ko before summary-ko ('' when there is none). */
+export const parseSkillDescriptionKo = (text) => plainText(parseSkillFrontmatterField(text, 'description-ko')) || plainText(parseSkillFrontmatterField(text, 'summary-ko'));
 /** The first bytes of a SKILL.md: {text, open}; open: its front matter starts but does not end within them. */
 function readHead(file) {
   let fd;
@@ -133,8 +139,10 @@ function scanPrivacy(roots, targets, pins) {
   const home = parentOf(parentOf(def)), plainSession = !conf && cmpKey(phys(def)) === cmpKey(phys(home) + '/.claude/skills');
   return { known: paths.length + ids.length > 0, hidden: privateText({ paths, ids }), plainSession };
 }
+/** (text) => the text names an account of this computer; for texts that do not come from a scan. */
+export const accountText = (pins = { ids: [], dirs: [] }) => scanPrivacy([], [], pins).hidden;
 /** Read-only scan. official: names of the pack (pin plus live lock entries). Returns {system, personal, roots}; every skill is
- *  {name, group, why, root, target, description, detail, limited?, session?, hiddenTarget?}: root is the configured root text, target the physical folder
+ *  {name, group, why, root, target, description, detail, descriptionKo?, withheld?, limited?, session?, hiddenTarget?}: root is the configured root text, target the physical folder
  *  a link points at (SESSION_ROOT/<name> for a session-only skill, which is never linked). hiddenTarget: the target leads into an account folder, so
  *  only a link operation may show it. A session-only skill named after an account is left out.
  *  protect (v3.7.8): physical folders that belong to one project; a skill that leads into one is not a shared skill, whichever root lists it. */
@@ -190,13 +198,15 @@ export function scanSkills({ pin, official = [], extraRoots = [], orcaHome = nul
     else if (SYSTEM_NAMES.includes(n)) why = 'name';
     const head = readHead(md), text = head === null ? '' : parseSkillDescription(head.text);
     // checked as a whole, before it is shortened; a session-only text is kept only when it surely comes from the ordinary folder
-    const full = (r.session && (!priv.plainSession || moved)) || !head || (priv.known && head.open) || priv.hidden(text) ? '' : text;
+    const closed = (r.session && (!priv.plainSession || moved)) || !head || (priv.known && head.open) || priv.hidden(text), full = closed ? '' : text;
+    // v3.8.1: the Korean text follows the same rule, and a hidden description hides it as well
+    const ko = closed ? '' : parseSkillDescriptionKo(head.text), descriptionKo = ko && !priv.hidden(ko) ? cut(ko, DESC_LONG) : '', withheld = closed && !!head && (text !== '' || head.open);
     const hide = !r.session && (priv.hidden(target) || redirected(r) || (pins.partial && moved));
     (why ? system : personal).push({ name: n, group: why ? 'system' : 'personal', why: why || 'personal', root: r.path, target: r.session ? SESSION_ROOT + '/' + n : target, description: cut(full, DESC_SHORT), detail: cut(full, DESC_LONG), ...(hide ? { hiddenTarget: true } : {}),
-      ...(r.canonical ? {} : { limited: true }), ...(r.session ? { session: true } : {}) });
+      ...(r.canonical ? {} : { limited: true }), ...(r.session ? { session: true } : {}), ...(descriptionKo ? { descriptionKo } : {}), ...(withheld ? { withheld } : {}) });
   }
   const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  return { system: system.sort(byName), personal: personal.sort(byName), roots, privateRoot };
+  return { system: system.sort(byName), personal: personal.sort(byName), roots, privateRoot, hidden: priv.hidden };
 }
 /** Defaults of the v3.7.2 fields: a config without them (v3.7.1) reads as personal first, no system skill off, no extra root, no personal skill on. */
 export const skillPrefs = (cfg) => {

@@ -14,6 +14,7 @@ import { clone, eq } from './canonical-json.mjs';
 import { documentFindings } from './project-scope.mjs';
 import { MAX_NAMES, MAX_PER_ROOT, MAX_READ_PER_ROOT, ORCA_DIGEST_DIR, SKILL_NAME, SYSTEM_NAMES, SYSTEM_SOURCES, inFolders, moveFolder, projectFolders, reservedSkillNames, scanSkills, skillPrefs } from './skillsets.mjs';
 import { envGet, resolveWin } from './winexec.mjs';
+import { ROWS, loadLocalKoMap } from './skill-intro.mjs';
 
 export const FIND_MS = 10000, SUBDIRS = ['.agents/skills', '.claude/skills'], MAX_ON = 200;
 const REMOTE = ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE'], say = (ko, en) => ({ ko, en });
@@ -303,12 +304,29 @@ function skillRow(name, on, x, why, more = {}) {
   return { name, on, locked: !!why, missing: false, description: x?.description || '', detail: x?.detail || '', note: why ? LOCKED[why] : null, ...more };
 }
 const GONE = say('폴더에서 찾지 못했습니다. 필요 없으면 꺼 주세요.', 'Not found in the folder. Turn it off if you do not need it.');
+const clip = (s, n) => { const a = [...s]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : s; };
+const INSTEAD = say('이 프로젝트에서는 같은 이름의 공용 스킬 대신 이 스킬을 씁니다.', 'In this project this skill is used instead of the shared one with the same name.');
+/** v3.8.1 what the page says about a skill of a project. English is always the skill's own text (short and long), Korean the first of (1) the Korean text in its
+ *  front matter, (2) the written text of the known skill with that id, (3) the user's own translation, (4) the skill's own text, marked when it is not Korean.
+ *  replaces: it takes the place of a shared skill; that is said before the short text and after the long one. A withheld text stays withheld in every tier. */
+function projectText(x, ko, replaces) {
+  const row = Object.hasOwn(ROWS, x.name) ? ROWS[x.name] : null, own = Object.hasOwn(ko, x.name) ? ko[x.name] : null;
+  let short = '설명 없음', long = 'SKILL.md에 설명이 없거나 숨겨져 있습니다.', mine = replaces;
+  if (x.withheld) { /* nothing is written about it either */ }
+  else if (x.descriptionKo) { short = clip(x.descriptionKo, 64); long = x.descriptionKo; }
+  else if (row) { short = row[3] || row[5] || clip(row[1], 48); long = '[프로젝트 재정의] ' + row[1]; mine = true; }
+  else if (own) { short = own.short || clip(own.description, 64); long = own.description; }
+  else if (x.detail) { const said = /[가-힣]/.test(x.detail); short = said ? clip(x.detail, 64) : '원문: ' + clip(x.detail, 58); long = said ? x.detail : '영문 원문: ' + x.detail; }
+  return { descriptionI18n: say((mine ? '[프로젝트 재정의] ' : '') + short, (replaces ? '[Project override] ' : '') + x.description),
+    detailI18n: say(long + (replaces ? ' ' + INSTEAD.ko : ''), replaces ? (x.detail + ' ' + INSTEAD.en).trim() : x.detail) };
+}
 function projectFolder(row, roots, rule, ctx) {
   // read as a root of its own: a skill with the name of a shared one must be listed here too
   const s = scanSkills({ pin: { canonicalRoot: row.path }, orcaHome: ctx.orcaHome, sessionRoot: null, ...(ctx.pins ? { pins: ctx.pins } : {}) }), first = earlier(roots, row), project = place(row.projectRoot);
   const items = [...s.system, ...s.personal].sort((a, b) => (a.name < b.name ? -1 : 1)), names = items.map((x) => x.name), notes = [], bad = projectNote(row.projectRoot);
+  const ko = loadLocalKoMap({ projectRoot: row.projectRoot, orcaHome: ctx.orcaHome, isHidden: s.hidden });
   const skills = items.map((x) => { const r = rule(x.name), why = r.why || (first.has(x.name) ? 'earlier' : null), on = row.enabled.includes(x.name);
-    return skillRow(x.name, on, x, why, !why && r.replaces ? { note: say('이 프로젝트에서는 같은 이름의 공용 스킬 대신 이 스킬을 씁니다.', 'In this project this skill is used instead of the shared one with the same name.') } : {}); });
+    return skillRow(x.name, on, x, why, { ...projectText(x, ko, !why && !!r.replaces), ...(!why && r.replaces ? { note: INSTEAD } : {}) }); });
   for (const n of row.enabled) if (!names.includes(n)) skills.push(skillRow(n, true, null, null, { missing: true, note: GONE }));
   if (bad) notes.push(note('warn', bad));
   return folderRow({ path: row.path, scope: 'project', state: s.roots[0].state, name: project.name, count: names.length, truncated: !!s.roots[0].truncated, project, skills, notes });

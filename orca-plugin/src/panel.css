@@ -1,0 +1,108 @@
+/* The look of the panel. Every colour, radius and font comes from the variables Orca puts on the page (--orca-*), so a change of the theme needs no work here.
+   Values after a comma only serve a page without Orca. Orca has no colour of its own for "good" and "careful": the first is the primary colour, the second a
+   mix of the destructive colour and the text, and the words always say it as well. */
+:root {
+  --bg: var(--orca-background, Canvas);
+  --fg: var(--orca-foreground, CanvasText);
+  --card: var(--orca-card, var(--bg));
+  --card-fg: var(--orca-card-foreground, var(--fg));
+  --muted: var(--orca-muted, color-mix(in srgb, var(--fg) 8%, var(--bg)));
+  --muted-fg: color-mix(in srgb, var(--orca-muted-foreground, var(--fg)) 82%, var(--fg));
+  --line: var(--orca-border, color-mix(in srgb, var(--fg) 18%, var(--bg)));
+  --field: var(--orca-input, var(--line));
+  --ring: var(--orca-ring, var(--fg));
+  --main: var(--orca-primary, var(--fg));
+  --main-fg: var(--orca-primary-foreground, var(--bg));
+  --good: color-mix(in srgb, var(--main) 62%, var(--fg));
+  --bad: color-mix(in srgb, var(--orca-destructive, var(--fg)) 68%, var(--fg));
+  --careful: color-mix(in srgb, var(--orca-destructive, var(--fg)) 34%, var(--fg));
+  --r: var(--orca-radius, 6px);
+}
+html.dark { color-scheme: dark; }
+html.light { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font: 12.5px/1.5 var(--orca-font-sans, system-ui, sans-serif); overflow-wrap: anywhere; word-break: keep-all; }
+main { display: flex; flex-direction: column; gap: 10px; padding: 10px; min-width: 0; }
+h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: inherit; }
+h1 { font-size: 14px; font-weight: 650; }
+h2 { font-weight: 650; }
+.icon { width: 16px; height: 16px; flex: none; }
+
+.row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wrap { flex-wrap: wrap; }
+.spread { justify-content: space-between; }
+.stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tight { gap: 4px; }
+.grow { flex: 1 1 0; min-width: 0; }
+/* a name keeps room for a word or two; the badges beside it go to the next line first */
+.wrap > .grow, .fold > .grow { flex-basis: 104px; }
+ul { margin: 0; padding-left: 16px; }
+.small { font-size: 11.5px; }
+.quiet { color: var(--muted-fg); }
+.name { font-weight: 600; min-width: 0; }
+.tone-success { color: var(--good); }
+.tone-warning { color: var(--careful); }
+.tone-danger { color: var(--bad); }
+
+button, select, input { font: inherit; color: inherit; min-height: 26px; border-radius: calc(var(--r) - 1px); max-width: 100%; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--line); background: var(--orca-secondary, var(--muted)); color: var(--orca-secondary-foreground, var(--fg)); cursor: pointer; }
+button:hover:not(:disabled) { background: var(--orca-accent, var(--muted)); color: var(--orca-accent-foreground, var(--fg)); }
+button.main { background: var(--main); color: var(--main-fg); border-color: var(--main); }
+button.main:hover:not(:disabled) { background: color-mix(in srgb, var(--main) 88%, var(--fg)); color: var(--main-fg); }
+button.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
+button.bare { background: transparent; border-color: transparent; color: var(--fg); }
+button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: default; }
+select, input { width: 100%; padding: 3px 7px; border: 1px solid var(--field); background: var(--bg); color: var(--fg); }
+select option, select optgroup { background: var(--orca-popover, var(--bg)); color: var(--orca-popover-foreground, var(--fg)); }
+input[aria-invalid='true'] { border-color: var(--bad); }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: var(--r); background: var(--muted); }
+.tabs button { border-color: transparent; background: transparent; color: var(--muted-fg); padding: 3px 4px; }
+.tabs button[aria-selected='true'] { background: var(--card); color: var(--card-fg); border-color: var(--line); font-weight: 600; }
+
+.card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--card-fg); }
+.note { display: flex; gap: 7px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid var(--muted-fg); border-radius: var(--r); background: var(--card); color: var(--card-fg); min-width: 0; }
+.note.warning { border-left-color: var(--careful); }
+.note.danger { border-left-color: var(--bad); }
+.note > .icon { margin-top: 1px; }
+.badge { flex: none; max-width: 100%; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; line-height: 18px; background: var(--bg); color: var(--fg); }
+.badge.on { border-color: var(--main); font-weight: 600; }
+.badge.warn { border-color: var(--careful); }
+.badge.none { color: var(--muted-fg); }
+
+.tree-project { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--card-fg); }
+.tree-branch { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-left: 7px; padding-left: 9px; border-left: 1px solid var(--line); }
+.tree-worktree { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tree-session { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 7px 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); }
+.tree-session.on { border-left: 3px solid var(--main); }
+.fold { width: 100%; justify-content: flex-start; flex-wrap: wrap; padding: 2px 3px; text-align: left; background: transparent; border-color: transparent; color: inherit; }
+.fold .icon-chevron { width: 12px; height: 12px; transition: transform 0.12s; }
+.fold[aria-expanded='true'] .icon-chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .fold .icon-chevron { transition: none; } }
+
+.preset-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.preset-bar button { flex-direction: column; gap: 0; padding: 6px 2px; border: 0; border-radius: 0; background: var(--bg); color: var(--fg); line-height: 1.35; }
+.preset-bar button + button { border-left: 1px solid var(--line); }
+.preset-bar button[aria-checked='true'] { background: var(--main); color: var(--main-fg); }
+.preset-bar button:focus-visible { outline-offset: -3px; }
+.preset-bar .name { font-size: 13px; }
+.adv-box { border: 1px solid var(--line); border-radius: var(--r); background: var(--card); color: var(--card-fg); }
+.adv-box > summary { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 1px 9px; list-style: none; font-weight: 600; }
+.adv-box > summary::-webkit-details-marker { display: none; }
+.adv-box > summary .icon-chevron { width: 12px; height: 12px; margin-left: auto; }
+.adv-box[open] > summary .icon-chevron { transform: rotate(90deg); }
+.adv-box > .stack { padding: 9px; border-top: 1px solid var(--line); gap: 12px; }
+.triple { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.triple label { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 11px; }
+.single { max-width: 96px; }
+
+.plan { max-height: 220px; margin: 0; padding: 7px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--fg); font-family: var(--orca-font-mono, monospace); font-size: 11px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+summary { min-height: 24px; line-height: 24px; cursor: pointer; }
+.plan + .small { margin-top: 3px; }
+.command { padding: 6px; border-radius: var(--r); background: var(--muted); color: var(--fg); font-family: var(--orca-font-mono, monospace); font-size: 11px; overflow-wrap: anywhere; word-break: break-all; user-select: all; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; }
+.facts dt { color: var(--muted-fg); }
+.facts dd { margin: 0; min-width: 0; }
+footer { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }

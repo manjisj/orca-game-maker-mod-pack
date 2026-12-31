@@ -1,5 +1,5 @@
-// Runs in an Orca terminal, started by update.ts: node start-wizard.mjs <new pack> <Orca home> [mode] [more modes]. Looks at the AI tools of this computer and
-// then opens the install wizard of the new pack with the settings of the first mode. It installs nothing; the person reads and approves the plan in the wizard.
+// Runs in an Orca terminal, started by update.ts: node start-wizard.mjs <pack> <Orca home> [mode] [more modes]. Looks at the AI tools of this computer and
+// then opens the install wizard of that pack with the settings of the first mode. It installs nothing; the person reads and approves the plan in the wizard.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url'
 const [pack, home, mode, ...more] = process.argv.slice(2), cli = pack && path.join(pack, 'tools', 'cli.mjs')
 if (!pack || !home || !path.isAbsolute(pack) || !path.isAbsolute(home) || !fs.existsSync(cli)) {
   console.error('GMMP: 새 팩 폴더를 찾을 수 없습니다. 지금 쓰는 팩과 설치된 모드는 그대로입니다.')
+  process.exit(64)
+}
+// the names go into a command line that a person copies, so nothing but the name of a mode passes
+if ([mode, ...more].some((id) => id !== undefined && !/^[a-z][a-z0-9-]{1,30}[a-z0-9]$/.test(id))) {
+  console.error('GMMP: 모드 이름이 올바르지 않아 마법사를 열지 않았습니다. 지금 쓰는 팩과 설치된 모드는 그대로입니다.')
   process.exit(64)
 }
 const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'gmmp-wizard-'))), seen = path.join(temp, 'observations.json')

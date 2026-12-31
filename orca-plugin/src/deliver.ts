@@ -1,11 +1,11 @@
-// Turns a choice in the dropdown into at most one message. Every answer other than 'sent', 'sent-off', 'send-unknown' and 'not-recorded' means that
+// Turns a press into at most one message, or with quietSync into a line of the registry and no message at all. Every answer other than 'sent', 'sent-off', 'send-unknown' and 'not-recorded' means that
 // nothing was sent. The worker sends only after a press or a choice of the person, never by itself, and never sends the same message again.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { discoverParentCoordinatorSessions, evaluateSession, listInstalledModes, loadSessions, registerSession, saveSessions, type Live, type SessionRow } from './runtime.ts'
 import { io, orcaProgram } from './io.ts'
-import { askOrca, type Asked } from './sessions.ts'
+import { askOrca, treeKey, type Asked } from './sessions.ts'
 import { readMode, type Mode } from './modes.ts'
-import { OFF, type Choice, type DeliveryCode } from './protocol.ts'
+import { OFF, type Choice, type DeliveryCode, type QuietSync } from './protocol.ts'
 
 type Host = OrcaWorkerApi['host']
 const ID = /^[0-9A-Za-z][0-9A-Za-z._-]{0,127}$/, AI = /^[a-z][a-z0-9-]{0,31}$/
@@ -133,4 +133,52 @@ export async function record(input: unknown): Promise<DeliveryCode> {
   if (choice.modeId !== 'gm3' || !readMode(orcaHome, 'gm3')) return 'mode-missing'
   if (rows.some((r) => r.orcaSessionId === choice.id) || !discoverParentCoordinatorSessions(asked.snapshot).some((s) => s.orcaSessionId === choice.id)) return 'changed'
   return registerSession({ orcaHome, session: live, modeId: 'gm3', source: 'plugin', state: 'requested', snapshot: asked.snapshot, now: io.now() }).ok ? 'recorded' : 'not-recorded'
+}
+
+const PANE = /^[^\u0000-\u001f\u007f]{1,256}$/
+const quietOf = (input: unknown): QuietSync | null => {
+  const q = (input ?? {}) as Record<string, unknown>
+  const good = typeof q.id === 'string' && ID.test(q.id) && typeof q.ai === 'string' && AI.test(q.ai) && typeof q.paneKey === 'string' && PANE.test(q.paneKey) && typeof q.worktreeId === 'string' && q.worktreeId !== '' &&
+    typeof q.modeId === 'string' && (q.action === 'activate' || q.action === 'deactivate')
+  return good ? (q as QuietSync) : null
+}
+/** The one live session that has all four marks. A pane that now holds another conversation, AI or worktree is not the session the person saw. */
+function exactly({ snapshot }: Asked, q: QuietSync): Live | DeliveryCode {
+  if (!snapshot.complete) return 'list'
+  const hits = snapshot.sessions.filter((s) => s.orcaSessionId === q.id), live = hits[0]
+  if (!live) return snapshot.sessions.some((s) => s.paneKey === q.paneKey) ? 'changed' : 'gone'
+  if (hits.length > 1) return 'changed'
+  if (live.worker) return 'worker'
+  const sameTree = live.worktreeId !== null && (treeKey(live.worktreeId) === q.worktreeId || live.worktreeId === q.worktreeId)
+  return live.agentType === q.ai && live.paneKey === q.paneKey && sameTree ? live : 'changed'
+}
+/** Ends the open row of this session, only while it still belongs to this mode. Another program can write at the same moment, so a conflict is tried again. */
+function endRow(live: Live, modeId: string): DeliveryCode {
+  const orcaHome = io.orcaHome()
+  for (let i = 0; i < 5; i++) {
+    const { status, revision, sessions } = loadSessions({ orcaHome }), at = io.now().toISOString()
+    if (!readable(status)) return 'registry'
+    const row = sessions.find((r) => r.orcaSessionId === live.orcaSessionId)
+    if (!row || row.state === 'ended' || row.modeId !== modeId) return 'changed'
+    const saved = saveSessions({ orcaHome, revision, sessions: sessions.map((r): SessionRow => (r === row ? { ...r, state: 'ended', endedReason: 'user-off', updatedAt: at > r.registeredAt ? at : r.registeredAt } : r)) })
+    if (saved.ok) return 'synced-off'
+    if (saved.code !== 'conflict') return 'not-recorded'
+  }
+  return 'not-recorded'
+}
+/** "조용히 켜기" and "조용히 끄기": the registry follows what the person knows about the session. The session itself hears nothing. */
+export async function quietSync(input: unknown): Promise<DeliveryCode> {
+  const q = quietOf(input), orcaHome = io.orcaHome()
+  if (!q) return 'invalid'
+  const asked = await askOrca(), live = exactly(asked, q)
+  if (typeof live === 'string') return live
+  const installed = listInstalledModes(orcaHome)?.map((m) => m.modeId) ?? null
+  if (!installed?.includes(q.modeId)) return 'mode-missing'
+  const { status, sessions: rows } = loadSessions({ orcaHome })
+  if (!readable(status)) return 'registry'
+  if (q.action === 'deactivate') return endRow(live, q.modeId)
+  const now = evaluateSession({ session: live, rows, snapshot: asked.snapshot, installed, now: io.now() })
+  if (now.state === 'unverifiable') return 'list'
+  if (now.state === 'on' && now.modeId === q.modeId) return 'already'
+  return registerSession({ orcaHome, session: live, modeId: q.modeId, source: 'plugin', state: 'active', snapshot: asked.snapshot, now: io.now() }).ok ? 'synced-on' : 'not-recorded'
 }

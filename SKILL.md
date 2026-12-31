@@ -39,8 +39,10 @@ Evidence: only `observed` is verified; `declared`/`inconclusive` raise W1; `miss
 ## Changes after install
 `partial-edit --orca-home H --mode-id M --edit E.json --observations O --out <out>/edit.json`, E.json = `{"edits":[{"pointer":"/tracks/art/owner/cells/L","value":{"model":"...","effort":"high"}}]}`. Roots: mode id, name, triggers, `/providers/<p>` (account, allowedPool), `/tracks/<t>/<role>/provider|backup|cells[/<T>]`, `/tracks/<t>/finalQa`, `/artCorrection[/provider|model|effort|backup|backupCell]`, `/toolDelegates[/<i>[/route/model|effort]]`, `/recommendationPolicy`, `/backupPolicy[/overrides/<o>/model|effort]`, `/art3d[/<f>]`, `/audioProduction[/<f>]`, `/customTracks[/<i>[/<f>]]`, homes, skill selection, routing, runtime, developer overrides. Pool shrink: round 1 returns `data.suggestedEdits {baseSha256, edits}`; on consent submit it (round 2); a changed base is STALE. Approve the page with `install`.
 
+Same choices, new version (gm3: 0 open cards): `plan --upgrade --config H/M/config.json`.
+
 ## Post-update open-session notice
-After a mode install/update, list open user/coordinator sessions via `orca worktree ps --json` (not workers, daily checks or this session) and send each a non-interrupting `orca orchestration send --to <addr> --type status`: summary, canonical `PLAYBOOK.md`/`config.json`, prior backup path, no new approval.
+List open user/coordinator sessions (`orca worktree ps --json`; no workers, daily checks, self) and send each `orca orchestration send --to <addr> --type status`: summary, `PLAYBOOK.md`/`config.json`, backup path, no new approval.
 
 ## Never
 Run `orca account select`, write outside the candidate scope, look up model docs without `granted`, migrate a v2.x mode, copy external skill bodies, or commit and push without a separate user instruction.

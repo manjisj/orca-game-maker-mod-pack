@@ -14,8 +14,8 @@ import { evaluate31, evaluateFull, sortFindings, dedupe } from './rules.mjs';
 import { MSG_MAX, listMsg } from './recommend.mjs';
 import { approvalPage } from './approval.mjs';
 import { renderPlaybook, playbookFit, renderEntry, renderQuick, renderModeSkill, renderConfig, RENDER_RECIPE, pretty } from './render.mjs';
-import { drift as pinDrift, readLiveSkillCatalog } from './pin.mjs';
-import { skillSetsOf, skillPlace, skillNames, skillLines, projectFolders, inFolders, MAX_PER_ROOT, SESSION_ROOT } from './skillsets.mjs';
+import { drift as pinDrift, readLiveSkillCatalog, junctionNames } from './pin.mjs';
+import { skillSetsOf, skillPlace, skillNames, skillLines, projectFolders, inFolders, MAX_PER_ROOT, SESSION_ROOT, SKILL_NAME, SYSTEM_NAMES } from './skillsets.mjs';
 import { DOC_NAME, documentFindings } from './project-scope.mjs';
 import { extraTracks } from './gates.mjs';
 import { applyEdits, reachFor, CHANGED_NODES } from './edit-graph.mjs';
@@ -23,7 +23,7 @@ import { listJournals } from './journal.mjs';
 import { badPinEdit, normalizeConfig, hasClaudePin, isPinnedClaudeRow, convertedFinding, currentRows, redactEdits, executableEdits, scanPins, decodeConversion, mergePins, parseInput, schemaErrors } from './accounts.mjs';
 
 // v3.2 (D10, D11): tool version and render recipe change together; a plan sealed by another version or recipe is B5.plan-version.
-export const TOOL_VERSION = '3.8.0';
+export const TOOL_VERSION = '3.8.1';
 export const TOOL = { name: 'gmmp-v3', version: TOOL_VERSION };
 export { RENDER_RECIPE };
 export const DEFAULT_PAYLOAD = path.join(TOOL_ROOT, 'payload');
@@ -198,7 +198,9 @@ function projectFindings(rows, folders, cfg, sets, canonRoot) {
 /** Link planning (TX-07, TX-09, C10): diff the previous installed link set (from the installed config) against the desired one.
  *  Desired links that are absent get a link op. Previous links that are no longer desired (a removed home, a deselected skill, the old
  *  entry after a mode-id change) are retired: the entry link when it still points at this mode's stub, an external link only when this
- *  mode's committed journal created it and no other committed mode depends on it. Every retired path is in base.links, so it is locked. */
+ *  mode's committed journal created it and no other committed mode depends on it. Every retired path is in base.links, so it is locked.
+ *  v3.8.1: a link to a pack skill that is switched off is reclaimed from every folder that links external skills, whoever made it (reclaim pass). No link of
+ *  either pass is removed while another mode uses the skill or the records of another mode cannot be read (keptFor). */
 function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState = 'ok', pins = { ids: [], dirs: [] }, projects = []) {
   const folders = projectFolders(projects), inProject = (p) => inFolders(p, folders);
   const canonRoot = physical(expandHome(pin.canonicalRoot)), pinList = pin.skills.map((s) => s.name);
@@ -229,6 +231,30 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState
   if (onLine) findings.push({ code: 'I22.skill-sets', class: 'INFO', message: onLine.length - 2 > MSG_MAX ? onLine.slice(2, MSG_MAX - 1) + '...' : onLine.slice(2) });
   findings.push(...projectFindings(projects, folders, cfg, sets, canonRoot));
   const stray = [];
+  const ours = new Set([cfg.mode.id, ...(prev && prev.config ? [prev.config.mode.id] : [])]);
+  // v3.8.1: the records of all modes, read at most once and only when a link may be removed
+  let records = null;
+  const journals = () => {
+    if (!records) { const js = listJournals(orcaHome); records = { unreadable: js.some((x) => x.error), committed: js.filter((x) => x.j && x.j.state === 'committed').map((x) => x.j), others: siblingSkills(orcaHome, ours) }; }
+    return records;
+  };
+  /** Why the link of skill n in the AI folder dir must stay, or null: another mode lists it in an install record, or its settings pick n and link skills into
+   *  dir, or one of these cannot be read. */
+  const keptFor = (n, key, dir, group) => {
+    const { unreadable, committed, others } = journals(), unread = [...others.unread, ...(unreadable ? ['.journals'] : [])];
+    if (unread.length) return listMsg(KEPT_UNREAD, unread);
+    const system = group === 'system' || SYSTEM_NAMES.includes(n);
+    return committed.some((j) => !ours.has(j.modeId) && j.linkDeps.some((d) => d.lockKey === key))
+      || others.modes.some((m) => m.homes.has(cmpKey(dir)) && (m.names.has(n) || (m.all && validNames.includes(n)) || (system && !m.systemOff.has(n)))) ? KEPT_USED : null;
+  };
+  // review r2 #6: "created by us" needs the creating mutation's immutable evidence, not only the lock key: a committed journal of this
+  // mode whose link mutation (done) has this path and target and whose createdId equals the link's own current (dev, inode). A link
+  // replaced by an equal-target link (new identity) is no longer the one this mode created, so it is kept.
+  const createdByUs = (key, p, target) => {
+    const id = tryFsId(p, { link: true });
+    return !!id && journals().committed.some((j) => ours.has(j.modeId) && j.linkDeps.some((d) => d.lockKey === key && d.relation === 'created') && j.mutations.some((m) => m.op === 'link' && m.status === 'done'
+      && m.lockKey === key && cmpKey(m.dest) === cmpKey(p) && m.expected && cmpKey(m.expected.target) === cmpKey(target) && m.createdId && m.createdId.dev === id.dev && m.createdId.ino === id.ino));
+  };
   for (const h of cfg.homes.allowlist) {
     let dir;
     try { dir = physical(h.skillsDir); } catch { continue; }
@@ -253,18 +279,40 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState
       if (w.kind === 'external' && own !== 'foreign') deps.push({ lockKey: key, path: p, target: w.target, relation: own === 'none' ? 'created' : 'shared-canonical' });
     }
   }
+  // v3.8.1 (backlog C1/C2), the reclaim pass: links to pack skills that are switched off, also those a skill installer made before or beside GMMP. It runs before
+  // the retirement of the previous links, which would keep every link this mode did not make itself; each path is decided once. Only the link is removed.
+  const es = cfg.externalSkills, picked = Array.isArray(es.selected) ? es.selected : [], unproven = [], kinds = new Map();
+  const keep = new Set(['router', ...ours, ...UNIQUE_SKILLS, ...SYSTEM_NAMES, ...sel, ...picked, ...(es.custom || [])]), listed = new Set(lockState === 'ok' ? liveSkills : []);
+  const off = [...new Set([...pinList, ...listed])].filter((n) => SKILL_NAME.test(n) && !keep.has(n)).sort(byUtf8);
+  for (const h of off.length ? cfg.homes.allowlist : []) {
+    if (!h.links.includes('external')) continue;
+    let dir;
+    try { dir = physical(h.skillsDir); } catch { continue; } // reported by scope
+    if (cmpKey(dir) === cmpKey(canonRoot)) continue; // predicate 0: never inside the canonical root
+    for (const n of off) {
+      const p = joinP(dir, n), source = joinP(canonRoot, n);
+      if (desired.has(cmpKey(p)) || links.some((l) => cmpKey(l.path) === cmpKey(p))) continue;
+      const prior = pathState(p);
+      if (prior.state !== 'link') continue; // predicate 1: a folder, a file or nothing
+      const arrives = cmpKey(realOf(p)) === cmpKey(source); // through the link itself, so a relative target counts from the folder of the link
+      if (!arrives && cmpKey(prior.target) !== cmpKey(source)) continue; // predicate 2: it leads somewhere else
+      const key = pathKey(p), why = keptFor(n, key, dir);
+      if (why) { // predicate 3
+        links.push({ path: p, lockKey: key, prior, ownership: 'shared-canonical', homeId: h.id });
+        findings.push({ code: 'I21.shared-link-kept', class: 'INFO', message: why, path: p });
+        continue;
+      }
+      // still predicate 2: the link ends in a real folder of the canonical root that holds a skill, a readable skills lock names the pack as its source, and
+      // rollback can make this very link again
+      const expectedId = arrives && hasSkill(canonRoot, n) && (lockState !== 'ok' || listed.has(n)) && remakeable(dir, n, prior, kinds) ? tryFsId(p, { link: true }) : null;
+      if (!expectedId) { unproven.push({ path: p, lockKey: key, prior, ownership: 'shared-canonical', homeId: h.id }); continue; } // predicate 4: install removes only the very link that was seen here
+      links.push({ path: p, lockKey: key, prior, ownership: 'this-mode', homeId: h.id });
+      unlinkOps.push({ op: 'unlink', dest: p, lockKey: key, prior, expected: { state: 'absent' }, expectedId }); // predicate 5
+      if (!createdByUs(key, p, prior.target)) findings.push({ code: 'I22.external-reclaim', class: 'INFO', message: RECLAIMED, path: p });
+    }
+  }
   if (prev && prev.config) {
-    const pc = prev.config, pid = pc.mode.id, ours = new Set([pid, cfg.mode.id]), js = listJournals(orcaHome), unreadable = js.some((x) => x.error);
-    const committed = js.filter((x) => x.j && x.j.state === 'committed').map((x) => x.j);
-    // review r2 #6: "created by us" needs the creating mutation's immutable evidence, not only the lock key: a committed journal of this
-    // mode whose link mutation (done) has this path and target and whose createdId equals the link's own current (dev, inode). A link
-    // replaced by an equal-target link (new identity) is no longer the one this mode created, so it is kept.
-    const createdByUs = (key, p, target) => {
-      const id = tryFsId(p, { link: true });
-      return !!id && committed.some((j) => ours.has(j.modeId) && j.linkDeps.some((d) => d.lockKey === key && d.relation === 'created') && j.mutations.some((m) => m.op === 'link' && m.status === 'done'
-        && m.lockKey === key && cmpKey(m.dest) === cmpKey(p) && m.expected && cmpKey(m.expected.target) === cmpKey(target) && m.createdId && m.createdId.dev === id.dev && m.createdId.ino === id.ino));
-    };
-    const othersNeed = (key) => committed.some((j) => !ours.has(j.modeId) && j.linkDeps.some((d) => d.lockKey === key));
+    const pc = prev.config, pid = pc.mode.id, { committed } = journals();
     // v3.7.2: links of the previous system and personal skills; a picked skill whose folder is gone had its link at the canonical root
     const ps = setsOf(pc), hadExtra = [...extraOf(ps), ...ps.missing.map((n) => ({ name: n, target: joinP(canonRoot, n), kind: 'external', group: 'personal' }))];
     // v3.7.2: every external link a committed journal of this mode created is a retirement candidate as well. The scan above only sees what is
@@ -296,7 +344,8 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState
         if (w.journal && lockState !== 'ok' && linkedNow.has(cmpKey(dir)) && isSkill(w.target) && !inProject(w.target)) { lockKept.push(w.name); continue; }
         let own = prior.state === 'absent' ? 'none' : isOurs ? 'this-mode' : 'foreign';
         if (isOurs && w.kind === 'external') {
-          if (unreadable || othersNeed(key)) { own = 'shared-canonical'; findings.push({ code: 'I21.shared-link-kept', class: 'INFO', message: 'retired link kept: another committed mode depends on it (or a journal is unreadable)', path: p }); }
+          const why = keptFor(w.name, key, dir, w.group);
+          if (why) { own = 'shared-canonical'; findings.push({ code: 'I21.shared-link-kept', class: 'INFO', message: why, path: p }); }
           else if (!createdByUs(key, p, prior.target)) own = 'shared-canonical';
         }
         // review r3 #6: the approved retirement carries the link's immutable identity (for an external link this equals the creating
@@ -313,6 +362,12 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState
   }
   // v3.7.8: what this plan leaves in a folder that every project reads and that leads into a project-only folder. Named, never removed
   const gone = new Set(unlinkOps.map((o) => cmpKey(o.dest))), looked = new Set();
+  // v3.8.1: a link without that proof stays, unless the retirement above removed it because an install record shows that this mode made it
+  for (const u of unproven) {
+    if (gone.has(cmpKey(u.path))) continue;
+    if (!links.some((l) => cmpKey(l.path) === cmpKey(u.path))) links.push(u);
+    findings.push({ code: 'I21.reclaim-unsupported-link', class: 'INFO', message: UNPROVEN, path: u.path });
+  }
   for (const p of stray) if (gone.has(cmpKey(p))) findings.push({ code: 'W4.project-relink', class: 'WARN', message: 'this link led into a project-only folder and is removed; plan once more to link the shared skill of the same name', path: p });
   for (const [dir, shown] of folders.length ? [...cfg.homes.allowlist.map((h) => [realOf(h.skillsDir), realOf(h.skillsDir)]), [canonRoot, displayRoot], ...sets.roots.filter((r) => r.session).map((r) => [r.real, null])] : []) {
     let ents = [];
@@ -323,6 +378,37 @@ function planLinks(cfg, pin, modeDir, prev, orcaHome, liveSkills = [], lockState
   return { links, findings, linkOps, unlinkOps, deps, selected: sel, canonRoot, displayRoot, skills: skillNames(sets) };
 }
 
+const RECLAIMED = 'link to a switched-off pack skill that this mode did not make: this install removes the link only; the skill itself stays in the shared folder, and rollback makes the link again / 이 모드가 만들지 않은 꺼 둔 외부 스킬의 바로가기를 지웁니다. 스킬 원본은 공용 폴더에 그대로 있고, 되돌리면 바로가기도 다시 생깁니다.';
+const KEPT_USED = 'link kept: another mode uses this skill / 다른 모드가 쓰는 스킬이라 바로가기를 남깁니다.';
+const KEPT_UNREAD = 'link kept: records of other modes cannot be read, so it cannot be told whether they use this skill / 다른 모드의 기록을 읽을 수 없어 바로가기를 남깁니다: ';
+const UNPROVEN = 'link to a switched-off pack skill kept: the skills lock, the folder of the skill or the kind of the link does not prove that it can be removed and made again / 스킬 설치 기록, 스킬 원본 또는 바로가기 종류를 확인하지 못해 바로가기를 남깁니다.';
+/** v3.8.1: what the other modes of this Orca home pick in their config.json, and the AI folders they link skills into: {modes: [{all, names, systemOff, homes}],
+ *  unread}. A folder without that file is not a mode of this tool. unread names every config that is a link, sits behind a linked folder, or cannot be read and
+ *  understood; then no link is removed. */
+function siblingSkills(orcaHome, ours) {
+  const out = { modes: [], unread: [] }, mine = new Set([...ours].map(cmpKey)), isList = (a) => Array.isArray(a) && a.every((n) => typeof n === 'string');
+  let ents = [];
+  try { ents = fs.readdirSync(orcaHome); } catch (e) { if (e.code !== 'ENOENT') out.unread.push('.'); }
+  for (const n of ents.sort(byUtf8)) {
+    if (n.startsWith('.') || mine.has(cmpKey(n))) continue;
+    const dir = joinP(orcaHome, n);
+    try {
+      if (!fs.statSync(dir).isDirectory() || !fs.readdirSync(dir).some((x) => x.toLowerCase() === 'config.json')) continue;
+      const at = joinP(dir, 'config.json'), c = !fs.lstatSync(dir).isSymbolicLink() && fs.lstatSync(at).isFile() ? JSON.parse(fs.readFileSync(at, 'utf8')) : null, es = c.externalSkills;
+      if (!es || (es.selected !== 'all-pinned' && !isList(es.selected)) || ![es.custom, es.systemOff].every((a) => a === undefined || isList(a))) throw new Error('not a readable mode config');
+      out.modes.push({ all: es.selected === 'all-pinned', names: new Set([...(es.selected === 'all-pinned' ? [] : es.selected), ...(es.custom || [])]), systemOff: new Set(es.systemOff || []),
+        homes: new Set(c.homes.allowlist.filter((h) => h.links.includes('external')).map((h) => cmpKey(physical(expandHome(h.skillsDir))))) });
+    } catch { out.unread.push(n); }
+  }
+  return out;
+}
+/** v3.8.1: can rollback make this very link again? txn.mjs makes a junction on Windows and a symbolic link elsewhere. Node.js cannot tell a junction from a symbolic
+ *  link, so Windows is asked once for each folder (pin.mjs junctionNames), and only when a link is about to be removed. No clear answer means no. */
+function remakeable(dir, n, prior, kinds) {
+  if (LINK_KIND !== 'junction') return true;
+  if (!kinds.has(dir)) kinds.set(dir, junctionNames(dir));
+  return isAbs(prior.target) && kinds.get(dir).has(n);
+}
 /** v3.7.3: install reads router through every skills folder (txn.mjs verify). For the default Claude folder that is proved here, before approval: the file is
  *  read where it will be once this plan is applied, through the target of a link the plan makes, never through a link it retires. */
 function routerGuard(cfg, lp) {

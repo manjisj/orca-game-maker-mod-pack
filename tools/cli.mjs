@@ -22,14 +22,15 @@ import { PROVIDERS, fixtureError, probeInputError } from './lib/probe.mjs';
 import { normalizeConfig, parseInput, readInputJson, schemaErrors } from './lib/accounts.mjs';
 import { buildPack } from '../build-pack.mjs';
 import { SENDER } from './lib/winexec.mjs';
+import { prepareUpgrade } from './lib/upgrade-config.mjs';
 
-const BOOL = new Set(['--dry-run', '--online-lookup', '--reset-manual', '--allow-in-place', '--pin-all']);
+const BOOL = new Set(['--dry-run', '--online-lookup', '--reset-manual', '--allow-in-place', '--pin-all', '--upgrade']);
 const REPEAT = new Set(['--break-stale-lock']);
 const ALLOWED = {
   recommend: ['--config-draft', '--observations', '--out', '--payload'],
   probe: ['--orca-home', '--out', '--providers', '--accounts', '--timeout-ms', '--online-lookup', '--fixture', '--config', '--payload'],
   validate: ['--config', '--observations', '--orca-home', '--playbook', '--skills-dir', '--payload'],
-  plan: ['--config', '--observations', '--orca-home', '--out', '--payload', '--project-skills'],
+  plan: ['--config', '--observations', '--orca-home', '--out', '--payload', '--project-skills', '--upgrade', '--draft-out'],
   'partial-edit': ['--orca-home', '--mode-id', '--edit', '--observations', '--out', '--payload'],
   install: ['--plan', '--approve'],
   details: ['--plan', '--page', '--out'],
@@ -111,14 +112,25 @@ function cmdPlan(f, edit) {
   if (!isAbs(f['--orca-home'])) return usage('--orca-home must be absolute');
   const o = checkOutput(f['--out'], { orcaHome: f['--orca-home'] });
   if (o.error) return usage(o.error);
-  let r;
+  // v3.8.1: the installed mode with the version and the skill pin of this pack; without the flag a stored config keeps both, as before. The upgraded config
+  // stays beside the plan (or at --draft-out) for details and install; the caller removes it with the plan. A refusal leaves no file at all
+  let r, up = null;
+  if ('--draft-out' in f && !f['--upgrade']) return usage('--draft-out needs --upgrade');
+  if (f['--upgrade']) {
+    up = prepareUpgrade({ configPath: f['--config'], orcaHome: f['--orca-home'], payloadDir: f['--payload'], out: o.path, draftOut: f['--draft-out'], others: [f['--observations'], f['--project-skills']].filter(Boolean) });
+    if (up.result) return up.result;
+  }
+  const refuse = (answer) => { if (up) up.discard(); return answer; };
   try {
     r = edit ? buildFromInputs({ kind: 'edit', orcaHome: f['--orca-home'], modeId: f['--mode-id'], editPath: f['--edit'], obsPath: f['--observations'], payloadDir: f['--payload'] })
-      : buildFromInputs({ kind: 'plan', configPath: f['--config'], obsPath: f['--observations'], orcaHome: f['--orca-home'], payloadDir: f['--payload'], projectSkillsPath: f['--project-skills'] });
-  } catch (e) { return usage('input unreadable: ' + e.message); }
-  if (r.usage) return usage(r.usage, r.code);
-  if (r.packError) return packError(r.packError);
-  return sealAndWrite(r, o.path);
+      : buildFromInputs({ kind: 'plan', configPath: up ? up.config : f['--config'], obsPath: f['--observations'], orcaHome: f['--orca-home'], payloadDir: f['--payload'], projectSkillsPath: f['--project-skills'] });
+  } catch (e) { return refuse(usage('input unreadable: ' + e.message)); }
+  if (r.usage) return refuse(usage(r.usage, r.code));
+  if (r.packError) return refuse(packError(r.packError));
+  if (!up) return sealAndWrite(r, o.path);
+  if (statusOf(r.preimage.findings) === 'BLOCK') return refuse({ status: 'BLOCK', exitCode: 2, findings: r.preimage.findings, data: { upgrade: { ...up.data, config: null } } });
+  if (!up.current(r)) return refuse({ status: 'STALE', exitCode: 5, findings: [{ code: 'E30.stale-base', class: 'ERROR', message: 'the installed mode changed while the upgrade was planned; plan again' }] });
+  try { const sealed = sealAndWrite(r, o.path); sealed.data.upgrade = up.data; return sealed; } catch (e) { refuse(); throw e; }
 }
 function cmdInstall(f) {
   if (!f['--plan']) return usage('missing --plan');

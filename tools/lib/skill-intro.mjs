@@ -6,9 +6,9 @@
 //   with NOTE  when the text differs but the skill surely is that skill: a pack skill of a readable lock, or a system skill known by lock or marker
 // Any other skill shows its own description untranslated, as scanSkills allows it. A skill without one, or with a hidden one, gets no sentence.
 import fs from 'node:fs';
-import { expandHome, joinP } from './paths.mjs';
+import { expandHome, joinP, cmpKey, fwd, isAbs } from './paths.mjs';
 import { sha256 } from './canonical-json.mjs';
-import { parseSkillDescription, scanSkills, HEAD_BYTES } from './skillsets.mjs';
+import { parseSkillDescription, scanSkills, plainText, accountText, HEAD_BYTES, SKILL_NAME } from './skillsets.mjs';
 
 const both = (ko, en) => ({ ko, en });
 const NOTE = both(' (이 설명을 쓴 뒤에 스킬 원문이 바뀌었습니다.)', ' (The skill has changed its own description since this was written.)');
@@ -147,6 +147,41 @@ function hashOf(root, id) {
   try { fd = fs.openSync(joinP(joinP(root, id), 'SKILL.md'), 'r'); const b = Buffer.alloc(HEAD_BYTES), n = fs.readSync(fd, b, 0, HEAD_BYTES, 0); const d = parseSkillDescription(b.subarray(0, n).toString('utf8')); return d && sha256(d).slice(0, 12); }
   catch { return ''; }
   finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+/** v3.8.1 Korean texts the user keeps for skills of a project: <orcaHome>/.gmmp-runtime/skill-descriptions.ko.json, then <projectRoot>/.gmmp-skill-i18n.ko.json,
+ *  whose entries win. Form: {"schemaVersion": 1, "skills": {"<skill>": {"short": "...", "description": "..."}}}. Only read, never fetched. A file that is
+ *  missing, a link, too large or not of this form counts as empty; an entry that names an account, an e-mail address or a home folder is left out. */
+export const KO_MAX = 65536;
+const PERSONAL = /\S@[^\s@]*\.\S|[A-Za-z]:[\\/]+Users[\\/]|\/(?:home|Users)\//i, cap = (s, n) => { const a = [...s]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : s; };
+const obj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+function koFile(root, folders, name) {
+  let fd;
+  try {
+    // the folder of the home or of the project is trusted wherever it really is; below it no folder and no file may be a link or have a second name
+    let dir = fwd(fs.realpathSync.native(expandHome(root)));
+    if (!isAbs(expandHome(root)) || !isAbs(dir)) return {};
+    for (const n of folders) { dir = joinP(dir, n); const s = fs.lstatSync(dir); if (!s.isDirectory() || s.isSymbolicLink() || cmpKey(fwd(fs.realpathSync.native(dir))) !== cmpKey(dir)) return {}; }
+    const at = joinP(dir, name), st = fs.lstatSync(at, { bigint: true });
+    if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1n || st.size > KO_MAX) return {};
+    fd = fs.openSync(at, 'r');
+    const now = fs.fstatSync(fd, { bigint: true }), b = Buffer.alloc(KO_MAX + 1), n = fs.readSync(fd, b, 0, KO_MAX + 1, 0);
+    if (!now.isFile() || now.ino !== st.ino || now.dev !== st.dev || n > KO_MAX) return {}; // replaced or grown since the look above
+    const doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(0, n)));
+    return obj(doc) && doc.schemaVersion === 1 && obj(doc.skills) ? doc.skills : {};
+  } catch { return {}; } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+/** isHidden: (text) => the text names an account, the rule of the scan that lists the skills, beside the general one. Both see the whole texts as written and
+ *  without their signs, before anything is shortened. */
+export function loadLocalKoMap({ projectRoot = null, orcaHome = null, isHidden = () => false } = {}) {
+  const out = {}, named = accountText(), text = (v) => (typeof v === 'string' ? v : ''), secret = (s) => PERSONAL.test(s) || named(s) || isHidden(s);
+  for (const skills of [orcaHome ? koFile(orcaHome, ['.gmmp-runtime'], 'skill-descriptions.ko.json') : {}, projectRoot ? koFile(projectRoot, [], '.gmmp-skill-i18n.ko.json') : {}]) {
+    for (const [name, x] of Object.entries(skills)) {
+      if (!SKILL_NAME.test(name) || !obj(x)) continue;
+      const long = text(x.description), brief = text(x.short), description = plainText(long), short = plainText(brief);
+      if (description && ![long, brief, description, short].some(secret)) out[name] = { description: cap(description, 240), ...(short ? { short: cap(short, 80) } : {}) };
+    }
+  }
+  return out;
 }
 /** The written text {sub, tip} for a skill, or null. hash: hashOf (null: the skill is not installed). sure: the skill of that name surely is the one ROWS describes. */
 function written(id, hash, sure) {

@@ -1,6 +1,6 @@
 # GMMP v3.8 (ACCEPTED release)
 
-Game Maker Mod Pack `3.8.0` on top of v3.7.8: runtime settings without a reinstall, session records and an optional Orca plugin.
+Game Maker Mod Pack `3.8.1` on top of v3.8.0: card caps, an HTML plugin panel, direct updates, a clearer wizard, link clean-up.
 
 ## 처음 설치 / First setup
 1. Node 20 이상(시험: Windows x64 22.18.0, 24.21.0)과 Orca를 설치하고 쓸 AI 도구에 로그인합니다. / Install Node 20+ and Orca; sign in to your AI tools.

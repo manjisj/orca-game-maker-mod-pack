@@ -1,17 +1,22 @@
 // The settings tab: numbers and provider switches of one mode. Every change is saved against the revision the person has seen, and as a whole or not at all.
 import { loadRuntime, resetCorruptRuntime, resolveRuntime, saveRuntime, type Overrides, type Providers } from './runtime.ts'
 import { io } from './io.ts'
-import { readMode, type Mode } from './modes.ts'
+import { isOlder, readMode, type Mode } from './modes.ts'
 import { LIMITS, type NumberKey, type SettingsAnswer, type SettingsView } from './protocol.ts'
 
 const isRow = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const PLACE: Record<string, NumberKey> = { 'parallel.levels': 'levels', 'parallel.activeLevel': 'activeLevel', skillSplitAt: 'skillSplitAt', 'fix.escalateAt': 'escalateAt', 'fix.stopAt': 'stopAt', 'fence.gapSeconds': 'gapSeconds' }
+const PLACE: Record<string, NumberKey> = { 'parallel.levels': 'levels', 'parallel.maxConcurrent': 'maxConcurrent', 'parallel.activeLevel': 'activeLevel', skillSplitAt: 'skillSplitAt', 'fix.escalateAt': 'escalateAt', 'fix.stopAt': 'stopAt', 'fence.gapSeconds': 'gapSeconds' }
+
+/** The first version that reads own card caps. An older mode would call the file newer than itself and hold every new assignment. */
+const FIRST_CAPS = '3.8.1', DEFAULT_CAPS = [2, 3, null] as const
+const knowsCaps = (mode: Mode): boolean => mode.packVersion !== null && !isOlder(mode.packVersion, FIRST_CAPS)
 
 function viewOf(mode: Mode): SettingsView {
   const now = resolveRuntime({ orcaHome: io.orcaHome(), modeId: mode.modeId }), v = now.values
   return {
     modeId: mode.modeId, name: mode.name, guarded: mode.modeId === 'gm3', status: now.status, message: now.message, revision: now.revision,
-    values: { levels: [v.parallel.levels[1], v.parallel.levels[2], v.parallel.levels[3]], activeLevel: v.parallel.activeLevel, skillSplitAt: v.skillSplitAt, escalateAt: v.fix.escalateAt, stopAt: v.fix.stopAt, gapSeconds: v.fence.gapSeconds },
+    packVersion: mode.packVersion, supportsMaxConcurrent: knowsCaps(mode),
+    values: { levels: [v.parallel.levels[1], v.parallel.levels[2], v.parallel.levels[3]], maxConcurrent: [v.parallel.maxConcurrent[1], v.parallel.maxConcurrent[2], v.parallel.maxConcurrent[3]], activeLevel: v.parallel.activeLevel, skillSplitAt: v.skillSplitAt, escalateAt: v.fix.escalateAt, stopAt: v.fix.stopAt, gapSeconds: v.fence.gapSeconds },
     changed: now.overridden.flatMap((place) => PLACE[place] ?? []),
     providers: mode.providers.map((p) => ({ ...p, on: !now.providersOff.includes(p.id) }))
   }
@@ -42,8 +47,17 @@ export function saveNumbers(input: unknown): SettingsAnswer {
   if (!mode || !isRow(input)) return answer(null)
   if (!isRow(input.changes) || !Object.keys(input.changes).every((k) => Object.hasOwn(LIMITS, k))) return answer(mode, 'invalid')
   const next = new Map<NumberKey, number[] | null>()
+  let caps: (number | null)[] | null | undefined // undefined: left as they are, null: the defaults
   for (const [name, typed] of Object.entries(input.changes)) {
     const key = name as NumberKey, texts = key === 'levels' ? typed : [typed]
+    if (key === 'maxConcurrent') {
+      caps = typed === null ? null : Array.isArray(typed) && typed.length === 3 ? typed.map((text) => (text === null || (typeof text === 'string' && text.trim() === '') ? null : (numberOf(key, text) ?? NaN))) : [NaN]
+      if (caps?.some((n) => Number.isNaN(n))) return answer(mode, 'range', key)
+      // the defaults are never written out, so the file stays one that every 3.8 version reads
+      if (caps?.every((n, i) => n === DEFAULT_CAPS[i])) caps = null
+      if (caps && !knowsCaps(mode)) return answer(mode, 'mode-version-too-old', key)
+      continue
+    }
     if (typed === null) {
       next.set(key, null)
       continue
@@ -60,6 +74,7 @@ export function saveNumbers(input: unknown): SettingsAnswer {
       if (value === undefined) delete part[field]
       else part[field] = value
     }
+    if (caps !== undefined) put((o.parallel ??= {}), 'maxConcurrent', caps ? { 1: caps[0], 2: caps[1], 3: caps[2] } : undefined)
     for (const [key, list] of next) {
       const n = list?.[0]
       if (key === 'levels') put((o.parallel ??= {}), 'levels', list ? { 1: list[0], 2: list[1], 3: list[2] } : undefined)

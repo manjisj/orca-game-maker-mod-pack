@@ -13,7 +13,8 @@ const sections = [
 
 // Parallel level: runtime state beside the checkpoints, never in PLAYBOOK.md or config.json. Remaining quota a provider needs to take another card.
 // These are the defaults. The runtime settings (mode-runtime.mjs, v3.8.0) can hold other numbers, and a later choice of the level made in the panel.
-export const PARALLEL_LEVELS = { 1: 75, 2: 50, 3: 25 }, PARALLEL_FILE = 'parallel.json';
+// PARALLEL_MAX_CONCURRENT (v3.8.1): how many independent cards of the mode may run at once; null is no cap. Both only decide about another card.
+export const PARALLEL_LEVELS = { 1: 75, 2: 50, 3: 25 }, PARALLEL_MAX_CONCURRENT = { 1: 2, 2: 3, 3: null }, PARALLEL_FILE = 'parallel.json';
 /** Saved level from the file text, 2 when there is no file (null). A damaged file throws: the user picks the level again. */
 export function parallelLevel(text) {
   if (text === null) return 2;
@@ -33,6 +34,14 @@ export function parallelQuota(rateLimits, level, { levels = PARALLEL_LEVELS, off
     out[p] = off.includes(p) ? { remaining, another: false, off: true } : { remaining, another: remaining === null || remaining >= levels[level] };
   }
   return out;
+}
+
+/** May one more card start beside activeCards other ones? cardCapReason: null, 'GM3.parallel-cap' (full) or 'GM3.parallel-count' (the number of cards or the
+ *  cap is not known: no new card). It never says anything about work that already runs. */
+export function parallelCardDecision({ activeCards, maxConcurrent }) {
+  const known = Number.isInteger(activeCards) && activeCards >= 0 && (maxConcurrent === null || Number.isInteger(maxConcurrent));
+  const cardCapAllowed = known && (maxConcurrent === null || activeCards < maxConcurrent);
+  return { cardCapAllowed, cardCapReason: cardCapAllowed ? null : known ? 'GM3.parallel-cap' : 'GM3.parallel-count' };
 }
 
 export function gm3Page(tpl, pin) {

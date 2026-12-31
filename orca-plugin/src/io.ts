@@ -14,16 +14,17 @@ export type Answer = { status: number; headers: { get(name: string): string | nu
 const REMOTE = ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE']
 export const childEnv = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([name]) => !REMOTE.includes(name.toUpperCase())))
 
-/** Runs one program with fixed arguments and without a shell. Never throws and never tries again. */
-export function runFile(program: string, args: readonly string[], timeoutMs: number): Promise<RunResult> {
+/** Runs one program with fixed arguments and without a shell. Never throws and never tries again. started hears the process number, once and only when there is one. */
+export function runFile(program: string, args: readonly string[], timeoutMs: number, started?: (pid: number) => void): Promise<RunResult> {
   return new Promise((resolve) => {
     try {
-      execFile(program, [...args], { shell: false, windowsHide: true, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16777216, env: childEnv(io.env()) }, (error, stdout) => {
+      const child = execFile(program, [...args], { shell: false, windowsHide: true, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16777216, env: childEnv(io.env()) }, (error, stdout) => {
         if (!error) return resolve({ code: 0, stdout, failed: null })
         if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return resolve({ code: null, stdout: '', failed: 'too-large' })
         if (error.killed) return resolve({ code: null, stdout: '', failed: 'timeout' })
         resolve(typeof error.code === 'number' ? { code: error.code, stdout, failed: null } : { code: null, stdout: '', failed: 'spawn' })
       })
+      if (child.pid !== undefined) started?.(child.pid)
     } catch {
       resolve({ code: null, stdout: '', failed: 'spawn' })
     }
